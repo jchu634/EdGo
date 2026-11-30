@@ -3,7 +3,11 @@ import { useLiveQuery } from "drizzle-orm/expo-sqlite/async";
 import { Effect } from "effect";
 import { useEffect, useState } from "react";
 import { threadsTable } from "@/src/db/schema";
-import { fetchThreadsFromApi, syncThreadsToDb } from "@/src/lib/threads";
+import {
+  fetchThreadsFromApi,
+  isThreadAccessError,
+  syncThreadsToDb,
+} from "@/src/lib/threads";
 import { useDb } from "@/src/providers/dbProvider";
 
 export function useRecentThreads(
@@ -68,6 +72,14 @@ export function useRecentThreads(
             });
           })
           .catch((err) => {
+            if (isThreadAccessError(err)) {
+              console.warn(
+                "[useRecentThreads] Skipping inaccessible course:",
+                course.id,
+                err instanceof Error ? err.message : err,
+              );
+              return;
+            }
             console.error(
               "[useRecentThreads] Failed to sync course:",
               course.id,

@@ -24,7 +24,11 @@ import {
   getCachedCourses,
   initStorage,
 } from "@/src/lib/storage";
-import { fetchThreadsFromApi, syncThreadsToDb } from "@/src/lib/threads";
+import {
+  fetchThreadsFromApi,
+  isThreadAccessError,
+  syncThreadsToDb,
+} from "@/src/lib/threads";
 
 export const TASK_NAME = "background-thread-sync";
 
@@ -111,10 +115,17 @@ function defineBackgroundTask() {
             canNotify = false;
           }
         } catch (err) {
-          console.error(
-            `[backgroundSync] Error syncing course ${course.id}:`,
-            err,
-          );
+          if (isThreadAccessError(err)) {
+            console.warn(
+              `[backgroundSync] Skipping inaccessible course ${course.id}:`,
+              err instanceof Error ? err.message : err,
+            );
+          } else {
+            console.error(
+              `[backgroundSync] Error syncing course ${course.id}:`,
+              err,
+            );
+          }
         }
       }
 

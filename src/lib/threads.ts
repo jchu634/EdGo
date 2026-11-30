@@ -1,10 +1,10 @@
 import { and, eq, inArray, not, sql } from "drizzle-orm";
-import { Effect, Schedule, type Schema } from "effect";
+import { Effect, Schedule, Schema } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
   HttpClientRequest,
-  HttpClientResponse,
+  type HttpClientResponse,
 } from "effect/http";
 
 import { type NewThread, threadsTable } from "@/src/db/schema";
@@ -35,6 +35,90 @@ const getApiKeyEffect = Effect.tryPromise({
   ),
 );
 
+export class ThreadApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "ThreadApiError";
+    this.status = status;
+    this.code = code;
+  }
+
+  get isAccessError(): boolean {
+    return (
+      this.status === 403 ||
+      this.status === 404 ||
+      this.message.trim().toLowerCase() === "forbidden"
+    );
+  }
+}
+
+export function isThreadAccessError(error: unknown): boolean {
+  if (error instanceof ThreadApiError) {
+    return error.isAccessError;
+  }
+  if (error && typeof error === "object" && "cause" in error) {
+    return isThreadAccessError((error as { cause?: unknown }).cause);
+  }
+  return false;
+}
+
+function failWithThreadApiError(
+  response: HttpClientResponse.HttpClientResponse,
+  fallbackMessage: string,
+): Effect.Effect<never, ThreadApiError> {
+  return Effect.gen(function* () {
+    const rawText = yield* response.text.pipe(
+      Effect.catch(() => Effect.succeed("")),
+    );
+    let message = `${fallbackMessage} (HTTP ${response.status})`;
+    let code: string | undefined;
+
+    if (rawText) {
+      try {
+        const parsed = JSON.parse(rawText) as Record<string, unknown>;
+        if (typeof parsed.message === "string" && parsed.message.trim()) {
+          message = parsed.message.trim();
+        }
+        if (typeof parsed.code === "string") {
+          code = parsed.code;
+        }
+      } catch {
+        // Keep fallback message when body is not JSON
+      }
+    }
+
+    return yield* Effect.fail(
+      new ThreadApiError(message, response.status, code),
+    );
+  });
+}
+
+function extractInlineApiError(
+  rawJson: unknown,
+  status: number,
+  expectedKey: string,
+): ThreadApiError | null {
+  if (
+    rawJson &&
+    typeof rawJson === "object" &&
+    !(expectedKey in rawJson) &&
+    "message" in rawJson
+  ) {
+    const obj = rawJson as { message?: unknown; code?: unknown };
+    if (typeof obj.message === "string" && obj.message.trim().length > 0) {
+      return new ThreadApiError(
+        obj.message.trim(),
+        status,
+        typeof obj.code === "string" ? obj.code : undefined,
+      );
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // API calls
 
@@ -48,9 +132,22 @@ export function fetchThreadDetail(courseId: number, threadNumber: number) {
     ).pipe(HttpClientRequest.bearerToken(apiKey), HttpClientRequest.acceptJson);
 
     const response = yield* client.execute(request);
-    return yield* HttpClientResponse.schemaBodyJson(ThreadDetailResponse)(
-      response,
+    if (response.status < 200 || response.status >= 300) {
+      return yield* failWithThreadApiError(
+        response,
+        `Failed to fetch thread #${threadNumber} in course ${courseId}`,
+      );
+    }
+    const rawJson = yield* response.json;
+    const inlineError = extractInlineApiError(
+      rawJson,
+      response.status,
+      "thread",
     );
+    if (inlineError) {
+      return yield* Effect.fail(inlineError);
+    }
+    return yield* Schema.decodeUnknownEffect(ThreadDetailResponse)(rawJson);
   }).pipe(Effect.provide(FetchHttpClient.layer));
 }
 
@@ -107,25 +204,46 @@ function searchThreads(
       `https://edstem.org/api/courses/${courseId}/threads/search?${params.toString()}`,
     ).pipe(HttpClientRequest.bearerToken(apiKey), HttpClientRequest.acceptJson);
 
-    return yield* client
-      .execute(request)
-      .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ThreadResponse)));
+    const response = yield* client.execute(request);
+    if (response.status < 200 || response.status >= 300) {
+      return yield* failWithThreadApiError(
+        response,
+        `Failed to search threads in course ${courseId}`,
+      );
+    }
+    const rawJson = yield* response.json;
+    const inlineError = extractInlineApiError(
+      rawJson,
+      response.status,
+      "threads",
+    );
+    if (inlineError) {
+      return yield* Effect.fail(inlineError);
+    }
+    return yield* Schema.decodeUnknownEffect(ThreadResponse)(rawJson);
   }).pipe(Effect.provide(FetchHttpClient.layer));
 }
 
-export function fetchThreadsFromApi(
+export function fetchThreadsFromApiEffect(
   courseId: number,
   options?: {
     category?: string;
     offset?: number;
     sort?: string;
     limit?: number;
+    apiKey?: string;
   },
 ) {
-  const { category, offset, sort = "new", limit = PAGE_SIZE } = options ?? {};
+  const {
+    category,
+    offset,
+    sort = "new",
+    limit = PAGE_SIZE,
+    apiKey: explicitApiKey,
+  } = options ?? {};
 
   return Effect.gen(function* () {
-    const apiKey = yield* getApiKeyEffect;
+    const apiKey = explicitApiKey ? explicitApiKey : yield* getApiKeyEffect;
     const client = yield* HttpClient.HttpClient;
 
     const params = new URLSearchParams({ sort, limit: String(limit) });
@@ -137,8 +255,37 @@ export function fetchThreadsFromApi(
     ).pipe(HttpClientRequest.bearerToken(apiKey), HttpClientRequest.acceptJson);
 
     const response = yield* client.execute(request);
-    return yield* HttpClientResponse.schemaBodyJson(ThreadResponse)(response);
-  }).pipe(Effect.provide(FetchHttpClient.layer));
+    if (response.status < 200 || response.status >= 300) {
+      return yield* failWithThreadApiError(
+        response,
+        `Failed to fetch threads for course ${courseId}`,
+      );
+    }
+    const rawJson = yield* response.json;
+    const inlineError = extractInlineApiError(
+      rawJson,
+      response.status,
+      "threads",
+    );
+    if (inlineError) {
+      return yield* Effect.fail(inlineError);
+    }
+    return yield* Schema.decodeUnknownEffect(ThreadResponse)(rawJson);
+  });
+}
+
+export function fetchThreadsFromApi(
+  courseId: number,
+  options?: {
+    category?: string;
+    offset?: number;
+    sort?: string;
+    limit?: number;
+  },
+) {
+  return fetchThreadsFromApiEffect(courseId, options).pipe(
+    Effect.provide(FetchHttpClient.layer),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -388,6 +535,19 @@ export function syncPageProgram(
     }),
     Effect.mapError((err) =>
       err instanceof Error ? err : new Error(String(err)),
+    ),
+    Effect.catchIf(
+      (err) => isThreadAccessError(err),
+      (err) =>
+        Effect.logWarning(
+          `[syncPageProgram] course ${courseId} is inaccessible (${err.message}), skipping`,
+        ).pipe(
+          Effect.as<SyncPageResult>({
+            threadCount: 0,
+            nextOffset: offset,
+            endOfPages: true,
+          }),
+        ),
     ),
     Effect.tap((result) =>
       result.endOfPages
