@@ -5,11 +5,13 @@ import { createMMKV, type MMKV } from "react-native-mmkv";
 import {
   Course,
   type CourseCategory,
+  type CourseRoleName,
   ThreadDetailResponse,
 } from "@/src/lib/schema";
 
 let courseCache: MMKV | null = null;
 let threadCache: MMKV | null = null;
+let draftsStore: MMKV | null = null;
 export let settings: MMKV | null = null;
 
 const API_KEY_KEY = "edstem_bearer_token";
@@ -37,7 +39,7 @@ async function getOrCreateEncryptionKey(): Promise<string> {
 }
 
 export async function initStorage(): Promise<void> {
-  if (courseCache && threadCache && settings) return;
+  if (courseCache && threadCache && settings && draftsStore) return;
 
   const encryptionKey = await getOrCreateEncryptionKey();
   if (!courseCache) {
@@ -61,6 +63,25 @@ export async function initStorage(): Promise<void> {
       encryptionType: "AES-128",
     });
   }
+  if (!draftsStore) {
+    try {
+      draftsStore = createMMKV({
+        id: "draftsStore",
+        encryptionKey: encryptionKey,
+        encryptionType: "AES-128",
+      });
+    } catch (err) {
+      console.error("[storage] Failed to initialize draftsStore:", err);
+    }
+  }
+}
+
+export function getDraftsStore(): MMKV {
+  return requireStore(draftsStore, "draftsStore");
+}
+
+export function clearDraftsStore(): void {
+  requireStore(draftsStore, "draftsStore").clearAll();
 }
 
 export async function getApiKey(): Promise<string | null> {
@@ -108,6 +129,89 @@ export function getCachedCourses(): Schema.Schema.Type<typeof Course>[] | null {
     cache.remove("courses");
     return null;
   }
+}
+
+export function getCachedCourse(
+  courseId: number,
+): Schema.Schema.Type<typeof Course> | null {
+  const courses = getCachedCourses();
+  if (!courses) return null;
+  return courses.find((c) => c.id === courseId) ?? null;
+}
+
+const VALID_ROLES = new Set<CourseRoleName>([
+  "student",
+  "mentor",
+  "tutor",
+  "staff",
+  "admin",
+]);
+
+export function cacheCourseRoles(roles: Record<number, CourseRoleName>): void {
+  requireStore(courseCache, "courseCache").set(
+    "course_roles",
+    JSON.stringify(roles),
+  );
+}
+
+export function getCachedCourseRole(courseId: number): CourseRoleName | null {
+  const raw = requireStore(courseCache, "courseCache").getString(
+    "course_roles",
+  );
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const value = parsed[String(courseId)];
+    if (typeof value === "string" && VALID_ROLES.has(value as CourseRoleName)) {
+      return value as CourseRoleName;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function isStaffRole(role: CourseRoleName | null | undefined): boolean {
+  return role === "admin" || role === "staff" || role === "tutor";
+}
+
+export function setCurrentUser(user: {
+  id: number;
+  name: string;
+  email?: string;
+  avatar?: string | null;
+}): void {
+  const s = requireStore(settings, "settings");
+  s.set("user.id", user.id);
+  s.set("user.name", user.name);
+  if (user.email !== undefined) {
+    s.set("user.email", user.email);
+  }
+  if (user.avatar) {
+    s.set("user.avatar", user.avatar);
+  } else {
+    s.remove("user.avatar");
+  }
+}
+
+export function getCurrentUserId(): number | null {
+  if (!settings) return null;
+  const id = settings.getNumber("user.id");
+  return typeof id === "number" && Number.isFinite(id) ? id : null;
+}
+
+export function getCurrentUserSummary(): {
+  id: number;
+  name: string;
+  avatar: string | null;
+} | null {
+  const id = getCurrentUserId();
+  if (id === null || !settings) return null;
+  return {
+    id,
+    name: settings.getString("user.name") ?? "You",
+    avatar: settings.getString("user.avatar") ?? null,
+  };
 }
 
 export function getCachedCourseCategory(

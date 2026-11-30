@@ -1,0 +1,832 @@
+import type { XmlElementNode, XmlNode } from "@/src/lib/renderXML";
+
+// ---------------------------------------------------------------------------
+// XML Escaping & Unescaping
+
+export function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+export function unescapeXml(text: string): string {
+  return text.replace(
+    /&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g,
+    (match, entity: string) => {
+      switch (entity) {
+        case "amp":
+          return "&";
+        case "lt":
+          return "<";
+        case "gt":
+          return ">";
+        case "quot":
+          return '"';
+        case "apos":
+          return "'";
+        default: {
+          if (entity.startsWith("#x") || entity.startsWith("#X")) {
+            const code = Number.parseInt(entity.slice(2), 16);
+            return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+          }
+          if (entity.startsWith("#")) {
+            const code = Number.parseInt(entity.slice(1), 10);
+            return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+          }
+          return match;
+        }
+      }
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pure-JS Ed XML Parser (produces the same XmlNode AST used by renderXML.tsx)
+
+function parseAttributes(attrSource: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const attrRe =
+    /([A-Za-z_][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  for (const match of attrSource.matchAll(attrRe)) {
+    const name = match[1];
+    const rawVal = match[2] ?? match[3] ?? match[4] ?? "";
+    attrs[name] = unescapeXml(rawVal);
+  }
+  return attrs;
+}
+
+export function parseEdXmlToAst(xml: string): XmlElementNode | null {
+  const trimmed = xml.trim();
+  if (!trimmed.startsWith("<")) return null;
+
+  const syntheticRoot: XmlElementNode = {
+    type: "document",
+    tag: "__root__",
+    attrs: {},
+    children: [],
+  };
+  const stack: XmlElementNode[] = [syntheticRoot];
+
+  let i = 0;
+  const len = trimmed.length;
+
+  while (i < len) {
+    const lt = trimmed.indexOf("<", i);
+    if (lt === -1) {
+      const text = unescapeXml(trimmed.slice(i));
+      if (text.length > 0) {
+        stack[stack.length - 1].children.push({ type: "text", value: text });
+      }
+      break;
+    }
+
+    if (lt > i) {
+      const text = unescapeXml(trimmed.slice(i, lt));
+      if (text.length > 0) {
+        stack[stack.length - 1].children.push({ type: "text", value: text });
+      }
+    }
+
+    // Comment <!-- ... -->
+    if (trimmed.startsWith("<!--", lt)) {
+      const end = trimmed.indexOf("-->", lt + 4);
+      i = end === -1 ? len : end + 3;
+      continue;
+    }
+
+    // CDATA <![CDATA[ ... ]]>
+    if (trimmed.startsWith("<![CDATA[", lt)) {
+      const end = trimmed.indexOf("]]>", lt + 9);
+      const cdata =
+        end === -1 ? trimmed.slice(lt + 9) : trimmed.slice(lt + 9, end);
+      if (cdata.length > 0) {
+        stack[stack.length - 1].children.push({ type: "text", value: cdata });
+      }
+      i = end === -1 ? len : end + 3;
+      continue;
+    }
+
+    // XML declaration <? ... ?> or DOCTYPE <! ... >
+    if (trimmed.startsWith("<?", lt) || trimmed.startsWith("<!", lt)) {
+      const end = trimmed.indexOf(">", lt + 2);
+      i = end === -1 ? len : end + 1;
+      continue;
+    }
+
+    // Find closing '>' outside quotes
+    let gt = -1;
+    let quote: string | null = null;
+    for (let j = lt + 1; j < len; j++) {
+      const ch = trimmed[j];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === ">") {
+        gt = j;
+        break;
+      }
+    }
+
+    if (gt === -1) {
+      // Unterminated tag — treat remainder as text
+      const text = unescapeXml(trimmed.slice(lt));
+      if (text.length > 0) {
+        stack[stack.length - 1].children.push({ type: "text", value: text });
+      }
+      break;
+    }
+
+    const inside = trimmed.slice(lt + 1, gt).trim();
+    i = gt + 1;
+
+    if (!inside) continue;
+
+    // Closing tag </tag>
+    if (inside.startsWith("/")) {
+      const closeTag = inside.slice(1).trim().toLowerCase();
+      for (let s = stack.length - 1; s >= 1; s--) {
+        if (stack[s].tag === closeTag) {
+          stack.length = s;
+          break;
+        }
+      }
+      continue;
+    }
+
+    const selfClosing = inside.endsWith("/");
+    const body = selfClosing ? inside.slice(0, -1).trim() : inside;
+    const spaceIdx = body.search(/\s/);
+    const tag = (
+      spaceIdx === -1 ? body : body.slice(0, spaceIdx)
+    ).toLowerCase();
+    const attrSource = spaceIdx === -1 ? "" : body.slice(spaceIdx + 1);
+    const attrs = attrSource ? parseAttributes(attrSource) : {};
+
+    const node: XmlElementNode = {
+      type: tag === "document" ? "document" : "element",
+      tag,
+      attrs,
+      children: [],
+      ...(selfClosing ? { selfClosing: true } : {}),
+    };
+
+    stack[stack.length - 1].children.push(node);
+    if (!selfClosing) {
+      stack.push(node);
+    }
+  }
+
+  const docNode = syntheticRoot.children.find(
+    (c): c is XmlElementNode =>
+      (c.type === "document" || c.type === "element") && c.tag === "document",
+  );
+  if (docNode) return docNode;
+
+  const firstElement = syntheticRoot.children.find(
+    (c): c is XmlElementNode => c.type === "element" || c.type === "document",
+  );
+  if (!firstElement) return null;
+
+  return {
+    type: "document",
+    tag: "document",
+    attrs: { version: "2.0" },
+    children: syntheticRoot.children,
+  };
+}
+
+export function serializeXmlNode(node: XmlNode): string {
+  if (node.type === "text") {
+    return escapeXml(node.value);
+  }
+  const attrPairs = Object.entries(node.attrs)
+    .map(([k, v]) => ` ${k}="${escapeXml(v)}"`)
+    .join("");
+  if (node.selfClosing && node.children.length === 0) {
+    return `<${node.tag}${attrPairs}/>`;
+  }
+  const inner = node.children.map(serializeXmlNode).join("");
+  return `<${node.tag}${attrPairs}>${inner}</${node.tag}>`;
+}
+
+export function isValidEdXml(xml: string): boolean {
+  const trimmed = xml.trim();
+  if (!trimmed.startsWith("<document") || !trimmed.endsWith("</document>")) {
+    return false;
+  }
+  const ast = parseEdXmlToAst(trimmed);
+  return ast !== null && ast.tag === "document";
+}
+
+// ---------------------------------------------------------------------------
+// Markdown -> Ed XML
+
+const PASSTHROUGH_BLOCK_RE =
+  /^<(?:figure|image|file|video|web-snippet|iframe|table)\b[\s\S]*>$/i;
+
+function parseInlineMarkdownToXml(text: string): string {
+  let out = "";
+  let i = 0;
+  const len = text.length;
+
+  while (i < len) {
+    // Escaped markdown char: \*, \_, \`, \[, \$, \\
+    if (text[i] === "\\" && i + 1 < len && "\\*_`[]$<>".includes(text[i + 1])) {
+      out += escapeXml(text[i + 1]);
+      i += 2;
+      continue;
+    }
+
+    // Inline code: `code`
+    if (text[i] === "`") {
+      const end = text.indexOf("`", i + 1);
+      if (end !== -1 && end > i + 1) {
+        const code = text.slice(i + 1, end);
+        out += `<code>${escapeXml(code)}</code>`;
+        i = end + 1;
+        continue;
+      }
+    }
+
+    // Display/inline math: $$latex$$ or $latex$
+    if (text[i] === "$") {
+      if (text[i + 1] === "$") {
+        const end = text.indexOf("$$", i + 2);
+        if (end !== -1 && end > i + 2) {
+          const latex = text.slice(i + 2, end).trim();
+          if (latex.length > 0) {
+            out += `<math>${escapeXml(latex)}</math>`;
+            i = end + 2;
+            continue;
+          }
+        }
+      } else {
+        const end = text.indexOf("$", i + 1);
+        if (end !== -1 && end > i + 1) {
+          const candidate = text.slice(i + 1, end);
+          // Avoid matching currency like "$5 and $10" (starts/ends with whitespace)
+          if (
+            candidate.length > 0 &&
+            !/^\s/.test(candidate) &&
+            !/\s$/.test(candidate) &&
+            !candidate.includes("\n")
+          ) {
+            out += `<math>${escapeXml(candidate)}</math>`;
+            i = end + 1;
+            continue;
+          }
+        }
+      }
+    }
+
+    // Link: [label](url)
+    if (text[i] === "[") {
+      const closeBracket = text.indexOf("]", i + 1);
+      if (closeBracket !== -1 && text[closeBracket + 1] === "(") {
+        const closeParen = text.indexOf(")", closeBracket + 2);
+        if (closeParen !== -1) {
+          const label = text.slice(i + 1, closeBracket);
+          const href = text.slice(closeBracket + 2, closeParen).trim();
+          if (href.length > 0) {
+            out += `<link href="${escapeXml(href)}">${parseInlineMarkdownToXml(label || href)}</link>`;
+            i = closeParen + 1;
+            continue;
+          }
+        }
+      }
+    }
+
+    // Bold: **text**
+    if (text.startsWith("**", i)) {
+      const end = text.indexOf("**", i + 2);
+      if (end !== -1 && end > i + 2) {
+        const inner = text.slice(i + 2, end);
+        out += `<bold>${parseInlineMarkdownToXml(inner)}</bold>`;
+        i = end + 2;
+        continue;
+      }
+    }
+
+    // Underline: __text__
+    if (text.startsWith("__", i)) {
+      const end = text.indexOf("__", i + 2);
+      if (end !== -1 && end > i + 2) {
+        const inner = text.slice(i + 2, end);
+        out += `<underline>${parseInlineMarkdownToXml(inner)}</underline>`;
+        i = end + 2;
+        continue;
+      }
+    }
+
+    // Italic: *text* (not **)
+    if (text[i] === "*" && text[i + 1] !== "*") {
+      const end = text.indexOf("*", i + 1);
+      if (end !== -1 && end > i + 1 && !text.startsWith("**", end)) {
+        const inner = text.slice(i + 1, end);
+        if (!/^\s/.test(inner) && !/\s$/.test(inner)) {
+          out += `<italic>${parseInlineMarkdownToXml(inner)}</italic>`;
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+
+    out += escapeXml(text[i]);
+    i += 1;
+  }
+
+  return out;
+}
+
+function paragraphLinesToXml(lines: string[]): string {
+  const inner = lines
+    .map((line) => parseInlineMarkdownToXml(line))
+    .join("<break/>");
+  return `<paragraph>${inner}</paragraph>`;
+}
+
+const CALLOUT_TYPES = new Set(["info", "warning", "success", "error"]);
+
+export function markdownToEdXml(markdown: string): string {
+  const normalized = markdown.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const blocks: string[] = [];
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    // Skip blank lines
+    if (trimmed.length === 0) {
+      i += 1;
+      continue;
+    }
+
+    // Preserved raw XML media block on its own line (e.g. <figure>...</figure>, <image .../>, <file .../>)
+    if (PASSTHROUGH_BLOCK_RE.test(trimmed)) {
+      blocks.push(trimmed);
+      i += 1;
+      continue;
+    }
+
+    // Fenced code block: ```lang ... ```
+    const fenceMatch = /^```([^\s`]*)\s*$/.exec(trimmed);
+    if (fenceMatch) {
+      const lang = fenceMatch[1].trim();
+      i += 1;
+      const codeLines: string[] = [];
+      while (i < lines.length && lines[i].trim() !== "```") {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length && lines[i].trim() === "```") {
+        i += 1;
+      }
+      const code = escapeXml(codeLines.join("\n"));
+      if (lang.length > 0) {
+        blocks.push(
+          `<snippet language="${escapeXml(lang)}" runnable="false"><snippet-file>${code}</snippet-file></snippet>`,
+        );
+      } else {
+        blocks.push(`<pre>${code}</pre>`);
+      }
+      continue;
+    }
+
+    // Fenced callout or spoiler: :::info ... ::: or :::spoiler ... :::
+    const containerMatch = /^:::(info|warning|success|error|spoiler)\s*$/i.exec(
+      trimmed,
+    );
+    if (containerMatch) {
+      const kind = containerMatch[1].toLowerCase();
+      i += 1;
+      const bodyLines: string[] = [];
+      while (i < lines.length && lines[i].trim() !== ":::") {
+        bodyLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length && lines[i].trim() === ":::") {
+        i += 1;
+      }
+      const innerParagraphs = buildParagraphsFromLines(bodyLines);
+      if (kind === "spoiler") {
+        blocks.push(`<spoiler>${innerParagraphs}</spoiler>`);
+      } else if (CALLOUT_TYPES.has(kind)) {
+        blocks.push(`<callout type="${kind}">${innerParagraphs}</callout>`);
+      }
+      continue;
+    }
+
+    // Heading: # .. ####
+    const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const content = parseInlineMarkdownToXml(headingMatch[2].trim());
+      blocks.push(`<heading level="${level}">${content}</heading>`);
+      i += 1;
+      continue;
+    }
+
+    // Spoiler shorthand: >! text
+    if (/^>!\s?/.test(trimmed)) {
+      const spoilerLines: string[] = [];
+      while (i < lines.length && /^>!\s?/.test(lines[i].trim())) {
+        spoilerLines.push(lines[i].trim().replace(/^>!\s?/, ""));
+        i += 1;
+      }
+      blocks.push(`<spoiler>${paragraphLinesToXml(spoilerLines)}</spoiler>`);
+      continue;
+    }
+
+    // Blockquote: > text
+    if (/^>\s?/.test(trimmed)) {
+      const quoteLines: string[] = [];
+      while (
+        i < lines.length &&
+        /^>\s?/.test(lines[i].trim()) &&
+        !/^>!\s?/.test(lines[i].trim())
+      ) {
+        quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
+        i += 1;
+      }
+      blocks.push(
+        `<blockquote>${paragraphLinesToXml(quoteLines)}</blockquote>`,
+      );
+      continue;
+    }
+
+    // Bullet list: - item or * item
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        const itemText = lines[i].trim().replace(/^[-*]\s+/, "");
+        items.push(
+          `<list-item><paragraph>${parseInlineMarkdownToXml(itemText)}</paragraph></list-item>`,
+        );
+        i += 1;
+      }
+      blocks.push(`<list style="bullet">${items.join("")}</list>`);
+      continue;
+    }
+
+    // Numbered list: 1. item
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        const itemText = lines[i].trim().replace(/^\d+\.\s+/, "");
+        items.push(
+          `<list-item><paragraph>${parseInlineMarkdownToXml(itemText)}</paragraph></list-item>`,
+        );
+        i += 1;
+      }
+      blocks.push(`<list style="number">${items.join("")}</list>`);
+      continue;
+    }
+
+    // Regular paragraph (consume until blank line or start of a block construct)
+    const paraLines: string[] = [];
+    while (i < lines.length) {
+      const cur = lines[i];
+      const curTrimmed = cur.trim();
+      if (
+        curTrimmed.length === 0 ||
+        PASSTHROUGH_BLOCK_RE.test(curTrimmed) ||
+        /^```/.test(curTrimmed) ||
+        /^:::(info|warning|success|error|spoiler)\s*$/i.test(curTrimmed) ||
+        /^#{1,4}\s+/.test(curTrimmed) ||
+        /^>!\s?/.test(curTrimmed) ||
+        /^>\s?/.test(curTrimmed) ||
+        /^[-*]\s+/.test(curTrimmed) ||
+        /^\d+\.\s+/.test(curTrimmed)
+      ) {
+        break;
+      }
+      paraLines.push(cur);
+      i += 1;
+    }
+
+    if (paraLines.length > 0) {
+      blocks.push(paragraphLinesToXml(paraLines));
+    }
+  }
+
+  if (blocks.length === 0) {
+    return '<document version="2.0"><paragraph></paragraph></document>';
+  }
+
+  return `<document version="2.0">${blocks.join("")}</document>`;
+}
+
+function buildParagraphsFromLines(lines: string[]): string {
+  const groups: string[][] = [];
+  let current: string[] = [];
+  for (const line of lines) {
+    if (line.trim().length === 0) {
+      if (current.length > 0) {
+        groups.push(current);
+        current = [];
+      }
+    } else {
+      current.push(line);
+    }
+  }
+  if (current.length > 0) groups.push(current);
+  if (groups.length === 0) return "<paragraph></paragraph>";
+  return groups.map(paragraphLinesToXml).join("");
+}
+
+// ---------------------------------------------------------------------------
+// Ed XML -> Markdown (for editing existing posts / comments / answers)
+
+const PASSTHROUGH_TAGS = new Set([
+  "figure",
+  "image",
+  "file",
+  "video",
+  "web-snippet",
+  "iframe",
+  "table",
+]);
+
+function extractRawText(nodes: readonly XmlNode[]): string {
+  let out = "";
+  for (const n of nodes) {
+    if (n.type === "text") {
+      out += n.value;
+    } else {
+      out += extractRawText(n.children);
+    }
+  }
+  return out;
+}
+
+function renderInlineNodesToMarkdown(nodes: readonly XmlNode[]): string {
+  let out = "";
+  for (const node of nodes) {
+    if (node.type === "text") {
+      out += node.value;
+      continue;
+    }
+    switch (node.tag) {
+      case "bold":
+      case "b": {
+        const inner = renderInlineNodesToMarkdown(node.children);
+        out += inner ? `**${inner}**` : "";
+        break;
+      }
+      case "italic":
+      case "i": {
+        const inner = renderInlineNodesToMarkdown(node.children);
+        out += inner ? `*${inner}*` : "";
+        break;
+      }
+      case "underline":
+      case "u": {
+        const inner = renderInlineNodesToMarkdown(node.children);
+        out += inner ? `__${inner}__` : "";
+        break;
+      }
+      case "code": {
+        const inner = extractRawText(node.children);
+        out += inner ? `\`${inner}\`` : "";
+        break;
+      }
+      case "link": {
+        const href = node.attrs.href ?? "";
+        const inner = renderInlineNodesToMarkdown(node.children) || href;
+        out += href ? `[${inner}](${href})` : inner;
+        break;
+      }
+      case "math": {
+        const latex = extractRawText(node.children).trim();
+        out += latex ? `$${latex}$` : "";
+        break;
+      }
+      case "break":
+      case "br": {
+        out += "\n";
+        break;
+      }
+      default: {
+        if (PASSTHROUGH_TAGS.has(node.tag)) {
+          out += `\n${serializeXmlNode(node)}\n`;
+        } else {
+          out += renderInlineNodesToMarkdown(node.children);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function renderBlockNodesToMarkdown(nodes: readonly XmlNode[]): string[] {
+  const blocks: string[] = [];
+
+  for (const node of nodes) {
+    if (node.type === "text") {
+      const trimmed = node.value.trim();
+      if (trimmed.length > 0) {
+        blocks.push(trimmed);
+      }
+      continue;
+    }
+
+    if (PASSTHROUGH_TAGS.has(node.tag)) {
+      blocks.push(serializeXmlNode(node));
+      continue;
+    }
+
+    switch (node.tag) {
+      case "document": {
+        blocks.push(...renderBlockNodesToMarkdown(node.children));
+        break;
+      }
+      case "paragraph":
+      case "p": {
+        const md = renderInlineNodesToMarkdown(node.children);
+        if (md.length > 0) {
+          blocks.push(md);
+        }
+        break;
+      }
+      case "heading": {
+        const level = Math.min(
+          Math.max(Number(node.attrs.level ?? node.attrs.number) || 1, 1),
+          4,
+        );
+        const text = renderInlineNodesToMarkdown(node.children).trim();
+        if (text.length > 0) {
+          blocks.push(`${"#".repeat(level)} ${text}`);
+        }
+        break;
+      }
+      case "pre":
+      case "codeblock": {
+        const code = extractRawText(node.children);
+        blocks.push(`\`\`\`\n${code}\n\`\`\``);
+        break;
+      }
+      case "snippet": {
+        const lang = node.attrs.language ?? "";
+        const fileNode = node.children.find(
+          (c): c is XmlElementNode =>
+            c.type === "element" && c.tag === "snippet-file",
+        );
+        const code = extractRawText((fileNode ?? node).children);
+        blocks.push(`\`\`\`${lang}\n${code}\n\`\`\``);
+        break;
+      }
+      case "list": {
+        const ordered = node.attrs.style === "number";
+        let idx = 0;
+        const lines: string[] = [];
+        for (const child of node.children) {
+          if (
+            child.type === "element" &&
+            (child.tag === "list-item" || child.tag === "li")
+          ) {
+            idx += 1;
+            const prefix = ordered ? `${idx}. ` : "- ";
+            const itemBlocks = renderBlockNodesToMarkdown(child.children);
+            const itemText = itemBlocks.join("\n").trim();
+            if (itemText.length > 0) {
+              lines.push(`${prefix}${itemText}`);
+            }
+          }
+        }
+        if (lines.length > 0) {
+          blocks.push(lines.join("\n"));
+        }
+        break;
+      }
+      case "blockquote": {
+        const inner = renderBlockNodesToMarkdown(node.children);
+        const text =
+          inner.length > 0
+            ? inner.join("\n\n")
+            : renderInlineNodesToMarkdown(node.children).trim();
+        if (text.length > 0) {
+          blocks.push(
+            text
+              .split("\n")
+              .map((l) => `> ${l}`)
+              .join("\n"),
+          );
+        }
+        break;
+      }
+      case "callout": {
+        const type = CALLOUT_TYPES.has(node.attrs.type ?? "")
+          ? node.attrs.type
+          : "info";
+        const inner = renderBlockNodesToMarkdown(node.children);
+        const text =
+          inner.length > 0
+            ? inner.join("\n\n")
+            : renderInlineNodesToMarkdown(node.children).trim();
+        blocks.push(`:::${type}\n${text}\n:::`);
+        break;
+      }
+      case "spoiler": {
+        const inner = renderBlockNodesToMarkdown(node.children);
+        const text =
+          inner.length > 0
+            ? inner.join("\n\n")
+            : renderInlineNodesToMarkdown(node.children).trim();
+        blocks.push(`:::spoiler\n${text}\n:::`);
+        break;
+      }
+      case "math": {
+        const latex = extractRawText(node.children).trim();
+        if (latex.length > 0) {
+          blocks.push(`$$${latex}$$`);
+        }
+        break;
+      }
+      default: {
+        const fallback = renderInlineNodesToMarkdown([node]).trim();
+        if (fallback.length > 0) {
+          blocks.push(fallback);
+        }
+      }
+    }
+  }
+
+  return blocks;
+}
+
+export function edXmlToMarkdown(xml: string): string {
+  const trimmed = xml.trim();
+  if (!trimmed) return "";
+  if (!trimmed.startsWith("<")) return trimmed;
+
+  const ast = parseEdXmlToAst(trimmed);
+  if (!ast) return trimmed;
+
+  return renderBlockNodesToMarkdown(ast.children).join("\n\n");
+}
+
+export function edXmlToPlaintext(xml: string): string {
+  const trimmed = xml.trim();
+  if (!trimmed) return "";
+  if (!trimmed.startsWith("<")) return trimmed;
+
+  const ast = parseEdXmlToAst(trimmed);
+  if (!ast)
+    return trimmed
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const parts: string[] = [];
+  const walk = (node: XmlNode) => {
+    if (node.type === "text") {
+      parts.push(node.value);
+      return;
+    }
+    if (node.tag === "break" || node.tag === "br") {
+      parts.push("\n");
+      return;
+    }
+    for (const child of node.children) {
+      walk(child);
+    }
+    if (
+      node.tag === "paragraph" ||
+      node.tag === "p" ||
+      node.tag === "heading" ||
+      node.tag === "list-item" ||
+      node.tag === "li" ||
+      node.tag === "pre" ||
+      node.tag === "snippet"
+    ) {
+      parts.push("\n");
+    }
+  };
+  walk(ast);
+  return parts
+    .join("")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function hasMeaningfulContent(
+  text: string,
+  mode: "markdown" | "xml" = "markdown",
+): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (mode === "xml") {
+    const ast = parseEdXmlToAst(trimmed);
+    if (!ast) return false;
+    if (edXmlToPlaintext(trimmed).length > 0) return true;
+    // Allow media-only XML documents (images, files, videos)
+    return /<(?:image|file|video|web-snippet|math)\b/i.test(trimmed);
+  }
+  return trimmed.length > 0;
+}

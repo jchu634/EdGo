@@ -47,10 +47,28 @@ export function NotificationProvider({
 
   useEffect(() => {
     const subscription = addNotificationResponseListener((response) => {
-      const courseId = response.notification.request.content.data?.courseId;
-      if (typeof courseId === "number") {
-        router.navigate(`/courses/${courseId}`);
+      const data = response.notification.request.content.data;
+      const courseId = data?.courseId;
+      if (typeof courseId !== "number") return;
+
+      if (data?.type === "submission_failed") {
+        const threadNumber = data?.threadNumber;
+        const draftKey = data?.draftKey;
+        if (typeof threadNumber === "number" && typeof draftKey === "string") {
+          router.navigate(
+            `/courses/${courseId}/${threadNumber}?openDraft=${encodeURIComponent(draftKey)}`,
+          );
+          return;
+        }
+        if (typeof draftKey === "string") {
+          router.navigate(
+            `/courses/${courseId}?openDraft=${encodeURIComponent(draftKey)}`,
+          );
+          return;
+        }
       }
+
+      router.navigate(`/courses/${courseId}`);
     });
     return () => subscription.remove();
   }, [router]);

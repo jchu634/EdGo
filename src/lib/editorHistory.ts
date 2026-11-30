@@ -1,0 +1,94 @@
+export interface EditorHistoryState {
+  past: string[];
+  present: string;
+  future: string[];
+  lastCommitAt: number;
+}
+
+const MAX_HISTORY_ENTRIES = 100;
+const COALESCE_WINDOW_MS = 800;
+
+export function createEditorHistory(initialValue: string): EditorHistoryState {
+  return {
+    past: [],
+    present: initialValue,
+    future: [],
+    lastCommitAt: 0,
+  };
+}
+
+export function pushEditorHistory(
+  state: EditorHistoryState,
+  nextValue: string,
+  options?: { forceCheckpoint?: boolean; now?: number },
+): EditorHistoryState {
+  if (nextValue === state.present) {
+    return state;
+  }
+
+  const now = options?.now ?? Date.now();
+  const forceCheckpoint = Boolean(options?.forceCheckpoint);
+  const delta = nextValue.length - state.present.length;
+  const isSingleCharEdit = Math.abs(delta) === 1;
+  const insertedBoundary =
+    delta === 1 && /[\s\n]/.test(nextValue.slice(nextValue.length - 1));
+
+  const shouldCheckpoint =
+    forceCheckpoint ||
+    state.past.length === 0 ||
+    state.lastCommitAt === 0 ||
+    now - state.lastCommitAt > COALESCE_WINDOW_MS ||
+    !isSingleCharEdit ||
+    insertedBoundary;
+
+  if (!shouldCheckpoint) {
+    return {
+      ...state,
+      present: nextValue,
+      future: [],
+      lastCommitAt: now,
+    };
+  }
+
+  const nextPast = [...state.past, state.present];
+  if (nextPast.length > MAX_HISTORY_ENTRIES) {
+    nextPast.splice(0, nextPast.length - MAX_HISTORY_ENTRIES);
+  }
+
+  return {
+    past: nextPast,
+    present: nextValue,
+    future: [],
+    lastCommitAt: forceCheckpoint ? 0 : now,
+  };
+}
+
+export function undoEditorHistory(
+  state: EditorHistoryState,
+): EditorHistoryState {
+  if (state.past.length === 0) {
+    return state;
+  }
+  const previous = state.past[state.past.length - 1];
+  return {
+    past: state.past.slice(0, -1),
+    present: previous,
+    future: [state.present, ...state.future],
+    lastCommitAt: 0,
+  };
+}
+
+export function redoEditorHistory(
+  state: EditorHistoryState,
+): EditorHistoryState {
+  if (state.future.length === 0) {
+    return state;
+  }
+  const [next, ...restFuture] = state.future;
+  return {
+    past: [...state.past, state.present],
+    present: next,
+    future: restFuture,
+    lastCommitAt: 0,
+  };
+}

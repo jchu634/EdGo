@@ -94,6 +94,48 @@ export async function sendTestNotification(): Promise<void> {
   });
 }
 
+export interface SubmissionFailedNotificationParams {
+  actionLabel: string;
+  courseId: number;
+  threadNumber?: number;
+  draftKey: string;
+}
+
+export async function sendSubmissionFailedNotification(
+  params: SubmissionFailedNotificationParams,
+): Promise<boolean> {
+  const title = `Failed to send ${params.actionLabel}`;
+  const body =
+    "Network failed after 3 retries. Your message has been returned to drafts.";
+  try {
+    const permissions = await Notifications.getPermissionsAsync();
+    if (!permissions.granted) {
+      return false;
+    }
+    await Notifications.scheduleNotificationAsync({
+      identifier: `failed-submission-${params.draftKey}`,
+      content: {
+        title,
+        body,
+        data: {
+          type: "submission_failed",
+          courseId: params.courseId,
+          threadNumber: params.threadNumber,
+          draftKey: params.draftKey,
+        },
+      },
+      trigger: null,
+    });
+    return true;
+  } catch (err) {
+    console.warn(
+      "[notifications] Failed to schedule submission failure notification:",
+      err,
+    );
+    return false;
+  }
+}
+
 export function addNotificationResponseListener(
   callback: (response: Notifications.NotificationResponse) => void,
 ) {

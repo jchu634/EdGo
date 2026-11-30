@@ -331,6 +331,8 @@ function extractRunsFromNode(node: XmlNode, marks: InlineMarks): InlineRun[] {
     case "underline":
     case "u":
       return collectInlineRuns(node.children, { ...marks, underline: true });
+    case "code":
+      return collectInlineRuns(node.children, { ...marks, code: true });
     case "link":
       if (node.children.length > 0 && node.children[0].type === "text") {
         return collectInlineRuns(node.children, {
@@ -344,7 +346,7 @@ function extractRunsFromNode(node: XmlNode, marks: InlineMarks): InlineRun[] {
         });
       }
     case "heading": {
-      const level = Number(node.attrs.number) || 1;
+      const level = Number(node.attrs.level ?? node.attrs.number) || 1;
       return collectInlineRuns(node.children, {
         ...marks,
         bold: true,
@@ -404,7 +406,8 @@ function collectMergedBlockRuns(blocks: TextBlockNode[]): InlineRun[] {
       }
     }
     if (blocks[i]._blockTag === "heading") {
-      const level = Number(blocks[i].attrs.number) || 1;
+      const level =
+        Number(blocks[i].attrs.level ?? blocks[i].attrs.number) || 1;
       const clamped = Math.min(Math.max(level, 1), 4);
       allRuns.push(
         ...collectInlineRuns(blocks[i].children, {
@@ -495,7 +498,13 @@ function renderInlineRuns(
     const classNames: string[] = [];
 
     if (run.marks.code) {
-      classNames.push("rounded", "bg-gray-200", "px-1", "font-mono");
+      classNames.push(
+        "rounded",
+        "bg-gray-200",
+        "dark:bg-neutral-700",
+        "px-1",
+        "font-mono",
+      );
     } else if (run.marks.bold && run.marks.italic) {
       classNames.push("font-display-bold-italic");
     } else if (run.marks.bold) {
@@ -975,7 +984,7 @@ export function renderXmlNode(
           </View>
         );
       case "heading": {
-        const level = Number(node.attrs.number) || 1;
+        const level = Number(node.attrs.level ?? node.attrs.number) || 1;
         const clamped = Math.min(Math.max(level, 1), 4);
         const sizeClass = headingSizeClass(clamped);
         const runs = collectInlineRuns(node.children, {
@@ -1057,7 +1066,11 @@ export function renderXmlNode(
             IconComponent = InfoIcon;
         }
 
-        const runs = collectInlineRuns(node.children);
+        const hasBlockChildren = node.children.some(
+          (child) =>
+            child.type === "element" &&
+            (LIST_BLOCK_TAGS.has(child.tag) || child.tag === "figure"),
+        );
 
         return (
           <View
@@ -1070,9 +1083,17 @@ export function renderXmlNode(
               <IconComponent size={18} color="#ffffff" weight="bold" />
             </View>
             <View className="flex-1 p-3">
-              <Text className={`font-display ${textClass}`} selectable>
-                {renderInlineRuns(runs, keyPrefix, context)}
-              </Text>
+              {hasBlockChildren ? (
+                renderBlockChildren(node, keyPrefix, context)
+              ) : (
+                <Text className={`font-display ${textClass}`} selectable>
+                  {renderInlineRuns(
+                    collectInlineRuns(node.children),
+                    keyPrefix,
+                    context,
+                  )}
+                </Text>
+              )}
             </View>
           </View>
         );

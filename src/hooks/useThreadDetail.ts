@@ -1,5 +1,5 @@
 import { Effect, Fiber } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useThreadRow } from "@/src/hooks/useThreadRow";
 import type { XmlNode } from "@/src/lib/renderXML";
 import {
@@ -39,16 +39,10 @@ export function useThreadDetail(
     setLoading(cached === null);
   }
 
-  useEffect(() => {
-    // Wait for the DB row lookup so we know whether the thread is hidden before
-    // deciding to hit the API. A hidden thread returns nothing from the server,
-    // so we serve only the cached copy.
-    if (!rowLoaded) return;
-
-    if (isHidden) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- terminal state: hidden threads skip the async load, so loading is complete
-      setLoading(false);
-      return;
+  const fetchFresh = useCallback(() => {
+    if (fiberRef.current) {
+      Effect.runFork(Fiber.interrupt(fiberRef.current));
+      fiberRef.current = null;
     }
 
     const program = loadFreshThreadDetailData(courseId, threadNumber).pipe(
@@ -64,6 +58,21 @@ export function useThreadDetail(
       }),
     );
     fiberRef.current = Effect.runFork(program);
+  }, [courseId, threadNumber]);
+
+  useEffect(() => {
+    // Wait for the DB row lookup so we know whether the thread is hidden before
+    // deciding to hit the API. A hidden thread returns nothing from the server,
+    // so we serve only the cached copy.
+    if (!rowLoaded) return;
+
+    if (isHidden) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- terminal state: hidden threads skip the async load, so loading is complete
+      setLoading(false);
+      return;
+    }
+
+    fetchFresh();
 
     return () => {
       if (fiberRef.current) {
@@ -71,7 +80,19 @@ export function useThreadDetail(
         fiberRef.current = null;
       }
     };
-  }, [courseId, threadNumber, rowLoaded, isHidden]);
+  }, [rowLoaded, isHidden, fetchFresh]);
+
+  const reload = useCallback(() => {
+    if (isHidden) return;
+    fetchFresh();
+  }, [isHidden, fetchFresh]);
+
+  const applyLocalMutation = useCallback(
+    (updater: (prev: ThreadDetailData) => ThreadDetailData) => {
+      setData((prev) => (prev ? updater(prev) : prev));
+    },
+    [],
+  );
 
   const threadId = data?.thread.id ?? null;
   useEffect(() => {
@@ -85,6 +106,8 @@ export function useThreadDetail(
     parsedXmlMap: data?.parsedXmlMap ?? EMPTY_XML,
     loading,
     isHidden,
+    reload,
+    applyLocalMutation,
   };
 }
 
