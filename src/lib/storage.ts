@@ -40,21 +40,27 @@ export async function initStorage(): Promise<void> {
   if (courseCache && threadCache && settings) return;
 
   const encryptionKey = await getOrCreateEncryptionKey();
-  courseCache = createMMKV({
-    id: "courseCache",
-    encryptionKey: encryptionKey,
-    encryptionType: "AES-128",
-  });
-  threadCache = createMMKV({
-    id: "threadCache",
-    encryptionKey: encryptionKey,
-    encryptionType: "AES-128",
-  });
-  settings = createMMKV({
-    id: "settings",
-    encryptionKey: encryptionKey,
-    encryptionType: "AES-128",
-  });
+  if (!courseCache) {
+    courseCache = createMMKV({
+      id: "courseCache",
+      encryptionKey: encryptionKey,
+      encryptionType: "AES-128",
+    });
+  }
+  if (!threadCache) {
+    threadCache = createMMKV({
+      id: "threadCache",
+      encryptionKey: encryptionKey,
+      encryptionType: "AES-128",
+    });
+  }
+  if (!settings) {
+    settings = createMMKV({
+      id: "settings",
+      encryptionKey: encryptionKey,
+      encryptionType: "AES-128",
+    });
+  }
 }
 
 export async function getApiKey(): Promise<string | null> {

@@ -1,3 +1,4 @@
+import "@/global.css";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useGlobalSearchParams, useRouter } from "expo-router";
 import { Suspense } from "react";
@@ -24,7 +25,6 @@ import { KeyProvider, useApiKey } from "@/src/providers/keyProvider";
 import { ModalProvider, useSearchModal } from "@/src/providers/modalProvider";
 import { NetworkProvider } from "@/src/providers/networkProvider";
 import { NotificationProvider } from "@/src/providers/notificationProvider";
-import "@/global.css";
 
 function HeaderLeft() {
   const cached = getCachedCourses();

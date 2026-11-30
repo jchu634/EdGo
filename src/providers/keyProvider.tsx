@@ -119,12 +119,18 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
   }, [fontError]);
 
   useEffect(() => {
-    Promise.all([initStorage(), getStoredApiKey()]).then(([_, key]) => {
-      Uniwind.setTheme(getThemePreference());
-      setStorageLoaded(true);
-      setApiKeyState(key);
-      setKeyLoaded(true);
-    });
+    Promise.all([initStorage(), getStoredApiKey()])
+      .then(([_, key]) => {
+        Uniwind.setTheme(getThemePreference());
+        setStorageLoaded(true);
+        setApiKeyState(key);
+        setKeyLoaded(true);
+      })
+      .catch((err) => {
+        console.error("[KeyProvider] Failed to initialize storage/key:", err);
+        setStorageLoaded(true);
+        setKeyLoaded(true);
+      });
   }, []);
 
   const handleSetApiKey = useCallback(async (key: string) => {
