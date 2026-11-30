@@ -1,11 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { Schema } from "effect";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
+  CaretRightIcon,
   ChatsIcon,
   CheckIcon,
   EyeIcon,
+  FileTextIcon,
   HeartIcon,
+  NotePencilIcon,
   PushPinIcon,
   StarIcon,
 } from "phosphor-react-native";
@@ -21,13 +24,24 @@ import {
 } from "react-native";
 import { useMMKVBoolean } from "react-native-mmkv";
 import { useUniwind } from "uniwind";
+import DraftsModal from "@/src/components/DraftsModal";
+import ThreadComposerModal from "@/src/components/ThreadComposerModal";
 import type { ThreadUser } from "@/src/db/schema";
+import { useCourseDrafts } from "@/src/hooks/useDrafts";
 import { useSearchDbQuery } from "@/src/hooks/useSearchDbQuery";
 import { useSearchSync } from "@/src/hooks/useSearchSync";
 import { useThreadsDbQuery } from "@/src/hooks/useThreadsDbQuery";
 import { useThreadsSync } from "@/src/hooks/useThreadsSync";
+import { type Draft, getDraft, type NewThreadDraft } from "@/src/lib/drafts";
+import type { PostThreadResponseThreadT } from "@/src/lib/mutations";
 import type { CourseCategory } from "@/src/lib/schema";
-import { getCachedCourseCategory, settings } from "@/src/lib/storage";
+import {
+  getCachedCourse,
+  getCachedCourseCategory,
+  getCachedCourseRole,
+  isStaffRole,
+  settings,
+} from "@/src/lib/storage";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useSearchQuery } from "@/src/providers/modalProvider";
 
@@ -68,6 +82,9 @@ export default function CourseThreadList({
     settings ?? undefined,
   );
   const router = useRouter();
+  const { openDraft } = useLocalSearchParams();
+  const openDraftKey = Array.isArray(openDraft) ? openDraft[0] : openDraft;
+  const consumedDraftParamRef = useRef<string | null>(null);
   const {
     categories,
     setCategory,
@@ -90,6 +107,32 @@ export default function CourseThreadList({
     previousSearchRequest.current = searchRequest;
   }, [sidebar, searchRequest]);
   const courseCategories = getCachedCourseCategory(courseIdNum);
+  const course = useMemo(() => getCachedCourse(courseIdNum), [courseIdNum]);
+  const courseRole = useMemo(
+    () => getCachedCourseRole(courseIdNum),
+    [courseIdNum],
+  );
+  const isCourseReadonly =
+    Boolean(course?.settings.discussion.readonly) && !isStaffRole(courseRole);
+
+  const courseDrafts = useCourseDrafts(courseIdNum);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [activeNewThreadDraft, setActiveNewThreadDraft] =
+    useState<NewThreadDraft | null>(null);
+  const [draftsModalOpen, setDraftsModalOpen] = useState(false);
+
+  // Auto-open new-thread draft when navigated from a failed-submission notification
+  useEffect(() => {
+    if (!openDraftKey || consumedDraftParamRef.current === openDraftKey) return;
+    const draft = getDraft(openDraftKey);
+    if (!draft || draft.courseId !== courseIdNum) return;
+    if (draft.kind === "new-thread") {
+      consumedDraftParamRef.current = openDraftKey;
+      setActiveNewThreadDraft(draft);
+      setComposerOpen(true);
+      router.setParams({ openDraft: undefined });
+    }
+  }, [openDraftKey, courseIdNum, router]);
 
   const categoryColourMap = useMemo(
     () => getCategoryColourMap(courseCategories),
@@ -128,16 +171,46 @@ export default function CourseThreadList({
   );
 
   const navigateToThread = useCallback(
-    (threadNumber: number) => {
+    (threadNumber: number, openDraftKey?: string) => {
+      const targetUrl = openDraftKey
+        ? (`/courses/${courseIdNum}/${threadNumber}?openDraft=${encodeURIComponent(openDraftKey)}` as const)
+        : (`/courses/${courseIdNum}/${threadNumber}` as const);
       if (sidebar && selectedThread !== undefined) {
-        if (selectedThread !== threadNumber) {
-          router.replace(`/courses/${courseIdNum}/${threadNumber}`);
+        if (selectedThread !== threadNumber || openDraftKey) {
+          router.replace(targetUrl);
         }
       } else {
-        router.navigate(`/courses/${courseIdNum}/${threadNumber}`);
+        router.navigate(targetUrl);
       }
     },
     [router, courseIdNum, sidebar, selectedThread],
+  );
+
+  const handleOpenNewThread = useCallback(() => {
+    setActiveNewThreadDraft(null);
+    setComposerOpen(true);
+  }, []);
+
+  const handleSelectDraft = useCallback(
+    (draft: Draft) => {
+      setDraftsModalOpen(false);
+      if (draft.kind === "new-thread") {
+        setActiveNewThreadDraft(draft);
+        setComposerOpen(true);
+      } else {
+        navigateToThread(draft.threadNumber, draft.key);
+      }
+    },
+    [navigateToThread],
+  );
+
+  const handleThreadCreated = useCallback(
+    (created: PostThreadResponseThreadT) => {
+      setComposerOpen(false);
+      setActiveNewThreadDraft(null);
+      navigateToThread(created.number);
+    },
+    [navigateToThread],
   );
 
   const renderPinnedThreadItem = useCallback(
@@ -493,6 +566,24 @@ export default function CourseThreadList({
           })}
         </ScrollView>
       )}
+      {/* Drafts banner */}
+      {!isSearchMode && courseDrafts.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`View ${courseDrafts.length} saved drafts`}
+          onPress={() => setDraftsModalOpen(true)}
+          className="mx-3 mb-2 flex-row items-center justify-between rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 active:bg-purple-100 dark:border-purple-900 dark:bg-purple-950/40 dark:active:bg-purple-950"
+        >
+          <View className="flex-row items-center gap-x-2">
+            <FileTextIcon size={16} color="#70069e" weight="fill" />
+            <Text className="font-display-semibold text-sm text-purple-900 dark:text-purple-200">
+              Drafts ({courseDrafts.length})
+            </Text>
+          </View>
+          <CaretRightIcon size={15} color="#70069e" weight="bold" />
+        </Pressable>
+      )}
+
       {/* Pinned threads — hidden in search mode */}
       {!isSearchMode && pinnedThreads.length > 0 && (
         <View className="mt-2 mb-3">
@@ -530,7 +621,7 @@ export default function CourseThreadList({
         }
         scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 }}
+        contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 88 }}
         ListEmptyComponent={
           <View className="flex-1 items-center justify-center py-10">
             <Text className="text-gray-500 dark:text-slate-100">
@@ -545,6 +636,50 @@ export default function CourseThreadList({
           </View>
         }
       />
+
+      {!isCourseReadonly && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="New thread"
+          onPress={handleOpenNewThread}
+          className="absolute right-4 bottom-5 size-14 items-center justify-center rounded-2xl bg-[#70069e] active:bg-purple-900"
+          style={{
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 3 },
+            shadowOpacity: 0.25,
+            shadowRadius: 5,
+            elevation: 6,
+          }}
+        >
+          <NotePencilIcon size={24} color="white" weight="fill" />
+        </Pressable>
+      )}
+
+      {composerOpen && (
+        <ThreadComposerModal
+          visible
+          mode="create"
+          courseId={courseIdNum}
+          initialCategory={currentCategory}
+          initialDraft={activeNewThreadDraft}
+          onClose={() => {
+            setComposerOpen(false);
+            setActiveNewThreadDraft(null);
+          }}
+          onSuccess={handleThreadCreated}
+        />
+      )}
+
+      {draftsModalOpen && (
+        <DraftsModal
+          visible
+          courseId={courseIdNum}
+          drafts={courseDrafts}
+          onClose={() => setDraftsModalOpen(false)}
+          onSelectDraft={handleSelectDraft}
+          onNewThread={handleOpenNewThread}
+        />
+      )}
     </View>
   );
 }

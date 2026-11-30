@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { Uniwind } from "uniwind";
+import { clearAllDrafts } from "@/src/lib/drafts";
 import { sendTestNotification } from "@/src/lib/notifications";
 import {
   clearCourseCache,
@@ -56,6 +57,10 @@ export default function Index() {
   const [developerSettings, setDeveloperSettings] = useMMKVBoolean(
     "user.developer_settings",
     settings!,
+  );
+  const [showXmlEditor, setShowXmlEditor] = useMMKVBoolean(
+    "debug.show_xml_editor",
+    settings ?? undefined,
   );
   const [largerCards, setLargerCards] = useMMKVBoolean(
     "ui.larger_cards",
@@ -330,8 +335,8 @@ export default function Index() {
         </View>
       </View>
 
-      <View>
-        <View className="flex flex-row">
+      <View className="gap-y-3">
+        <View className="flex flex-row items-center justify-between">
           <Text className="font-display-bold text-2xl dark:text-slate-100">
             Developer Settings
           </Text>
@@ -345,7 +350,24 @@ export default function Index() {
         </View>
 
         {developerSettings && (
-          <View className="flex w-full flex-col gap-y-2">
+          <View className="flex w-full flex-col gap-y-3">
+            <View className="flex flex-row items-center justify-between">
+              <View className="flex-1 pr-3">
+                <Text className="font-display dark:text-slate-100">
+                  Show XML view in editor
+                </Text>
+                <Text className="font-display text-xs text-gray-500 dark:text-slate-400">
+                  Enable raw Ed Document v2.0 XML editing in posts and comments
+                </Text>
+              </View>
+              <Switch
+                trackColor={{ false: "#767577", true: "#81b0ff" }}
+                thumbColor={showXmlEditor ? "#f5dd4b" : "#f4f3f4"}
+                ios_backgroundColor="#3e3e3e"
+                onValueChange={setShowXmlEditor}
+                value={Boolean(showXmlEditor)}
+              />
+            </View>
             <Pressable
               className="w-50 rounded-lg bg-green-100 px-3 py-1.5"
               onPress={sendTestNotification}
@@ -370,6 +392,14 @@ export default function Index() {
             >
               <Text className="font-display w-full text-center text-xs text-red-700">
                 Purge Thread Cache
+              </Text>
+            </Pressable>
+            <Pressable
+              className="w-50 rounded-lg bg-red-100 px-3 py-1.5"
+              onPress={() => clearAllDrafts()}
+            >
+              <Text className="font-display w-full text-center text-xs text-red-700">
+                Clear All Drafts
               </Text>
             </Pressable>
           </View>

@@ -15,9 +15,11 @@ import RecentThreadCard from "@/src/components/RecentThreadCard";
 import { useRecentThreads } from "@/src/hooks/useRecentThreads";
 import { type Course, RegionResponse, UserResponse } from "@/src/lib/schema";
 import {
+  cacheCourseRoles,
   cacheCourses,
   getApiKey,
   getCachedCourses,
+  setCurrentUser,
   settings,
 } from "@/src/lib/storage";
 import { getUnreadCounts, type UnreadCountEntry } from "@/src/lib/stream";
@@ -154,6 +156,20 @@ export default function Index() {
             mappedCourses.sort((a, b) => a.id - b.id);
             setCourses(mappedCourses);
             cacheCourses(mappedCourses);
+            const roles: Record<
+              number,
+              (typeof response.courses)[number]["role"]["role"]
+            > = {};
+            for (const entry of response.courses) {
+              roles[entry.course.id] = entry.role.role;
+            }
+            cacheCourseRoles(roles);
+            setCurrentUser({
+              id: response.user.id,
+              name: response.user.name,
+              email: response.user.email,
+              avatar: response.user.avatar,
+            });
           }),
         ),
         Effect.tapError((error) =>
