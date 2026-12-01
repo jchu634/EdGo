@@ -230,11 +230,13 @@ class WidgetBackgroundSyncEngineTest {
     WidgetPreferences.saveCourses(context, cached)
 
     val startMs = System.currentTimeMillis()
+    val baseNow = localTime(12, 0)
     val outcome = WidgetBackgroundSyncEngine.sync(
       context = context,
-      force = true,
+      force = false,
       isBroadcastFastPath = true,
       deps = SyncDependencies(
+        nowMs = { baseNow },
         readApiKey = { "test-key" },
         isConnected = { true },
         fetchCourses = {
@@ -255,8 +257,43 @@ class WidgetBackgroundSyncEngineTest {
     val elapsedMs = System.currentTimeMillis() - startMs
 
     assertTrue("Sync should finish within fast-path deadline, took ${elapsedMs}ms", elapsedMs < 1_000L)
-    assertEquals("ok", outcome.status)
+    assertEquals("partial_timeout", outcome.status)
     assertEquals(1, outcome.syncedCourses)
+    assertTrue(outcome.needsRetry)
+    assertTrue(WidgetBackgroundSyncEngine.shouldRunAutoSync(context, baseNow + 1_000L))
+  }
+
+  @Test
+  fun courseRefreshHttp503WithCachedCoursesReportsPartialErrorAndNeedsRetry() {
+    val cached = listOf(WidgetCourse(101, "CS101", "Intro CS", "active"))
+    WidgetPreferences.saveCourses(context, cached)
+    val baseNow = localTime(12, 0)
+
+    val outcome = WidgetBackgroundSyncEngine.sync(
+      context = context,
+      force = false,
+      isBroadcastFastPath = true,
+      deps = SyncDependencies(
+        nowMs = { baseNow },
+        readApiKey = { "test-key" },
+        isConnected = { true },
+        fetchCourses = { throw EdApiException("Service Unavailable", 503) },
+        fetchThreads = { _, courseId, _ ->
+          listOf(sampleThread(1, courseId, 1, "Cached course thread"))
+        },
+        syncCourseThreads = { _, _, threads, _ ->
+          CourseSyncDbResult(threads.size, emptyList(), CourseSyncDbStatus.OK)
+        },
+        refreshWidgets = { _, _ -> },
+        notifyJs = { _, _, _, _ -> },
+      ),
+    )
+
+    assertEquals("partial_error", outcome.status)
+    assertEquals(1, outcome.syncedCourses)
+    assertEquals(1, outcome.upsertedThreads)
+    assertTrue(outcome.needsRetry)
+    assertTrue(WidgetBackgroundSyncEngine.shouldRunAutoSync(context, baseNow + 1_000L))
   }
 
   @Test
@@ -491,5 +528,139 @@ class WidgetBackgroundSyncEngineTest {
     )
     assertEquals("error", outcome.status)
     assertTrue(outcome.needsRetry)
+  }
+
+  @Test
+  fun signOutDuringInFlightCourseFetchDoesNotPersistOldCoursesOrThreads() {
+    createMigratedAppDb()
+    val course = WidgetCourse(101, "CS101", "Intro CS", "active")
+    var fetchThreadsCalled = false
+    var syncDbCalled = false
+    var postNotifCalled = false
+
+    val outcome = WidgetBackgroundSyncEngine.sync(
+      context = context,
+      force = true,
+      deps = SyncDependencies(
+        nowMs = { localTime(12, 0) },
+        readApiKey = { "account-a-key" },
+        isConnected = { true },
+        fetchCourses = {
+          // Simulate sign-out completing while /api/user request is in flight
+          WidgetPreferences.clearUserSessionData(context)
+          listOf(course)
+        },
+        fetchThreads = { _, _, _ ->
+          fetchThreadsCalled = true
+          listOf(sampleThread(1, 101, 1, "Account A thread"))
+        },
+        syncCourseThreads = { ctx, courseId, threads, now ->
+          syncDbCalled = true
+          ThreadsDatabaseHelper.syncCourseThreads(ctx, courseId, threads, now)
+        },
+        postNotification = { _, _ ->
+          postNotifCalled = true
+          true
+        },
+        refreshWidgets = { _, _ -> },
+        notifyJs = { _, _, _, _ -> },
+      ),
+    )
+
+    assertFalse(outcome.executed)
+    assertEquals("session_invalidated", outcome.status)
+    assertFalse(outcome.needsRetry)
+    assertFalse(fetchThreadsCalled)
+    assertFalse(syncDbCalled)
+    assertFalse(postNotifCalled)
+    assertTrue(WidgetPreferences.getCourses(context).isEmpty())
+    assertTrue(WidgetPreferences.getPendingNotifications(context).isEmpty())
+    assertEquals("signed_out", WidgetPreferences.getSyncStatus(context).lastSyncStatus)
+  }
+
+  @Test
+  fun signOutDuringInFlightThreadFetchPreventsDbWritesAndNotifications() {
+    createMigratedAppDb()
+    val course = WidgetCourse(101, "CS101", "Intro CS", "active")
+    var syncDbCalled = false
+    var postNotifCalled = false
+
+    val outcome = WidgetBackgroundSyncEngine.sync(
+      context = context,
+      force = true,
+      deps = SyncDependencies(
+        nowMs = { localTime(12, 0) },
+        readApiKey = { "account-a-key" },
+        isConnected = { true },
+        fetchCourses = { listOf(course) },
+        fetchThreads = { _, _, _ ->
+          // Simulate sign-out completing while thread request is in flight
+          WidgetPreferences.clearUserSessionData(context)
+          listOf(sampleThread(888, 101, 8, "Private account A thread", "2026-05-10T11:55:00Z"))
+        },
+        syncCourseThreads = { ctx, courseId, threads, now ->
+          syncDbCalled = true
+          ThreadsDatabaseHelper.syncCourseThreads(ctx, courseId, threads, now)
+        },
+        postNotification = { _, _ ->
+          postNotifCalled = true
+          true
+        },
+        refreshWidgets = { _, _ -> },
+        notifyJs = { _, _, _, _ -> },
+      ),
+    )
+
+    assertFalse(outcome.executed)
+    assertEquals("session_invalidated", outcome.status)
+    assertFalse(outcome.needsRetry)
+    assertFalse(syncDbCalled)
+    assertFalse(postNotifCalled)
+    assertTrue(WidgetPreferences.getCourses(context).isEmpty())
+    assertTrue(WidgetPreferences.getPendingNotifications(context).isEmpty())
+    assertTrue(ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).isEmpty())
+    assertEquals("signed_out", WidgetPreferences.getSyncStatus(context).lastSyncStatus)
+  }
+
+  @Test
+  fun failedThreadDeleteOnSignOutBlocksReadsUntilRetryCleanupSucceeds() {
+    createMigratedAppDb()
+    val dbFile = ThreadsDatabaseHelper.getDatabaseFile(context)
+    val course = WidgetCourse(101, "CS101", "Intro CS", "active")
+    WidgetPreferences.saveCourses(context, listOf(course))
+    ThreadsDatabaseHelper.syncCourseThreads(
+      context = context,
+      courseId = 101,
+      apiThreads = listOf(sampleThread(901, 101, 1, "Account A secret thread")),
+    )
+    assertEquals(1, ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).size)
+
+    // Simulate a SQLite failure during sign-out so the row remains on disk
+    val cleared = WidgetPreferences.clearUserSessionData(context, clearThreads = { false })
+    assertFalse(cleared)
+    assertTrue(WidgetPreferences.isThreadsCleanupPending(context))
+
+    // While the database remains unwritable (cleanup retry still fails), widget reads must return empty
+    assertTrue(dbFile.setReadOnly())
+    try {
+      assertTrue(ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).isEmpty())
+      assertTrue(WidgetPreferences.isThreadsCleanupPending(context))
+    } finally {
+      assertTrue(dbFile.setWritable(true))
+    }
+
+    // Once the database is writable again, the next widget read retries cleanup and clears the old row
+    assertTrue(ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).isEmpty())
+    assertFalse(WidgetPreferences.isThreadsCleanupPending(context))
+
+    // Normal writes and reads work again for the next account
+    WidgetPreferences.saveCourses(context, listOf(course))
+    val syncResult = ThreadsDatabaseHelper.syncCourseThreads(
+      context = context,
+      courseId = 101,
+      apiThreads = listOf(sampleThread(902, 101, 2, "Account B thread")),
+    )
+    assertEquals(CourseSyncDbStatus.OK, syncResult.status)
+    assertEquals(listOf(902), ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).map { it.id })
   }
 }

@@ -40,10 +40,8 @@ function getBackgroundDb() {
   return drizzle(expoDb);
 }
 
-function fetchCoursesFromApi() {
+function fetchCoursesFromApi(apiKey: string) {
   return Effect.gen(function* () {
-    const apiKey = yield* Effect.promise(() => getApiKey());
-    if (!apiKey) return yield* Effect.fail(new Error("Missing API Key"));
     const client = yield* HttpClient.HttpClient;
     const request = HttpClientRequest.get("https://edstem.org/api/user").pipe(
       HttpClientRequest.bearerToken(apiKey),
@@ -68,15 +66,24 @@ function defineBackgroundTask() {
 
       let courses = getCachedCourses();
       try {
-        const response = await Effect.runPromise(fetchCoursesFromApi());
+        const response = await Effect.runPromise(fetchCoursesFromApi(apiKey));
         const mapped = response.courses.map((c) => c.course);
+        if ((await getApiKey()) !== apiKey) {
+          return BackgroundTask.BackgroundTaskResult.Failed;
+        }
         cacheCourses(mapped);
         courses = mapped;
       } catch {
+        if ((await getApiKey()) !== apiKey) {
+          return BackgroundTask.BackgroundTaskResult.Failed;
+        }
         // Fall back to cached courses
       }
 
       if (!courses || courses.length === 0) {
+        if ((await getApiKey()) !== apiKey) {
+          return BackgroundTask.BackgroundTaskResult.Failed;
+        }
         syncWidgetConfig(courses ? { courses: [] } : undefined, {
           refresh: true,
         });
@@ -87,9 +94,15 @@ function defineBackgroundTask() {
 
       for (const course of courses) {
         try {
+          if ((await getApiKey()) !== apiKey) {
+            return BackgroundTask.BackgroundTaskResult.Failed;
+          }
           const response = await Effect.runPromise(
             fetchThreadsFromApi(course.id, { sort: "new" }),
           );
+          if ((await getApiKey()) !== apiKey) {
+            return BackgroundTask.BackgroundTaskResult.Failed;
+          }
           if (!response || response.threads.length === 0) continue;
 
           const apiIds = response.threads.map((t) => t.id);
@@ -109,9 +122,15 @@ function defineBackgroundTask() {
             (t) => !existingIds.has(t.id),
           );
 
+          if ((await getApiKey()) !== apiKey) {
+            return BackgroundTask.BackgroundTaskResult.Failed;
+          }
           await syncThreadsToDb(db, course.id, response.threads as any);
 
           if (canNotify && newThreads.length > 0) {
+            if ((await getApiKey()) !== apiKey) {
+              return BackgroundTask.BackgroundTaskResult.Failed;
+            }
             await sendNewThreadNotification(
               course.code,
               newThreads.length,
@@ -134,6 +153,9 @@ function defineBackgroundTask() {
         }
       }
 
+      if ((await getApiKey()) !== apiKey) {
+        return BackgroundTask.BackgroundTaskResult.Failed;
+      }
       syncWidgetConfig(undefined, { refresh: true });
 
       return BackgroundTask.BackgroundTaskResult.Success;

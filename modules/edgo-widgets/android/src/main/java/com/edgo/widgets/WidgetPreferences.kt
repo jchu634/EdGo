@@ -45,8 +45,12 @@ internal object WidgetPreferences {
   private const val KEY_LAST_SYNC_STATUS = "last_sync_status"
   private const val KEY_LAST_SYNC_NEW_THREADS = "last_sync_new_threads"
   private const val KEY_WIDGET_COURSE_PREFIX = "widget_course_"
+  private const val KEY_SESSION_GENERATION = "session_generation"
+  private const val KEY_THREADS_CLEANUP_PENDING = "threads_cleanup_pending"
 
   const val ALL_COURSES_ID = -1
+
+  private val sessionLock = Any()
 
   private fun prefs(context: Context): SharedPreferences =
     context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -257,8 +261,53 @@ internal object WidgetPreferences {
     return result
   }
 
-  fun clearUserSessionData(context: Context) {
-    prefs(context).edit()
+  fun getSessionGeneration(context: Context): Long = synchronized(sessionLock) {
+    prefs(context).getLong(KEY_SESSION_GENERATION, 0L)
+  }
+
+  fun isSessionActive(context: Context, expectedGeneration: Long): Boolean = synchronized(sessionLock) {
+    prefs(context).getLong(KEY_SESSION_GENERATION, 0L) == expectedGeneration
+  }
+
+  fun <T> runIfSessionActive(
+    context: Context,
+    expectedGeneration: Long,
+    block: () -> T,
+  ): T? = synchronized(sessionLock) {
+    if (prefs(context).getLong(KEY_SESSION_GENERATION, 0L) != expectedGeneration) {
+      return null
+    }
+    block()
+  }
+
+  fun isThreadsCleanupPending(context: Context): Boolean = synchronized(sessionLock) {
+    prefs(context).getBoolean(KEY_THREADS_CLEANUP_PENDING, false)
+  }
+
+  fun ensureThreadsCleanupCompleted(
+    context: Context,
+    clearThreads: (Context) -> Boolean = { ThreadsDatabaseHelper.clearAllThreads(it) },
+  ): Boolean = synchronized(sessionLock) {
+    val p = prefs(context)
+    if (!p.getBoolean(KEY_THREADS_CLEANUP_PENDING, false)) {
+      return true
+    }
+    val cleared = clearThreads(context)
+    if (cleared) {
+      p.edit().putBoolean(KEY_THREADS_CLEANUP_PENDING, false).commit()
+    }
+    cleared
+  }
+
+  fun clearUserSessionData(
+    context: Context,
+    clearThreads: (Context) -> Boolean = { ThreadsDatabaseHelper.clearAllThreads(it) },
+  ): Boolean = synchronized(sessionLock) {
+    val p = prefs(context)
+    val nextGeneration = p.getLong(KEY_SESSION_GENERATION, 0L) + 1L
+    p.edit()
+      .putLong(KEY_SESSION_GENERATION, nextGeneration)
+      .putBoolean(KEY_THREADS_CLEANUP_PENDING, true)
       .remove(KEY_COURSES_JSON)
       .remove(KEY_PENDING_NOTIFICATIONS)
       .remove(KEY_NOTIF_LAST_NOTIFIED)
@@ -266,7 +315,11 @@ internal object WidgetPreferences {
       .putLong(KEY_LAST_DEBOUNCE_AT, 0L)
       .putString(KEY_LAST_SYNC_STATUS, "signed_out")
       .putInt(KEY_LAST_SYNC_NEW_THREADS, 0)
-      .apply()
-    ThreadsDatabaseHelper.clearAllThreads(context)
+      .commit()
+    val cleared = clearThreads(context)
+    if (cleared) {
+      p.edit().putBoolean(KEY_THREADS_CLEANUP_PENDING, false).commit()
+    }
+    cleared
   }
 }

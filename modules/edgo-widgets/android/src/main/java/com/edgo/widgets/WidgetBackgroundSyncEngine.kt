@@ -106,10 +106,14 @@ internal object WidgetBackgroundSyncEngine {
       )
     }
 
+    val sessionGen = WidgetPreferences.getSessionGeneration(appContext)
+
     try {
       val apiKey = deps.readApiKey(appContext)
       if (apiKey.isNullOrBlank()) {
-        WidgetPreferences.recordSyncResult(appContext, nowMs, "no_api_key", 0, debounceTimestampMs = nowMs)
+        WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+          WidgetPreferences.recordSyncResult(appContext, nowMs, "no_api_key", 0, debounceTimestampMs = nowMs)
+        } ?: return sessionInvalidatedOutcome()
         deps.refreshWidgets(appContext, false)
         return WidgetSyncOutcome(
           executed = true,
@@ -123,13 +127,15 @@ internal object WidgetBackgroundSyncEngine {
       }
 
       if (!deps.isConnected(appContext)) {
-        WidgetPreferences.recordSyncResult(
-          appContext,
-          WidgetPreferences.getSyncStatus(appContext).lastSyncAt,
-          "offline",
-          0,
-          debounceTimestampMs = null,
-        )
+        WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+          WidgetPreferences.recordSyncResult(
+            appContext,
+            WidgetPreferences.getSyncStatus(appContext).lastSyncAt,
+            "offline",
+            0,
+            debounceTimestampMs = null,
+          )
+        } ?: return sessionInvalidatedOutcome()
         deps.refreshWidgets(appContext, false)
         return WidgetSyncOutcome(
           executed = false,
@@ -146,7 +152,9 @@ internal object WidgetBackgroundSyncEngine {
       val deadlineNanos = deps.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
 
       // Refresh course list within the same deadline budget, falling back to cached courses.
-      var courses = WidgetPreferences.getCourses(appContext)
+      var courses = WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+        WidgetPreferences.getCourses(appContext)
+      } ?: return sessionInvalidatedOutcome()
       var courseFetchTimedOut = false
       var courseFetchRetryableError = false
       val courseExecutor = Executors.newSingleThreadExecutor()
@@ -161,7 +169,9 @@ internal object WidgetBackgroundSyncEngine {
           val courseFuture = courseExecutor.submit(Callable { deps.fetchCourses(apiKey) })
           try {
             val fetched = courseFuture.get(courseBudgetNanos, TimeUnit.NANOSECONDS)
-            WidgetPreferences.saveCourses(appContext, fetched)
+            WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+              WidgetPreferences.saveCourses(appContext, fetched)
+            } ?: return sessionInvalidatedOutcome()
             courses = fetched
           } catch (_: TimeoutException) {
             courseFuture.cancel(true)
@@ -186,21 +196,27 @@ internal object WidgetBackgroundSyncEngine {
         courseExecutor.shutdownNow()
       }
 
+      if (!WidgetPreferences.isSessionActive(appContext, sessionGen)) {
+        return sessionInvalidatedOutcome()
+      }
+
       if (courses.isEmpty()) {
-        val prevSyncAt = WidgetPreferences.getSyncStatus(appContext).lastSyncAt
         val statusLabel = when {
           courseFetchTimedOut -> "timeout"
           courseFetchRetryableError -> "error"
           else -> "no_courses"
         }
         val shouldRetry = courseFetchTimedOut || courseFetchRetryableError
-        WidgetPreferences.recordSyncResult(
-          context = appContext,
-          timestampMs = if (shouldRetry) prevSyncAt else nowMs,
-          status = statusLabel,
-          newThreadsCount = 0,
-          debounceTimestampMs = if (shouldRetry) null else nowMs,
-        )
+        WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+          val prevSyncAt = WidgetPreferences.getSyncStatus(appContext).lastSyncAt
+          WidgetPreferences.recordSyncResult(
+            context = appContext,
+            timestampMs = if (shouldRetry) prevSyncAt else nowMs,
+            status = statusLabel,
+            newThreadsCount = 0,
+            debounceTimestampMs = if (shouldRetry) null else nowMs,
+          )
+        } ?: return sessionInvalidatedOutcome()
         deps.refreshWidgets(appContext, false)
         return WidgetSyncOutcome(
           executed = true,
@@ -275,10 +291,15 @@ internal object WidgetBackgroundSyncEngine {
                 val course = result.course
                 val apiThreads = result.threads
                 if (apiThreads.isEmpty()) {
+                  if (!WidgetPreferences.isSessionActive(appContext, sessionGen)) {
+                    return sessionInvalidatedOutcome()
+                  }
                   syncedCount += 1
                   continue
                 }
-                val dbResult = deps.syncCourseThreads(appContext, course.id, apiThreads, nowMs)
+                val dbResult = WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+                  deps.syncCourseThreads(appContext, course.id, apiThreads, nowMs)
+                } ?: return sessionInvalidatedOutcome()
                 when (dbResult.status) {
                   CourseSyncDbStatus.OK -> {
                     syncedCount += 1
@@ -320,69 +341,76 @@ internal object WidgetBackgroundSyncEngine {
       }
 
       val totalNewThreads = newlyDiscovered.size
-      var notified = false
-      val notifConfig = WidgetPreferences.getNotificationConfig(appContext)
-      if (notifConfig.enabled) {
-        if (newlyDiscovered.isNotEmpty()) {
-          WidgetPreferences.addPendingNotifications(appContext, newlyDiscovered)
-        }
-        val allPending = WidgetPreferences.getPendingNotifications(appContext)
-        if (allPending.isNotEmpty()) {
-          val seenOrHiddenIds = deps.findSeenOrHiddenThreadIds(appContext, allPending.map { it.id })
-          if (seenOrHiddenIds.isNotEmpty()) {
-            WidgetPreferences.removePendingNotifications(appContext, seenOrHiddenIds)
+      val notified = WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+        var didNotify = false
+        val notifConfig = WidgetPreferences.getNotificationConfig(appContext)
+        if (notifConfig.enabled) {
+          if (newlyDiscovered.isNotEmpty()) {
+            WidgetPreferences.addPendingNotifications(appContext, newlyDiscovered)
           }
-          val eligiblePending = allPending.filterNot { seenOrHiddenIds.contains(it.id) }
-          if (eligiblePending.isNotEmpty()) {
-            val lastNotified = WidgetPreferences.getLastNotifiedTimestamp(appContext)
-            val completedAt = deps.nowMs()
-            if (NotificationPolicy.shouldSendNotification(notifConfig, lastNotified, completedAt)) {
-              val courseMap = courses.associateBy { it.id }
-              val grouped = eligiblePending
-                .groupBy { it.courseId }
-                .map { (courseId, threads) ->
-                  val course = courseMap[courseId] ?: WidgetCourse(courseId, "", "", "active")
-                  CourseNewThreads(course, threads)
+          val allPending = WidgetPreferences.getPendingNotifications(appContext)
+          if (allPending.isNotEmpty()) {
+            val seenOrHiddenIds = deps.findSeenOrHiddenThreadIds(appContext, allPending.map { it.id })
+            if (seenOrHiddenIds.isNotEmpty()) {
+              WidgetPreferences.removePendingNotifications(appContext, seenOrHiddenIds)
+            }
+            val eligiblePending = allPending.filterNot { seenOrHiddenIds.contains(it.id) }
+            if (eligiblePending.isNotEmpty()) {
+              val lastNotified = WidgetPreferences.getLastNotifiedTimestamp(appContext)
+              val completedAt = deps.nowMs()
+              if (NotificationPolicy.shouldSendNotification(notifConfig, lastNotified, completedAt)) {
+                val courseMap = courses.associateBy { it.id }
+                val grouped = eligiblePending
+                  .groupBy { it.courseId }
+                  .map { (courseId, threads) ->
+                    val course = courseMap[courseId] ?: WidgetCourse(courseId, "", "", "active")
+                    CourseNewThreads(course, threads)
+                  }
+                val posted = deps.postNotification(appContext, grouped)
+                if (posted) {
+                  WidgetPreferences.setLastNotifiedTimestamp(appContext, completedAt)
+                  WidgetPreferences.removePendingNotifications(
+                    appContext,
+                    eligiblePending.map { it.id }.toSet(),
+                  )
+                  didNotify = true
                 }
-              val posted = deps.postNotification(appContext, grouped)
-              if (posted) {
-                WidgetPreferences.setLastNotifiedTimestamp(appContext, completedAt)
-                WidgetPreferences.removePendingNotifications(
-                  appContext,
-                  eligiblePending.map { it.id }.toSet(),
-                )
-                notified = true
               }
             }
           }
+        } else {
+          WidgetPreferences.clearPendingNotifications(appContext)
         }
-      } else {
-        WidgetPreferences.clearPendingNotifications(appContext)
-      }
+        didNotify
+      } ?: return sessionInvalidatedOutcome()
 
-      val needsRetry = timedOut || hasRetryableFailure || dbWriteFailed
+      val anyTimedOut = timedOut || courseFetchTimedOut
+      val anyRetryableFailure = hasRetryableFailure || courseFetchRetryableError
+      val needsRetry = anyTimedOut || anyRetryableFailure || dbWriteFailed
       val statusLabel = when {
-        syncedCount == 0 && timedOut -> "timeout"
-        syncedCount == 0 && schemaNotReady && !dbWriteFailed && !hasRetryableFailure -> "schema_not_ready"
+        syncedCount == 0 && anyTimedOut -> "timeout"
+        syncedCount == 0 && schemaNotReady && !dbWriteFailed && !anyRetryableFailure -> "schema_not_ready"
         syncedCount == 0 && dbWriteFailed -> "db_error"
         syncedCount == 0 -> "error"
-        timedOut -> "partial_timeout"
-        hasRetryableFailure || dbWriteFailed || schemaNotReady -> "partial_error"
+        anyTimedOut -> "partial_timeout"
+        anyRetryableFailure || dbWriteFailed || schemaNotReady -> "partial_error"
         else -> "ok"
       }
 
-      val completedAt = deps.nowMs()
-      val prevSyncAt = WidgetPreferences.getSyncStatus(appContext).lastSyncAt
-      val recordedSyncAt = if (syncedCount > 0) completedAt else prevSyncAt
-      val debounceTs = if (!needsRetry && !schemaNotReady) completedAt else null
+      WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+        val completedAt = deps.nowMs()
+        val prevSyncAt = WidgetPreferences.getSyncStatus(appContext).lastSyncAt
+        val recordedSyncAt = if (syncedCount > 0) completedAt else prevSyncAt
+        val debounceTs = if (!needsRetry && !schemaNotReady) completedAt else null
 
-      WidgetPreferences.recordSyncResult(
-        context = appContext,
-        timestampMs = recordedSyncAt,
-        status = statusLabel,
-        newThreadsCount = totalNewThreads,
-        debounceTimestampMs = debounceTs,
-      )
+        WidgetPreferences.recordSyncResult(
+          context = appContext,
+          timestampMs = recordedSyncAt,
+          status = statusLabel,
+          newThreadsCount = totalNewThreads,
+          debounceTimestampMs = debounceTs,
+        )
+      } ?: return sessionInvalidatedOutcome()
 
       deps.refreshWidgets(appContext, false)
       deps.notifyJs(statusLabel, syncedCount, totalNewThreads, notified)
@@ -398,13 +426,15 @@ internal object WidgetBackgroundSyncEngine {
       )
     } catch (err: Exception) {
       Log.e(TAG, "Background sync failed", err)
-      WidgetPreferences.recordSyncResult(
-        appContext,
-        WidgetPreferences.getSyncStatus(appContext).lastSyncAt,
-        "error: ${err.message ?: err.javaClass.simpleName}",
-        0,
-        debounceTimestampMs = null,
-      )
+      WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+        WidgetPreferences.recordSyncResult(
+          appContext,
+          WidgetPreferences.getSyncStatus(appContext).lastSyncAt,
+          "error: ${err.message ?: err.javaClass.simpleName}",
+          0,
+          debounceTimestampMs = null,
+        )
+      } ?: return sessionInvalidatedOutcome()
       deps.refreshWidgets(appContext, false)
       return WidgetSyncOutcome(
         executed = true,
@@ -419,6 +449,16 @@ internal object WidgetBackgroundSyncEngine {
       syncInFlight.set(false)
     }
   }
+
+  private fun sessionInvalidatedOutcome() = WidgetSyncOutcome(
+    executed = false,
+    status = "session_invalidated",
+    syncedCourses = 0,
+    upsertedThreads = 0,
+    newThreadsCount = 0,
+    notified = false,
+    needsRetry = false,
+  )
 
   private fun selectCoursesToSync(
     context: Context,

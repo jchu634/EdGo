@@ -53,6 +53,9 @@ internal object ThreadsDatabaseHelper {
     courseIdFilter: Int = WidgetPreferences.ALL_COURSES_ID,
     limit: Int = 25,
   ): List<WidgetThreadRow> {
+    if (!WidgetPreferences.ensureThreadsCleanupCompleted(context)) {
+      return emptyList()
+    }
     val activeCourseIds = if (courseIdFilter <= 0) {
       WidgetPreferences.getCourses(context)
         .asSequence()
@@ -167,7 +170,16 @@ internal object ThreadsDatabaseHelper {
     courseId: Int,
     apiThreads: List<ApiThread>,
     nowMs: Long = System.currentTimeMillis(),
-  ): CourseSyncDbResult = syncCourseThreads(getDatabaseFile(context), courseId, apiThreads, nowMs)
+  ): CourseSyncDbResult {
+    if (!WidgetPreferences.ensureThreadsCleanupCompleted(context)) {
+      return CourseSyncDbResult(
+        upsertedCount = 0,
+        newThreads = emptyList(),
+        status = CourseSyncDbStatus.FAILED,
+      )
+    }
+    return syncCourseThreads(getDatabaseFile(context), courseId, apiThreads, nowMs)
+  }
 
   internal fun syncCourseThreads(
     dbFile: File,
@@ -362,8 +374,12 @@ internal object ThreadsDatabaseHelper {
     }
   }
 
-  fun findSeenOrHiddenThreadIds(context: Context, ids: Collection<Int>): Set<Int> =
-    findSeenOrHiddenThreadIds(getDatabaseFile(context), ids)
+  fun findSeenOrHiddenThreadIds(context: Context, ids: Collection<Int>): Set<Int> {
+    if (!WidgetPreferences.ensureThreadsCleanupCompleted(context)) {
+      return emptySet()
+    }
+    return findSeenOrHiddenThreadIds(getDatabaseFile(context), ids)
+  }
 
   internal fun findSeenOrHiddenThreadIds(dbFile: File, ids: Collection<Int>): Set<Int> {
     if (ids.isEmpty() || !dbFile.exists() || !dbFile.isFile) return emptySet()
