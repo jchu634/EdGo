@@ -88,6 +88,7 @@ function loadRichContentEditor() {
     XIcon: makeIcon("XIcon"),
   };
   const reactNative = {
+    Keyboard: { dismiss: () => {} },
     KeyboardAvoidingView: "KeyboardAvoidingView",
     Modal: "Modal",
     Platform: { OS: "ios" },
@@ -155,6 +156,10 @@ function loadRichContentEditor() {
       default: "FileComponent",
     },
     "@/src/components/InlineDropdown": inlineDropdown,
+    "@/src/components/MarkdownContent": {
+      __esModule: true,
+      default: "MarkdownContent",
+    },
     "@/src/components/VideoComponent": {
       __esModule: true,
       default: "VideoComponent",
@@ -219,18 +224,18 @@ test("parseMarkdownToEditorBlocks and serializeEditorBlocksToMarkdown round-trip
   assert.equal(roundTripped, md);
 });
 
-test("toInputMarkdown and fromInputMarkdown preserve inline code backticks across EnrichedMarkdownTextInput", () => {
+test("toInputMarkdown passes inline code natively and fromInputMarkdown unescapes legacy escaped backticks", () => {
   const { toInputMarkdown, fromInputMarkdown } = loadEditorBlocks();
 
   const original = "Run `npm test` and check `foo_bar()` for **results**.";
-  const escapedForInput = toInputMarkdown(original);
+  assert.equal(toInputMarkdown(original), original);
+  assert.equal(fromInputMarkdown(original), original);
   assert.equal(
-    escapedForInput,
-    "Run \\`npm test\\` and check \\`foo_bar()\\` for **results**.",
+    fromInputMarkdown(
+      "Run \\`npm test\\` and check \\`foo_bar()\\` for **results**.",
+    ),
+    original,
   );
-
-  const restored = fromInputMarkdown(escapedForInput);
-  assert.equal(restored, original);
 });
 
 test("markdownTheme shares identical heading sizes, fonts, and link colors between reader and editor with stable object references", () => {
@@ -591,5 +596,171 @@ test("Video and Image render as dedicated editor components (not Attachment) and
   assert.match(
     latestValue,
     /<video src="https:\/\/youtu\.be\/abc123XYZ" width="431" height="242"\/>/,
+  );
+});
+
+test("RichContentEditor defaults to read-only rendered Preview and Edit mode unless experimentalWysiwyg is enabled", () => {
+  const { default: RichContentEditor } = loadRichContentEditor();
+
+  let latestValue = "Hello **world** and `code`";
+  const editorRef = React.createRef();
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(RichContentEditor, {
+        ref: editorRef,
+        value: latestValue,
+        courseId: 42,
+        onChangeValue: (next) => {
+          latestValue = next;
+        },
+      }),
+    );
+  });
+
+  const root = renderer.root;
+
+  // Starts in Edit mode (raw Markdown TextInput + interactive block cards)
+  const editBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Edit mode",
+  );
+  const previewBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Preview mode",
+  );
+  assert.equal(editBtn.props.accessibilityState.selected, true);
+  assert.equal(previewBtn.props.accessibilityState.selected, false);
+  assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 0);
+  assert.equal(root.findAllByType("MarkdownContent").length, 0);
+  assert.ok(
+    root.find(
+      (n) =>
+        n.type === "TextInput" &&
+        n.props.defaultValue === "Hello **world** and `code`",
+    ),
+  );
+
+  // Switch to Preview mode: renders full read-only MarkdownContent and disables formatting actions
+  act(() => {
+    previewBtn.props.onPress();
+  });
+  assert.equal(previewBtn.props.accessibilityState.selected, true);
+  assert.equal(
+    root.findAll(
+      (n) =>
+        n.type === "TextInput" &&
+        n.props.defaultValue === "Hello **world** and `code`",
+    ).length,
+    0,
+  );
+  assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 0);
+  const renderedPreview = root.findByType("MarkdownContent");
+  assert.equal(renderedPreview.props.node.tag, "document");
+  assert.equal(renderedPreview.props.context.courseId, 42);
+
+  const boldBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Bold",
+  );
+  assert.equal(boldBtn.props.disabled, true);
+  // Mode toggle itself remains enabled so user can return to Edit mode
+  assert.equal(editBtn.props.disabled, false);
+
+  // Switch back to Edit mode
+  act(() => {
+    editBtn.props.onPress();
+  });
+  assert.equal(editBtn.props.accessibilityState.selected, true);
+  assert.equal(root.findAllByType("MarkdownContent").length, 0);
+  assert.equal(boldBtn.props.disabled, false);
+});
+
+test("RichContentEditor experimentalWysiwyg mode switches between editable WYSIWYG Preview and Raw Markdown", () => {
+  const { default: RichContentEditor } = loadRichContentEditor();
+
+  let latestValue = "Hello **world**";
+  const editorRef = React.createRef();
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(RichContentEditor, {
+        ref: editorRef,
+        value: latestValue,
+        experimentalWysiwyg: true,
+        onChangeValue: (next) => {
+          latestValue = next;
+        },
+      }),
+    );
+  });
+
+  const root = renderer.root;
+
+  // Starts in Preview (WYSIWYG) mode with EnrichedMarkdownTextInput
+  const previewBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Preview mode",
+  );
+  const rawBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Raw mode",
+  );
+  assert.equal(previewBtn.props.accessibilityState.selected, true);
+  assert.equal(rawBtn.props.accessibilityState.selected, false);
+  assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 1);
+
+  // Switch to Raw mode: rich block becomes raw TextInput
+  act(() => {
+    rawBtn.props.onPress();
+  });
+  assert.equal(rawBtn.props.accessibilityState.selected, true);
+  assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 0);
+  const rawInput = root.find(
+    (n) => n.type === "TextInput" && n.props.defaultValue === "Hello **world**",
+  );
+  assert.ok(rawInput);
+
+  // Toolbar bold action in Raw mode inserts raw **bold** syntax
+  act(() => {
+    editorRef.current.applyToolbarAction("bold");
+  });
+  assert.equal(latestValue, "Hello **world****bold**");
+
+  // Switching back to Preview restores WYSIWYG EnrichedMarkdownTextInput
+  act(() => {
+    previewBtn.props.onPress();
+  });
+  assert.equal(previewBtn.props.accessibilityState.selected, true);
+  assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 1);
+});
+
+test("RichContentToolbar places Edit / Preview toggle on Row 1 alongside Undo and Redo", () => {
+  const { RichContentToolbar } = loadRichContentEditor();
+
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(RichContentToolbar, {
+        viewMode: "raw",
+        onChangeViewMode: () => {},
+        onUndo: () => {},
+        onRedo: () => {},
+        onToolbarAction: () => {},
+      }),
+    );
+  });
+
+  const root = renderer.root;
+  const toolbarContainer = root.findByType("View");
+  const [row1, row2] = toolbarContainer.children;
+
+  // Row 1 contains Bold, Edit mode, Preview mode, Undo, and Redo
+  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Bold"));
+  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Edit mode"));
+  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Preview mode"));
+  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Undo"));
+  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Redo"));
+
+  // Row 2 has the major block actions and no Preview/Edit toggle
+  assert.ok(row2.find((n) => n.props?.accessibilityLabel === "Spoiler"));
+  assert.equal(
+    row2.findAll((n) => n.props?.accessibilityLabel === "Preview mode").length,
+    0,
   );
 });

@@ -296,16 +296,18 @@ export function isLikelyBrokenLatex(latex: string): boolean {
 }
 
 /**
- * Escapes inline backtick spans when loading into `EnrichedMarkdownTextInput`
- * so its MD4C importer preserves literal backticks rather than stripping them.
+ * Prepares Markdown for `EnrichedMarkdownTextInput`.
+ * Inline code spans (`` `...` ``) are natively parsed, styled, and serialized
+ * by our patched `EnrichedMarkdownTextInput`, so backticks pass through cleanly
+ * without escaping (preventing literal backticks from appearing in Preview mode).
  */
 export function toInputMarkdown(markdown: string): string {
-  return markdown.replace(/(?<!\\)`([^`\n]+)(?<!\\)`/g, "\\`$1\\`");
+  return markdown;
 }
 
 /**
- * Restores escaped inline backtick pairs emitted by `EnrichedMarkdownTextInput`
- * back into standard Markdown inline code spans.
+ * Normalizes Markdown emitted by `EnrichedMarkdownTextInput` back to canonical
+ * editor Markdown (also unescaping any legacy `\`...\`` spans if present).
  */
 export function fromInputMarkdown(markdown: string): string {
   return markdown.replace(/\\`([^`\n]+?)\\`/g, "`$1`");

@@ -379,3 +379,33 @@ test("edXmlToMarkdown and markdownToEdXml round-trip runnable/line-numbers snipp
     "default-tab": "preview",
   });
 });
+
+test("edXmlToMarkdown produces valid CommonMark for adjacent/trailing-space emphasis and spoiler lists, and markdownToEdXml parses ***bold+italic***", () => {
+  const { edXmlToMarkdown, markdownToEdXml } = loadEdDocument();
+
+  const xml =
+    '<document version="2.0">' +
+    "<spoiler>" +
+    '<paragraph>SpoilerTextTest <bold>a </bold><italic>b</italic><italic><bold> </bold></italic><underline>c </underline><code><bold>d</bold></code><link href="test.com"><code><bold>e</bold></code></link></paragraph>' +
+    '<list style="bullet"><list-item><paragraph>1</paragraph></list-item></list>' +
+    '<list style="number"><list-item><paragraph>2</paragraph></list-item></list>' +
+    "</spoiler>" +
+    '<paragraph>NonSpoilerTextTest <bold>a </bold><italic><bold>b </bold></italic><underline><bold>c</bold></underline><code><bold>d</bold></code><link href="test.com"><code><bold>e</bold></code></link></paragraph>' +
+    "</document>";
+
+  const md = edXmlToMarkdown(xml);
+  // Spaces moved outside emphasis delimiters, no colliding `*****` runs, spoiler lists keep list markers outside `||`
+  assert.doesNotMatch(md, /\*\*\*/);
+  assert.match(md, /\*\*a\*\* \*b\* _c_/);
+  assert.match(md, /- \|\|1\|\|/);
+  assert.match(md, /1\. \|\|2\|\|/);
+  assert.match(md, /NonSpoilerTextTest \*\*a \*b\* _c_\*\*/);
+
+  // Triple-asterisk bold+italic round-trips cleanly
+  const roundTripped = markdownToEdXml("Mix ***both*** and **a *b* _c_**");
+  assert.match(roundTripped, /<bold><italic>both<\/italic><\/bold>/);
+  assert.match(
+    roundTripped,
+    /<bold>a <italic>b<\/italic> <underline>c<\/underline><\/bold>/,
+  );
+});

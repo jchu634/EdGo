@@ -412,6 +412,25 @@ function parseInlineMarkdownToXml(text: string): string {
       }
     }
 
+    // Strip hair space separator emitted between colliding emphasis delimiters
+    if (text[i] === "\u200A") {
+      i += 1;
+      continue;
+    }
+
+    // Bold + Italic: ***text***
+    if (text.startsWith("***", i)) {
+      const end = text.indexOf("***", i + 3);
+      if (end !== -1 && end > i + 3) {
+        const inner = text.slice(i + 3, end);
+        if (!/^\s/.test(inner) && !/\s$/.test(inner)) {
+          out += `<bold><italic>${parseInlineMarkdownToXml(inner)}</italic></bold>`;
+          i = end + 3;
+          continue;
+        }
+      }
+    }
+
     // Bold: **text**
     if (text.startsWith("**", i)) {
       const end = text.indexOf("**", i + 2);
@@ -802,75 +821,192 @@ function extractRawText(nodes: readonly XmlNode[]): string {
   return out;
 }
 
-function renderInlineNodesToMarkdown(nodes: readonly XmlNode[]): string {
-  let out = "";
-  for (const node of nodes) {
-    if (node.type === "text") {
-      out += node.value;
-      continue;
+type EdInlineMarkKey = "underline" | "strikethrough" | "italic" | "bold";
+
+interface EdInlineMarks {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strikethrough: boolean;
+}
+
+interface EdInlineRun {
+  md: string;
+  marks: EdInlineMarks;
+}
+
+const EMPTY_ED_MARKS: EdInlineMarks = {
+  bold: false,
+  italic: false,
+  underline: false,
+  strikethrough: false,
+};
+
+const ED_MARK_ORDER: readonly EdInlineMarkKey[] = [
+  "underline",
+  "strikethrough",
+  "italic",
+  "bold",
+];
+
+const ED_MARK_DELIM: Record<EdInlineMarkKey, string> = {
+  underline: "_",
+  strikethrough: "~~",
+  italic: "*",
+  bold: "**",
+};
+
+function wrapEdInlineDelim(content: string, delim: string): string {
+  const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(content);
+  if (!match?.[2]) return content;
+  return `${match[1]}${delim}${match[2]}${delim}${match[3]}`;
+}
+
+function appendEdAvoidingDelimCollision(acc: string, next: string): string {
+  if (!acc || !next) return acc + next;
+  const last = acc[acc.length - 1];
+  const first = next[0];
+  if (
+    (last === "*" && first === "*") ||
+    (last === "_" && first === "_") ||
+    (last === "~" && first === "~")
+  ) {
+    return `${acc}\u200A${next}`;
+  }
+  return acc + next;
+}
+
+function collectEdInlineRuns(
+  node: XmlNode,
+  marks: EdInlineMarks,
+): EdInlineRun[] {
+  if (node.type === "text") {
+    return node.value ? [{ md: node.value, marks }] : [];
+  }
+  switch (node.tag) {
+    case "bold":
+    case "b":
+      return node.children.flatMap((c) =>
+        collectEdInlineRuns(c, { ...marks, bold: true }),
+      );
+    case "italic":
+    case "i":
+      return node.children.flatMap((c) =>
+        collectEdInlineRuns(c, { ...marks, italic: true }),
+      );
+    case "underline":
+    case "u":
+      return node.children.flatMap((c) =>
+        collectEdInlineRuns(c, { ...marks, underline: true }),
+      );
+    case "strikethrough":
+    case "s":
+    case "del":
+      return node.children.flatMap((c) =>
+        collectEdInlineRuns(c, { ...marks, strikethrough: true }),
+      );
+    case "spoiler": {
+      const inner = renderInlineNodesToMarkdown(node.children);
+      return inner ? [{ md: `||${inner}||`, marks }] : [];
     }
-    switch (node.tag) {
-      case "bold":
-      case "b": {
-        const inner = renderInlineNodesToMarkdown(node.children);
-        out += inner ? `**${inner}**` : "";
-        break;
+    case "code": {
+      const inner = extractRawText(node.children);
+      return inner ? [{ md: `\`${inner}\``, marks }] : [];
+    }
+    case "link": {
+      const href = node.attrs.href ?? "";
+      const inner = renderInlineNodesToMarkdown(node.children) || href;
+      const md = href ? `[${inner}](${href})` : inner;
+      return md ? [{ md, marks }] : [];
+    }
+    case "math": {
+      const latex = extractRawText(node.children).trim();
+      return latex ? [{ md: `$${latex}$`, marks }] : [];
+    }
+    case "break":
+    case "br":
+      return [{ md: "\n", marks: EMPTY_ED_MARKS }];
+    default: {
+      if (PASSTHROUGH_TAGS.has(node.tag)) {
+        return [{ md: `\n${serializeXmlNode(node)}\n`, marks: EMPTY_ED_MARKS }];
       }
-      case "italic":
-      case "i": {
-        const inner = renderInlineNodesToMarkdown(node.children);
-        out += inner ? `*${inner}*` : "";
-        break;
-      }
-      case "underline":
-      case "u": {
-        const inner = renderInlineNodesToMarkdown(node.children);
-        out += inner ? `_${inner}_` : "";
-        break;
-      }
-      case "strikethrough":
-      case "s":
-      case "del": {
-        const inner = renderInlineNodesToMarkdown(node.children);
-        out += inner ? `~~${inner}~~` : "";
-        break;
-      }
-      case "spoiler": {
-        const inner = renderInlineNodesToMarkdown(node.children);
-        out += inner ? `||${inner}||` : "";
-        break;
-      }
-      case "code": {
-        const inner = extractRawText(node.children);
-        out += inner ? `\`${inner}\`` : "";
-        break;
-      }
-      case "link": {
-        const href = node.attrs.href ?? "";
-        const inner = renderInlineNodesToMarkdown(node.children) || href;
-        out += href ? `[${inner}](${href})` : inner;
-        break;
-      }
-      case "math": {
-        const latex = extractRawText(node.children).trim();
-        out += latex ? `$${latex}$` : "";
-        break;
-      }
-      case "break":
-      case "br": {
-        out += "\n";
-        break;
-      }
-      default: {
-        if (PASSTHROUGH_TAGS.has(node.tag)) {
-          out += `\n${serializeXmlNode(node)}\n`;
-        } else {
-          out += renderInlineNodesToMarkdown(node.children);
-        }
-      }
+      return node.children.flatMap((c) => collectEdInlineRuns(c, marks));
     }
   }
+}
+
+function serializeEdInlineRuns(runs: readonly EdInlineRun[]): string {
+  let out = "";
+  let i = 0;
+
+  while (i < runs.length) {
+    const run = runs[i];
+    let bestMark: EdInlineMarkKey | null = null;
+    let bestEnd = i;
+
+    for (const mark of ED_MARK_ORDER) {
+      if (!run.marks[mark]) continue;
+      let end = i + 1;
+      while (end < runs.length && runs[end].marks[mark]) {
+        end += 1;
+      }
+      if (end > bestEnd) {
+        bestEnd = end;
+        bestMark = mark;
+      }
+    }
+
+    if (!bestMark) {
+      out = appendEdAvoidingDelimCollision(out, run.md);
+      i += 1;
+      continue;
+    }
+
+    const stripped = runs.slice(i, bestEnd).map((r) => ({
+      ...r,
+      marks: { ...r.marks, [bestMark]: false },
+    }));
+    const innerMd = serializeEdInlineRuns(stripped);
+    const wrapped = wrapEdInlineDelim(innerMd, ED_MARK_DELIM[bestMark]);
+    out = appendEdAvoidingDelimCollision(out, wrapped);
+    i = bestEnd;
+  }
+
   return out;
+}
+
+function renderInlineNodesToMarkdown(nodes: readonly XmlNode[]): string {
+  const runs = nodes
+    .flatMap((n) => collectEdInlineRuns(n, EMPTY_ED_MARKS))
+    .filter((r) => r.md.length > 0);
+  if (runs.length === 0) return "";
+  return serializeEdInlineRuns(runs);
+}
+
+function wrapEdSpoilerLine(line: string): string {
+  const trimmed = line.trim();
+  if (!trimmed) return "";
+  if (
+    trimmed.startsWith("$$") ||
+    trimmed.startsWith("![") ||
+    /^<(?:figure|image|file|video|web-snippet|iframe|table)\b/i.test(trimmed) ||
+    /^>\s*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(trimmed)
+  ) {
+    return line;
+  }
+  const headingMatch = /^(#{1,6}\s+)(.+)$/.exec(line);
+  if (headingMatch) {
+    return `${headingMatch[1]}||${headingMatch[2]}||`;
+  }
+  const quoteMatch = /^((?:>\s*)+)(.+)$/.exec(line);
+  if (quoteMatch) {
+    return `${quoteMatch[1]}||${quoteMatch[2]}||`;
+  }
+  const listMatch = /^(\s*(?:[-*+]|\d+\.)\s+)(.+)$/.exec(line);
+  if (listMatch) {
+    return `${listMatch[1]}||${listMatch[2]}||`;
+  }
+  return `||${line}||`;
 }
 
 function renderBlockNodesToMarkdown(nodes: readonly XmlNode[]): string[] {
@@ -998,10 +1134,19 @@ function renderBlockNodesToMarkdown(nodes: readonly XmlNode[]): string[] {
             ? inner.join("\n\n")
             : renderInlineNodesToMarkdown(node.children).trim();
         if (text.length > 0) {
+          let inCodeFence = false;
           blocks.push(
             text
               .split("\n")
-              .map((l) => (l.trim().length > 0 ? `||${l}||` : ""))
+              .map((l) => {
+                const t = l.trim();
+                if (t.startsWith("```")) {
+                  inCodeFence = !inCodeFence;
+                  return l;
+                }
+                if (inCodeFence || t.length === 0) return l;
+                return wrapEdSpoilerLine(l);
+              })
               .join("\n"),
           );
         }

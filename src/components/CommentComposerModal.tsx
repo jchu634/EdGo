@@ -18,6 +18,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useMMKVBoolean } from "react-native-mmkv";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUniwind } from "uniwind";
 import {
@@ -33,6 +34,7 @@ import {
 } from "@/src/components/InlineDropdown";
 import RichContentEditor, {
   type ActiveFormats,
+  type EditorViewMode,
   EMPTY_ACTIVE_FORMATS,
   type RichContentEditorHandle,
   RichContentToolbar,
@@ -72,9 +74,12 @@ import {
 } from "@/src/lib/mutations";
 import { sendSubmissionFailedNotification } from "@/src/lib/notifications";
 import {
+  DEVELOPER_SETTINGS_KEY,
+  EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
   getCachedCourse,
   getCachedCourseRole,
   isStaffRole,
+  settings,
 } from "@/src/lib/storage";
 import type { ThreadDetail } from "@/src/lib/thread-detail";
 import { useNetwork } from "@/src/providers/networkProvider";
@@ -152,6 +157,18 @@ export default function CommentComposerModal({
     [existingComment],
   );
 
+  const [developerSettings] = useMMKVBoolean(
+    DEVELOPER_SETTINGS_KEY,
+    settings ?? undefined,
+  );
+  const [experimentalWysiwygFlag] = useMMKVBoolean(
+    EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
+    settings ?? undefined,
+  );
+  const experimentalWysiwyg = Boolean(
+    developerSettings && experimentalWysiwygFlag,
+  );
+
   const [commentType, setCommentType] = useState<CommentPostType>("comment");
   const [bodyHistory, setBodyHistory] = useState<EditorHistoryState>(() =>
     createEditorHistory(""),
@@ -161,6 +178,9 @@ export default function CommentComposerModal({
   const canRedo = bodyHistory.future.length > 0;
   const [activeFormats, setActiveFormats] =
     useState<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
+  const [editorViewMode, setEditorViewMode] = useState<EditorViewMode>(() =>
+    experimentalWysiwyg ? "preview" : "raw",
+  );
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
 
@@ -195,6 +215,7 @@ export default function CommentComposerModal({
     setErrorMessage(null);
     setOpenDropdown(null);
     setActiveFormats(EMPTY_ACTIVE_FORMATS);
+    setEditorViewMode(experimentalWysiwyg ? "preview" : "raw");
 
     const saved = getDraft(draftKey);
 
@@ -242,7 +263,7 @@ export default function CommentComposerModal({
     }
 
     initializedRef.current = true;
-  }, [visible, target, draftKey, originalMarkdown]);
+  }, [visible, target, draftKey, originalMarkdown, experimentalWysiwyg]);
 
   const hasEditDiff = useMemo(() => {
     if (!isEdit || !existingComment) return false;
@@ -1034,6 +1055,9 @@ export default function CommentComposerModal({
           >
             <RichContentToolbar
               activeFormats={activeFormats}
+              viewMode={editorViewMode}
+              onChangeViewMode={setEditorViewMode}
+              experimentalWysiwyg={experimentalWysiwyg}
               canUndo={canUndo}
               canRedo={canRedo}
               onUndo={handleUndo}
@@ -1051,6 +1075,9 @@ export default function CommentComposerModal({
               ref={editorRef}
               value={body}
               courseId={courseId}
+              viewMode={editorViewMode}
+              onChangeViewMode={setEditorViewMode}
+              experimentalWysiwyg={experimentalWysiwyg}
               hideToolbar
               onChangeValue={handleBodyChange}
               onActiveFormatsChange={setActiveFormats}

@@ -377,3 +377,15 @@ export function getThemePreference(): ThemePreference {
 export function setThemePreference(theme: ThemePreference): void {
   requireStore(settings, "settings").set("ui.theme", theme);
 }
+
+export const DEVELOPER_SETTINGS_KEY = "user.developer_settings";
+export const EXPERIMENTAL_WYSIWYG_EDITOR_KEY =
+  "dev.experimental_wysiwyg_editor";
+
+export function getExperimentalWysiwygEditor(): boolean {
+  if (!settings) return false;
+  return (
+    Boolean(settings.getBoolean(DEVELOPER_SETTINGS_KEY)) &&
+    Boolean(settings.getBoolean(EXPERIMENTAL_WYSIWYG_EDITOR_KEY))
+  );
+}

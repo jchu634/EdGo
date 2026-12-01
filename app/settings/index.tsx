@@ -13,6 +13,8 @@ import { sendTestNotification } from "@/src/lib/notifications";
 import {
   clearCourseCache,
   clearThreadCache,
+  DEVELOPER_SETTINGS_KEY,
+  EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
   getNotificationSettings,
   getThemePreference,
   type NotificationFrequency,
@@ -55,8 +57,12 @@ function formatHour(hour: number): string {
 
 export default function Index() {
   const [developerSettings, setDeveloperSettings] = useMMKVBoolean(
-    "user.developer_settings",
+    DEVELOPER_SETTINGS_KEY,
     settings!,
+  );
+  const [experimentalWysiwyg, setExperimentalWysiwyg] = useMMKVBoolean(
+    EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
+    settings ?? undefined,
   );
   const [largerCards, setLargerCards] = useMMKVBoolean(
     "ui.larger_cards",
@@ -347,6 +353,24 @@ export default function Index() {
 
         {developerSettings && (
           <View className="flex w-full flex-col gap-y-3">
+            <View className="gap-y-1">
+              <View className="flex flex-row items-center justify-between">
+                <Text className="font-display-semibold dark:text-slate-100">
+                  Experimental WYSIWYG Preview
+                </Text>
+                <Switch
+                  trackColor={{ false: "#767577", true: "#81b0ff" }}
+                  thumbColor={experimentalWysiwyg ? "#f5dd4b" : "#f4f3f4"}
+                  ios_backgroundColor="#3e3e3e"
+                  onValueChange={setExperimentalWysiwyg}
+                  value={Boolean(experimentalWysiwyg)}
+                />
+              </View>
+              <Text className="font-display text-xs text-gray-500 dark:text-slate-400">
+                Use the experimental editable WYSIWYG view in Preview mode
+                instead of a read-only rendered preview
+              </Text>
+            </View>
             <Pressable
               className="w-50 rounded-lg bg-green-100 px-3 py-1.5"
               onPress={sendTestNotification}

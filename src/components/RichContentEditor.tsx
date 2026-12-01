@@ -34,6 +34,7 @@ import {
   useState,
 } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -59,11 +60,16 @@ import {
   InlineDropdownMenu,
   type InlineDropdownOption,
 } from "@/src/components/InlineDropdown";
+import MarkdownContent from "@/src/components/MarkdownContent";
 import VideoComponent from "@/src/components/VideoComponent";
 import WebSnippetComponent from "@/src/components/WebSnippetComponent";
 import WebSnippetEditorBlock from "@/src/components/WebSnippetEditorBlock";
 import { isLangRunnable } from "@/src/lib/codeRunner";
-import { type EdCalloutType, parseEdXmlToAst } from "@/src/lib/edDocument";
+import {
+  type EdCalloutType,
+  markdownToEdXml,
+  parseEdXmlToAst,
+} from "@/src/lib/edDocument";
 import {
   CALLOUT_LABELS,
   CODE_LANGUAGE_OPTIONS,
@@ -79,6 +85,7 @@ import {
   toInputMarkdown,
 } from "@/src/lib/editorBlocks";
 import {
+  ED_FONTS,
   getEditorMarkdownStyle,
   getEditorTextStyle,
   getMarkdownPalette,
@@ -254,9 +261,14 @@ const MAJOR_TOOLBAR_ACTIONS: ToolbarAction[] = [
   },
 ];
 
+export type EditorViewMode = "preview" | "raw";
+
 export interface RichContentToolbarProps {
   activeFormats?: ActiveFormats;
   onToolbarAction: (actionId: string) => void;
+  viewMode?: EditorViewMode;
+  onChangeViewMode?: (mode: EditorViewMode) => void;
+  experimentalWysiwyg?: boolean;
   canUndo?: boolean;
   canRedo?: boolean;
   onUndo?: () => void;
@@ -267,6 +279,9 @@ export interface RichContentToolbarProps {
 export function RichContentToolbar({
   activeFormats = EMPTY_ACTIVE_FORMATS,
   onToolbarAction,
+  viewMode = "raw",
+  onChangeViewMode,
+  experimentalWysiwyg = false,
   canUndo = false,
   canRedo = false,
   onUndo,
@@ -277,12 +292,27 @@ export function RichContentToolbar({
   const isDark = theme === "dark";
   const iconColor = isDark ? "#e2e8f0" : "#374151";
 
-  const undoEnabled = editable && canUndo;
-  const redoEnabled = editable && canRedo;
+  const isReadOnlyPreview = !experimentalWysiwyg && viewMode === "preview";
+  const actionsEditable = editable && !isReadOnlyPreview;
+  const undoEnabled = actionsEditable && canUndo;
+  const redoEnabled = actionsEditable && canRedo;
+  const modeOptions: readonly {
+    mode: EditorViewMode;
+    label: string;
+    a11yLabel: string;
+  }[] = experimentalWysiwyg
+    ? [
+        { mode: "preview", label: "Preview", a11yLabel: "Preview mode" },
+        { mode: "raw", label: "Raw", a11yLabel: "Raw mode" },
+      ]
+    : [
+        { mode: "raw", label: "Edit", a11yLabel: "Edit mode" },
+        { mode: "preview", label: "Preview", a11yLabel: "Preview mode" },
+      ];
 
   return (
     <View className="border-y border-gray-200 bg-white/95 dark:border-neutral-800 dark:bg-neutral-950">
-      {/* Row 1: Inline formatting on left, Undo/Redo pinned on right */}
+      {/* Row 1: Inline formatting on left, Preview / Raw toggle + Undo/Redo pinned on right */}
       <View className="flex-row items-center">
         <ScrollView
           horizontal
@@ -297,20 +327,24 @@ export function RichContentToolbar({
           }}
         >
           {MINOR_TOOLBAR_ACTIONS.map((action) => {
-            const active = Boolean(action.isActive?.(activeFormats));
+            const active =
+              actionsEditable && Boolean(action.isActive?.(activeFormats));
             return (
               <Pressable
                 key={action.id}
                 accessibilityRole="button"
                 accessibilityLabel={action.label}
-                accessibilityState={{ selected: active, disabled: !editable }}
-                disabled={!editable}
+                accessibilityState={{
+                  selected: active,
+                  disabled: !actionsEditable,
+                }}
+                disabled={!actionsEditable}
                 onPress={() => onToolbarAction(action.id)}
                 className={`size-9 items-center justify-center rounded-lg border ${
                   active
                     ? "border-[#70069e] bg-[#70069e]"
                     : "border-gray-300 bg-white active:border-[#70069e] active:bg-purple-50 dark:border-neutral-600 dark:bg-neutral-900 dark:active:border-purple-400 dark:active:bg-purple-950"
-                } ${editable ? "" : "opacity-50"}`}
+                } ${actionsEditable ? "" : "opacity-40"}`}
               >
                 {action.icon(active ? "#ffffff" : iconColor)}
               </Pressable>
@@ -318,8 +352,41 @@ export function RichContentToolbar({
           })}
         </ScrollView>
 
-        {(onUndo || onRedo) && (
+        {(onChangeViewMode || onUndo || onRedo) && (
           <View className="flex-row items-center gap-x-1.5 border-l border-gray-200 py-1 pr-3 pl-2 dark:border-neutral-800">
+            {onChangeViewMode && (
+              <View className="h-9 flex-row items-center rounded-lg border border-gray-300 bg-gray-100 p-0.5 dark:border-neutral-700 dark:bg-neutral-900">
+                {modeOptions.map(({ mode, label, a11yLabel }) => {
+                  const selected = viewMode === mode;
+                  return (
+                    <Pressable
+                      key={mode}
+                      accessibilityRole="button"
+                      accessibilityLabel={a11yLabel}
+                      accessibilityState={{ selected, disabled: !editable }}
+                      disabled={!editable}
+                      onPress={() => onChangeViewMode(mode)}
+                      className={`h-full items-center justify-center rounded-md px-2 ${
+                        selected
+                          ? "bg-[#70069e]"
+                          : "bg-transparent active:bg-gray-200 dark:active:bg-neutral-800"
+                      }`}
+                    >
+                      <Text
+                        className={`font-display-semibold text-center text-xs leading-3.5 ${
+                          selected
+                            ? "text-white"
+                            : "text-gray-600 dark:text-slate-300"
+                        }`}
+                        style={{ includeFontPadding: false }}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
             {onUndo && (
               <Pressable
                 accessibilityRole="button"
@@ -366,20 +433,24 @@ export function RichContentToolbar({
         }}
       >
         {MAJOR_TOOLBAR_ACTIONS.map((action) => {
-          const active = Boolean(action.isActive?.(activeFormats));
+          const active =
+            actionsEditable && Boolean(action.isActive?.(activeFormats));
           return (
             <Pressable
               key={action.id}
               accessibilityRole="button"
               accessibilityLabel={action.label}
-              accessibilityState={{ selected: active, disabled: !editable }}
-              disabled={!editable}
+              accessibilityState={{
+                selected: active,
+                disabled: !actionsEditable,
+              }}
+              disabled={!actionsEditable}
               onPress={() => onToolbarAction(action.id)}
               className={`size-9 items-center justify-center rounded-lg border ${
                 active
                   ? "border-[#70069e] bg-[#70069e]"
                   : "border-gray-300 bg-white active:border-[#70069e] active:bg-purple-50 dark:border-neutral-600 dark:bg-neutral-900 dark:active:border-purple-400 dark:active:bg-purple-950"
-              } ${editable ? "" : "opacity-50"}`}
+              } ${actionsEditable ? "" : "opacity-40"}`}
             >
               {action.icon(active ? "#ffffff" : iconColor)}
             </Pressable>
@@ -676,6 +747,9 @@ export interface RichContentEditorProps {
   ref?: React.Ref<RichContentEditorHandle>;
   value: string;
   courseId?: number;
+  viewMode?: EditorViewMode;
+  onChangeViewMode?: (mode: EditorViewMode) => void;
+  experimentalWysiwyg?: boolean;
   onChangeValue: (
     next: string,
     options?: { forceCheckpoint?: boolean },
@@ -696,6 +770,9 @@ export default function RichContentEditor({
   ref,
   value,
   courseId,
+  viewMode: controlledViewMode,
+  onChangeViewMode,
+  experimentalWysiwyg = false,
   onChangeValue,
   onActiveFormatsChange,
   hideToolbar = false,
@@ -715,10 +792,26 @@ export default function RichContentEditor({
   const editorTextStyle = getEditorTextStyle(isDark);
   const readerMarkdownStyle = getReaderMarkdownStyle(isDark);
 
+  const [internalViewMode, setInternalViewMode] = useState<EditorViewMode>(
+    () => (experimentalWysiwyg ? "preview" : "raw"),
+  );
+  const activeViewMode: EditorViewMode = controlledViewMode ?? internalViewMode;
+  const isReadOnlyPreview =
+    !experimentalWysiwyg && activeViewMode === "preview";
+  const handleViewModeChange = useCallback(
+    (nextMode: EditorViewMode) => {
+      if (controlledViewMode === undefined) {
+        setInternalViewMode(nextMode);
+      }
+      onChangeViewMode?.(nextMode);
+    },
+    [controlledViewMode, onChangeViewMode],
+  );
+
   const [blocks, setBlocks] = useState<EditorBlock[]>(() =>
     parseMarkdownToEditorBlocks(value),
   );
-  // Incremented ONLY on external value changes (Undo/Redo/Draft restore/Template)
+  // Incremented ONLY on external value changes (Undo/Redo/Draft restore/Template/mode switch)
   const [syncVersion, setSyncVersion] = useState(0);
   const [activeFormats, setActiveFormats] =
     useState<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
@@ -734,6 +827,7 @@ export default function RichContentEditor({
   const lastSyncedMarkdownRef = useRef(value);
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
+  const prevViewModeRef = useRef<EditorViewMode>(activeViewMode);
 
   const focusedBlockIdRef = useRef<string | null>(blocks[0]?.id ?? null);
   const activeFormatsRef = useRef<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
@@ -742,6 +836,12 @@ export default function RichContentEditor({
       string,
       React.RefObject<EnrichedMarkdownTextInputInstance | null>
     >(),
+  );
+  const rawRefs = useRef(
+    new Map<string, React.ComponentRef<typeof TextInput> | null>(),
+  );
+  const rawSelectionsRef = useRef(
+    new Map<string, { start: number; end: number }>(),
   );
   const codeRefs = useRef(
     new Map<string, React.ComponentRef<typeof TextInput> | null>(),
@@ -787,6 +887,31 @@ export default function RichContentEditor({
     setSyncVersion((v) => v + 1);
   }, [value]);
 
+  // Re-parse blocks cleanly when switching between Preview and Edit/Raw modes
+  useEffect(() => {
+    if (prevViewModeRef.current === activeViewMode) return;
+    prevViewModeRef.current = activeViewMode;
+    if (!experimentalWysiwyg && activeViewMode === "preview") {
+      Keyboard.dismiss();
+    }
+    const currentMd = serializeEditorBlocksToMarkdown(blocksRef.current);
+    const nextBlocks = parseMarkdownToEditorBlocks(currentMd);
+    blocksRef.current = nextBlocks;
+    setBlocks(nextBlocks);
+    focusedBlockIdRef.current = nextBlocks[0]?.id ?? null;
+    setOpenCalloutDropdownId(null);
+    reportFormats(EMPTY_ACTIVE_FORMATS);
+    setSyncVersion((v) => v + 1);
+  }, [activeViewMode, experimentalWysiwyg, reportFormats]);
+
+  const previewAst = useMemo(() => {
+    if (!isReadOnlyPreview) return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const xml = markdownToEdXml(value);
+    return parseEdXmlToAst(xml);
+  }, [isReadOnlyPreview, value]);
+
   // Focus newly inserted block after commit
   useEffect(() => {
     const targetId = pendingFocusBlockIdRef.current;
@@ -795,6 +920,11 @@ export default function RichContentEditor({
     const richInst = getRichInstance(targetId);
     if (richInst) {
       richInst.focus();
+      return;
+    }
+    const rawInst = rawRefs.current.get(targetId);
+    if (rawInst) {
+      rawInst.focus();
       return;
     }
     const codeInst = codeRefs.current.get(targetId);
@@ -957,40 +1087,131 @@ export default function RichContentEditor({
     [commitBlocks, getActiveBlock, reportFormats, unwrapSpecialBlock],
   );
 
+  const applyRawFormat = useCallback(
+    (
+      blockId: string,
+      transform: (
+        currentText: string,
+        selection: { start: number; end: number },
+      ) => { nextText: string; nextCursor: number },
+    ) => {
+      const target = blocksRef.current.find((b) => b.id === blockId);
+      if (
+        !target ||
+        (target.kind !== "rich" &&
+          target.kind !== "quote" &&
+          target.kind !== "callout")
+      ) {
+        return;
+      }
+      const sel = rawSelectionsRef.current.get(blockId) ?? {
+        start: target.markdown.length,
+        end: target.markdown.length,
+      };
+      const clampedStart = Math.max(
+        0,
+        Math.min(sel.start, target.markdown.length),
+      );
+      const clampedEnd = Math.max(
+        clampedStart,
+        Math.min(sel.end, target.markdown.length),
+      );
+      const { nextText, nextCursor } = transform(target.markdown, {
+        start: clampedStart,
+        end: clampedEnd,
+      });
+      rawSelectionsRef.current.set(blockId, {
+        start: nextCursor,
+        end: nextCursor,
+      });
+      const nextBlocks = blocksRef.current.map((b) =>
+        b.id === blockId &&
+        (b.kind === "rich" || b.kind === "quote" || b.kind === "callout")
+          ? { ...b, markdown: nextText }
+          : b,
+      );
+      commitBlocks(nextBlocks, true);
+      setSyncVersion((v) => v + 1);
+    },
+    [commitBlocks],
+  );
+
   const applyToolbarAction = useCallback(
     (actionId: string) => {
-      if (!editable) return;
+      if (!editable || isReadOnlyPreview) return;
       const active = getActiveBlock();
       const richInst = getRichInstance(active.id);
+      const isRawTextBlock =
+        activeViewMode === "raw" &&
+        (active.kind === "rich" ||
+          active.kind === "quote" ||
+          active.kind === "callout");
+
+      const wrapRaw = (
+        before: string,
+        after: string,
+        placeholderText: string,
+      ) =>
+        applyRawFormat(active.id, (text, sel) => {
+          const selected = text.slice(sel.start, sel.end);
+          const inner = selected.length > 0 ? selected : placeholderText;
+          const inserted = `${before}${inner}${after}`;
+          return {
+            nextText: text.slice(0, sel.start) + inserted + text.slice(sel.end),
+            nextCursor: sel.start + inserted.length,
+          };
+        });
+
+      const prefixRawLine = (prefix: string, placeholderText: string) =>
+        applyRawFormat(active.id, (text, sel) => {
+          const selected = text.slice(sel.start, sel.end);
+          const needsNewline = sel.start > 0 && text[sel.start - 1] !== "\n";
+          const lead = needsNewline ? "\n" : "";
+          const inner = selected.length > 0 ? selected : placeholderText;
+          const inserted = `${lead}${prefix}${inner}`;
+          return {
+            nextText: text.slice(0, sel.start) + inserted + text.slice(sel.end),
+            nextCursor: sel.start + inserted.length,
+          };
+        });
 
       switch (actionId) {
         case "bold":
-          richInst?.toggleBold();
+          if (isRawTextBlock) wrapRaw("**", "**", "bold");
+          else richInst?.toggleBold();
           break;
         case "italic":
-          richInst?.toggleItalic();
+          if (isRawTextBlock) wrapRaw("*", "*", "italic");
+          else richInst?.toggleItalic();
           break;
         case "underline":
-          richInst?.toggleUnderline();
+          if (isRawTextBlock) wrapRaw("_", "_", "underlined");
+          else richInst?.toggleUnderline();
           break;
         case "spoiler":
-          richInst?.toggleSpoiler();
+          if (isRawTextBlock) wrapRaw("||", "||", "spoiler");
+          else richInst?.toggleSpoiler();
           break;
         case "heading":
-          richInst?.toggleHeading(2);
+          if (isRawTextBlock) prefixRawLine("## ", "Heading");
+          else richInst?.toggleHeading(2);
           break;
         case "bullet":
-          richInst?.toggleUnorderedList();
+          if (isRawTextBlock) prefixRawLine("- ", "Item");
+          else richInst?.toggleUnorderedList();
           break;
         case "numbered":
-          richInst?.toggleOrderedList();
+          if (isRawTextBlock) prefixRawLine("1. ", "Item");
+          else richInst?.toggleOrderedList();
           break;
         case "code":
-          richInst?.insertText("`code`");
+          if (isRawTextBlock) wrapRaw("`", "`", "code");
+          else richInst?.insertText("`code`");
           break;
         case "link": {
-          if (!richInst) return;
-          const isEditingLink = activeFormatsRef.current.link;
+          if (!richInst && !isRawTextBlock) return;
+          const isEditingLink =
+            !isRawTextBlock && activeFormatsRef.current.link;
           setLinkModal({
             targetBlockId: active.id,
             text: "",
@@ -1031,7 +1252,15 @@ export default function RichContentEditor({
         }
       }
     },
-    [editable, getActiveBlock, getRichInstance, insertOrToggleBlock],
+    [
+      activeViewMode,
+      applyRawFormat,
+      editable,
+      getActiveBlock,
+      getRichInstance,
+      insertOrToggleBlock,
+      isReadOnlyPreview,
+    ],
   );
 
   useImperativeHandle(
@@ -1043,6 +1272,11 @@ export default function RichContentEditor({
         const richInst = getRichInstance(active.id);
         if (richInst) {
           richInst.focus();
+          return;
+        }
+        const rawInst = rawRefs.current.get(active.id);
+        if (rawInst) {
+          rawInst.focus();
           return;
         }
         codeRefs.current.get(active.id)?.focus();
@@ -1079,6 +1313,15 @@ export default function RichContentEditor({
       } else {
         richInst.insertLink(safe, safe);
       }
+    } else if (activeViewMode === "raw") {
+      const label = linkModal.text.trim() || safe;
+      applyRawFormat(linkModal.targetBlockId, (text, sel) => {
+        const inserted = `[${label}](${safe})`;
+        return {
+          nextText: text.slice(0, sel.start) + inserted + text.slice(sel.end),
+          nextCursor: sel.start + inserted.length,
+        };
+      });
     }
     setLinkModal(null);
   };
@@ -1211,6 +1454,9 @@ export default function RichContentEditor({
         <RichContentToolbar
           activeFormats={activeFormats}
           onToolbarAction={applyToolbarAction}
+          viewMode={activeViewMode}
+          onChangeViewMode={handleViewModeChange}
+          experimentalWysiwyg={experimentalWysiwyg}
           canUndo={canUndo}
           canRedo={canRedo}
           onUndo={onUndo}
@@ -1219,400 +1465,596 @@ export default function RichContentEditor({
         />
       )}
 
-      {/* Native WYSIWYG block stack */}
-      <View className="gap-y-2 p-3" style={{ minHeight }}>
-        {blocks.map((block, index) => {
-          const isOnlyBlock = blocks.length === 1;
+      {isReadOnlyPreview ? (
+        <View className="p-3" style={{ minHeight }}>
+          {previewAst ? (
+            <MarkdownContent
+              node={previewAst}
+              context={courseId !== undefined ? { courseId } : undefined}
+            />
+          ) : (
+            <Text className="font-display text-sm text-gray-400 italic dark:text-neutral-500">
+              Nothing to preview yet.
+            </Text>
+          )}
+        </View>
+      ) : (
+        /* Block stack (Edit/Raw = Markdown text + rich block cards; Experimental Preview = WYSIWYG) */
+        <View className="gap-y-2 p-3" style={{ minHeight }}>
+          {blocks.map((block, index) => {
+            const isOnlyBlock = blocks.length === 1;
 
-          if (block.kind === "rich") {
-            return (
-              <EnrichedMarkdownTextInput
-                key={`${block.id}-${syncVersion}`}
-                ref={getRichRefObject(block.id)}
-                defaultValue={toInputMarkdown(block.markdown)}
-                placeholder={index === 0 ? placeholder : "Continue writing..."}
-                placeholderTextColor={palette.muted}
-                editable={editable}
-                autoFocus={autoFocus && index === 0}
-                scrollEnabled={false}
-                multiline
-                markdownShortcuts={MARKDOWN_SHORTCUTS}
-                markdownStyle={editorMarkdownStyle}
-                cursorColor={isDark ? "#c084fc" : "#70069e"}
-                selectionColor={
-                  isDark ? "rgba(192,132,252,0.3)" : "rgba(112,6,158,0.2)"
-                }
-                style={[
-                  editorTextStyle,
-                  {
-                    minHeight: isOnlyBlock ? Math.max(120, minHeight - 24) : 32,
-                    paddingVertical: 2,
-                  },
-                ]}
-                onFocus={() => {
-                  focusedBlockIdRef.current = block.id;
-                  setOpenCalloutDropdownId(null);
-                  reportFormats({
-                    ...activeFormatsRef.current,
-                    quote: false,
-                    callout: false,
-                    calloutType: null,
-                    codeblock: false,
-                    websnippet: false,
-                  });
-                }}
-                onChangeState={(state) => {
-                  focusedBlockIdRef.current = block.id;
-                  reportFormats(styleStateToActiveFormats(state, block));
-                }}
-                onChangeMarkdown={(md) => {
-                  updateBlockText(block.id, fromInputMarkdown(md));
-                }}
-              />
-            );
-          }
-
-          if (block.kind === "quote") {
-            return (
-              <View
-                key={`${block.id}-${syncVersion}`}
-                className="flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-slate-50/70 dark:bg-slate-800/50"
-              >
-                <View className="w-1 shrink-0 bg-slate-300 dark:bg-slate-600" />
-                <View className="flex-1 py-2 pr-2 pl-3">
-                  <View className="mb-1 flex-row items-center justify-between">
-                    <Text className="font-display-semibold text-[11px] tracking-wide text-slate-500 uppercase dark:text-slate-400">
-                      Quote
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Remove quote"
-                      hitSlop={8}
-                      disabled={!editable}
-                      onPress={() => unwrapSpecialBlock(block.id)}
-                      className="rounded p-0.5 active:bg-slate-200 dark:active:bg-slate-700"
-                    >
-                      <XIcon size={14} color={palette.muted} />
-                    </Pressable>
-                  </View>
-                  <EnrichedMarkdownTextInput
-                    ref={getRichRefObject(block.id)}
-                    defaultValue={toInputMarkdown(block.markdown)}
-                    placeholder="Quoted text..."
+            if (block.kind === "rich") {
+              if (activeViewMode === "raw") {
+                return (
+                  <TextInput
+                    key={`${block.id}-raw-${syncVersion}`}
+                    ref={(inst) => {
+                      if (inst) rawRefs.current.set(block.id, inst);
+                      else rawRefs.current.delete(block.id);
+                    }}
+                    defaultValue={block.markdown}
+                    placeholder={
+                      index === 0 ? placeholder : "Continue writing..."
+                    }
                     placeholderTextColor={palette.muted}
                     editable={editable}
+                    autoFocus={autoFocus && index === 0}
                     scrollEnabled={false}
                     multiline
-                    markdownShortcuts={MARKDOWN_SHORTCUTS}
-                    markdownStyle={editorMarkdownStyle}
-                    style={[
-                      editorTextStyle,
-                      { color: palette.blockquoteText, minHeight: 28 },
-                    ]}
-                    onFocus={() => {
-                      focusedBlockIdRef.current = block.id;
-                      reportFormats({
-                        ...EMPTY_ACTIVE_FORMATS,
-                        quote: true,
-                      });
+                    cursorColor={isDark ? "#c084fc" : "#70069e"}
+                    selectionColor={
+                      isDark ? "rgba(192,132,252,0.3)" : "rgba(112,6,158,0.2)"
+                    }
+                    style={{
+                      fontFamily: ED_FONTS.mono,
+                      fontSize: 13.5,
+                      lineHeight: 20,
+                      color: palette.text,
+                      minHeight: isOnlyBlock
+                        ? Math.max(120, minHeight - 24)
+                        : 32,
+                      paddingVertical: 2,
                     }}
-                    onChangeState={(state) => {
-                      focusedBlockIdRef.current = block.id;
-                      reportFormats(styleStateToActiveFormats(state, block));
-                    }}
-                    onChangeMarkdown={(md) => {
-                      updateBlockText(block.id, fromInputMarkdown(md));
-                    }}
-                  />
-                </View>
-              </View>
-            );
-          }
-
-          if (block.kind === "callout") {
-            const visuals = getCalloutVisuals(block.calloutType);
-            const CalloutIcon = visuals.Icon;
-            const isDropdownOpen = openCalloutDropdownId === block.id;
-            return (
-              <View
-                key={`${block.id}-${syncVersion}`}
-                className={`flex-row overflow-hidden rounded-lg ${visuals.containerClass}`}
-              >
-                <View
-                  className={`items-center justify-center px-2 py-3 ${visuals.edgeClass}`}
-                >
-                  <CalloutIcon size={18} color="#ffffff" weight="bold" />
-                </View>
-                <View className="flex-1 p-2.5">
-                  <View className="mb-1.5 flex-row items-center justify-between">
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Callout type ${CALLOUT_LABELS[block.calloutType]}`}
-                      accessibilityState={{
-                        expanded: isDropdownOpen,
-                        disabled: !editable,
-                      }}
-                      disabled={!editable}
-                      onPress={() =>
-                        setOpenCalloutDropdownId((prev) =>
-                          prev === block.id ? null : block.id,
-                        )
-                      }
-                      className={`rounded-full px-2.5 py-0.5 ${visuals.badgeClass}`}
-                    >
-                      <Text className="font-display-semibold text-[11px] text-white uppercase">
-                        {CALLOUT_LABELS[block.calloutType]}{" "}
-                        {isDropdownOpen ? "▴" : "▾"}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Remove callout"
-                      hitSlop={8}
-                      disabled={!editable}
-                      onPress={() => {
-                        setOpenCalloutDropdownId((prev) =>
-                          prev === block.id ? null : prev,
-                        );
-                        unwrapSpecialBlock(block.id);
-                      }}
-                      className="rounded p-0.5"
-                    >
-                      <XIcon size={14} color={palette.muted} />
-                    </Pressable>
-                  </View>
-
-                  {isDropdownOpen && (
-                    <View className="mb-2">
-                      <InlineDropdownMenu
-                        options={CALLOUT_DROPDOWN_OPTIONS}
-                        selectedValue={block.calloutType}
-                        disabled={!editable}
-                        onSelect={(nextType) => {
-                          const nextBlocks = blocksRef.current.map((b) =>
-                            b.id === block.id && b.kind === "callout"
-                              ? { ...b, calloutType: nextType }
-                              : b,
-                          );
-                          commitBlocks(nextBlocks, true);
-                          if (focusedBlockIdRef.current === block.id) {
-                            reportFormats({
-                              ...activeFormatsRef.current,
-                              callout: true,
-                              calloutType: nextType,
-                            });
-                          }
-                          setOpenCalloutDropdownId(null);
-                        }}
-                      />
-                    </View>
-                  )}
-
-                  <EnrichedMarkdownTextInput
-                    ref={getRichRefObject(block.id)}
-                    defaultValue={toInputMarkdown(block.markdown)}
-                    placeholder="Callout message..."
-                    placeholderTextColor={palette.muted}
-                    editable={editable}
-                    scrollEnabled={false}
-                    multiline
-                    markdownShortcuts={MARKDOWN_SHORTCUTS}
-                    markdownStyle={editorMarkdownStyle}
-                    style={[editorTextStyle, { minHeight: 28 }]}
+                    textAlignVertical="top"
                     onFocus={() => {
                       focusedBlockIdRef.current = block.id;
                       setOpenCalloutDropdownId(null);
-                      reportFormats({
-                        ...EMPTY_ACTIVE_FORMATS,
-                        callout: true,
-                        calloutType: block.calloutType,
-                      });
+                      reportFormats(EMPTY_ACTIVE_FORMATS);
                     }}
-                    onChangeState={(state) => {
-                      focusedBlockIdRef.current = block.id;
-                      reportFormats(styleStateToActiveFormats(state, block));
+                    onSelectionChange={(e) => {
+                      rawSelectionsRef.current.set(
+                        block.id,
+                        e.nativeEvent.selection,
+                      );
                     }}
-                    onChangeMarkdown={(md) => {
-                      updateBlockText(block.id, fromInputMarkdown(md));
+                    onChangeText={(md) => {
+                      updateBlockText(block.id, md);
                     }}
                   />
-                </View>
-              </View>
-            );
-          }
+                );
+              }
+              return (
+                <EnrichedMarkdownTextInput
+                  key={`${block.id}-preview-${syncVersion}`}
+                  ref={getRichRefObject(block.id)}
+                  defaultValue={toInputMarkdown(block.markdown)}
+                  placeholder={
+                    index === 0 ? placeholder : "Continue writing..."
+                  }
+                  placeholderTextColor={palette.muted}
+                  editable={editable}
+                  autoFocus={autoFocus && index === 0}
+                  scrollEnabled={false}
+                  multiline
+                  markdownShortcuts={MARKDOWN_SHORTCUTS}
+                  markdownStyle={editorMarkdownStyle}
+                  cursorColor={isDark ? "#c084fc" : "#70069e"}
+                  selectionColor={
+                    isDark ? "rgba(192,132,252,0.3)" : "rgba(112,6,158,0.2)"
+                  }
+                  style={[
+                    editorTextStyle,
+                    {
+                      minHeight: isOnlyBlock
+                        ? Math.max(120, minHeight - 24)
+                        : 32,
+                      paddingVertical: 2,
+                    },
+                  ]}
+                  onFocus={() => {
+                    focusedBlockIdRef.current = block.id;
+                    setOpenCalloutDropdownId(null);
+                    reportFormats({
+                      ...activeFormatsRef.current,
+                      quote: false,
+                      callout: false,
+                      calloutType: null,
+                      codeblock: false,
+                      websnippet: false,
+                    });
+                  }}
+                  onChangeState={(state) => {
+                    focusedBlockIdRef.current = block.id;
+                    reportFormats(styleStateToActiveFormats(state, block));
+                  }}
+                  onChangeMarkdown={(md) => {
+                    updateBlockText(block.id, fromInputMarkdown(md));
+                  }}
+                />
+              );
+            }
 
-          if (block.kind === "codeblock") {
-            return (
-              <CodeEditorBlock
-                key={`${block.id}-${syncVersion}`}
-                inputRef={(inst) => {
-                  if (inst) {
-                    codeRefs.current.set(block.id, inst);
-                  } else {
-                    codeRefs.current.delete(block.id);
-                  }
-                }}
-                initialCode={block.code}
-                language={block.language}
-                runnable={block.runnable}
-                lineNumbers={block.lineNumbers}
-                courseId={courseId}
-                editable={editable}
-                onPressLanguage={() =>
-                  setLangModal({
-                    blockId: block.id,
-                    currentLang: normalizeCodeLanguage(block.language),
-                    query: "",
-                  })
-                }
-                onToggleRunnable={(nextRunnable) => {
-                  const nextBlocks = blocksRef.current.map((b) =>
-                    b.id === block.id && b.kind === "codeblock"
-                      ? { ...b, runnable: nextRunnable }
-                      : b,
-                  );
-                  commitBlocks(nextBlocks, true);
-                }}
-                onToggleLineNumbers={(nextLineNumbers) => {
-                  const nextBlocks = blocksRef.current.map((b) =>
-                    b.id === block.id && b.kind === "codeblock"
-                      ? { ...b, lineNumbers: nextLineNumbers }
-                      : b,
-                  );
-                  commitBlocks(nextBlocks, true);
-                }}
-                onRemove={() => removeBlock(block.id)}
-                onFocus={() => {
-                  focusedBlockIdRef.current = block.id;
-                  setOpenCalloutDropdownId(null);
-                  reportFormats({
-                    ...EMPTY_ACTIVE_FORMATS,
-                    codeblock: true,
-                  });
-                }}
-                onChangeCode={(nextCode) => {
-                  const nextBlocks = blocksRef.current.map((b) =>
-                    b.id === block.id && b.kind === "codeblock"
-                      ? { ...b, code: nextCode }
-                      : b,
-                  );
-                  blocksRef.current = nextBlocks;
-                  const nextMd = serializeEditorBlocksToMarkdown(nextBlocks);
-                  if (nextMd !== lastSyncedMarkdownRef.current) {
-                    lastSyncedMarkdownRef.current = nextMd;
-                    onChangeValue(nextMd);
-                  }
-                }}
-              />
-            );
-          }
-
-          if (block.kind === "websnippet") {
-            return (
-              <WebSnippetEditorBlock
-                key={`${block.id}-${syncVersion}`}
-                inputRef={(inst) => {
-                  if (inst) {
-                    codeRefs.current.set(block.id, inst);
-                  } else {
-                    codeRefs.current.delete(block.id);
-                  }
-                }}
-                initialHtml={block.html}
-                initialCss={block.css}
-                initialJs={block.js}
-                editable={editable}
-                onRemove={() => removeBlock(block.id)}
-                onFocus={() => {
-                  focusedBlockIdRef.current = block.id;
-                  setOpenCalloutDropdownId(null);
-                  reportFormats({
-                    ...EMPTY_ACTIVE_FORMATS,
-                    websnippet: true,
-                  });
-                }}
-                onChangeFiles={({ html, css, js }) => {
-                  const nextBlocks = blocksRef.current.map((b) =>
-                    b.id === block.id && b.kind === "websnippet"
-                      ? { ...b, html, css, js }
-                      : b,
-                  );
-                  blocksRef.current = nextBlocks;
-                  const nextMd = serializeEditorBlocksToMarkdown(nextBlocks);
-                  if (nextMd !== lastSyncedMarkdownRef.current) {
-                    lastSyncedMarkdownRef.current = nextMd;
-                    onChangeValue(nextMd);
-                  }
-                }}
-              />
-            );
-          }
-
-          if (block.kind === "math") {
-            return (
-              <Pressable
-                key={`${block.id}-${syncVersion}`}
-                disabled={!editable}
-                onPress={() =>
-                  setMathModal({
-                    targetBlockId: null,
-                    editMathBlockId: block.id,
-                    latex: block.latex,
-                  })
-                }
-                className="flex-row items-center justify-between rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-2.5 dark:border-purple-900 dark:bg-purple-950/30"
-              >
-                <View className="flex-1 pr-2">
-                  <LatexPreview
-                    latex={block.latex}
-                    markdownStyle={readerMarkdownStyle}
-                  />
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Remove equation"
-                  hitSlop={8}
-                  disabled={!editable}
-                  onPress={() => removeBlock(block.id)}
-                  className="rounded p-1"
+            if (block.kind === "quote") {
+              return (
+                <View
+                  key={`${block.id}-${activeViewMode}-${syncVersion}`}
+                  className="flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-slate-50/70 dark:bg-slate-800/50"
                 >
-                  <XIcon size={15} color={palette.muted} />
-                </Pressable>
-              </Pressable>
-            );
-          }
+                  <View className="w-1 shrink-0 bg-slate-300 dark:bg-slate-600" />
+                  <View className="flex-1 py-2 pr-2 pl-3">
+                    <View className="mb-1 flex-row items-center justify-between">
+                      <Text className="font-display-semibold text-[11px] tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                        Quote
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Remove quote"
+                        hitSlop={8}
+                        disabled={!editable}
+                        onPress={() => unwrapSpecialBlock(block.id)}
+                        className="rounded p-0.5 active:bg-slate-200 dark:active:bg-slate-700"
+                      >
+                        <XIcon size={14} color={palette.muted} />
+                      </Pressable>
+                    </View>
+                    {activeViewMode === "raw" ? (
+                      <TextInput
+                        ref={(inst) => {
+                          if (inst) rawRefs.current.set(block.id, inst);
+                          else rawRefs.current.delete(block.id);
+                        }}
+                        defaultValue={block.markdown}
+                        placeholder="Quoted text..."
+                        placeholderTextColor={palette.muted}
+                        editable={editable}
+                        scrollEnabled={false}
+                        multiline
+                        style={{
+                          fontFamily: ED_FONTS.mono,
+                          fontSize: 13.5,
+                          lineHeight: 20,
+                          color: palette.blockquoteText,
+                          minHeight: 28,
+                        }}
+                        textAlignVertical="top"
+                        onFocus={() => {
+                          focusedBlockIdRef.current = block.id;
+                          reportFormats({
+                            ...EMPTY_ACTIVE_FORMATS,
+                            quote: true,
+                          });
+                        }}
+                        onSelectionChange={(e) => {
+                          rawSelectionsRef.current.set(
+                            block.id,
+                            e.nativeEvent.selection,
+                          );
+                        }}
+                        onChangeText={(md) => {
+                          updateBlockText(block.id, md);
+                        }}
+                      />
+                    ) : (
+                      <EnrichedMarkdownTextInput
+                        ref={getRichRefObject(block.id)}
+                        defaultValue={toInputMarkdown(block.markdown)}
+                        placeholder="Quoted text..."
+                        placeholderTextColor={palette.muted}
+                        editable={editable}
+                        scrollEnabled={false}
+                        multiline
+                        markdownShortcuts={MARKDOWN_SHORTCUTS}
+                        markdownStyle={editorMarkdownStyle}
+                        style={[
+                          editorTextStyle,
+                          { color: palette.blockquoteText, minHeight: 28 },
+                        ]}
+                        onFocus={() => {
+                          focusedBlockIdRef.current = block.id;
+                          reportFormats({
+                            ...EMPTY_ACTIVE_FORMATS,
+                            quote: true,
+                          });
+                        }}
+                        onChangeState={(state) => {
+                          focusedBlockIdRef.current = block.id;
+                          reportFormats(
+                            styleStateToActiveFormats(state, block),
+                          );
+                        }}
+                        onChangeMarkdown={(md) => {
+                          updateBlockText(block.id, fromInputMarkdown(md));
+                        }}
+                      />
+                    )}
+                  </View>
+                </View>
+              );
+            }
 
-          if (block.kind === "video") {
-            return (
-              <View
-                key={`${block.id}-${syncVersion}`}
-                className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 dark:border-neutral-800 dark:bg-neutral-950"
-              >
-                <View className="mb-1 flex-row items-center justify-between">
-                  <Text className="font-display-semibold text-[11px] tracking-wide text-gray-500 uppercase dark:text-neutral-400">
-                    Video
-                  </Text>
-                  <View className="flex-row items-center gap-x-1.5">
+            if (block.kind === "callout") {
+              const visuals = getCalloutVisuals(block.calloutType);
+              const CalloutIcon = visuals.Icon;
+              const isDropdownOpen = openCalloutDropdownId === block.id;
+              return (
+                <View
+                  key={`${block.id}-${activeViewMode}-${syncVersion}`}
+                  className={`flex-row overflow-hidden rounded-lg ${visuals.containerClass}`}
+                >
+                  <View
+                    className={`items-center justify-center px-2 py-3 ${visuals.edgeClass}`}
+                  >
+                    <CalloutIcon size={18} color="#ffffff" weight="bold" />
+                  </View>
+                  <View className="flex-1 p-2.5">
+                    <View className="mb-1.5 flex-row items-center justify-between">
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Callout type ${CALLOUT_LABELS[block.calloutType]}`}
+                        accessibilityState={{
+                          expanded: isDropdownOpen,
+                          disabled: !editable,
+                        }}
+                        disabled={!editable}
+                        onPress={() =>
+                          setOpenCalloutDropdownId((prev) =>
+                            prev === block.id ? null : block.id,
+                          )
+                        }
+                        className={`rounded-full px-2.5 py-0.5 ${visuals.badgeClass}`}
+                      >
+                        <Text className="font-display-semibold text-[11px] text-white uppercase">
+                          {CALLOUT_LABELS[block.calloutType]}{" "}
+                          {isDropdownOpen ? "▴" : "▾"}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Remove callout"
+                        hitSlop={8}
+                        disabled={!editable}
+                        onPress={() => {
+                          setOpenCalloutDropdownId((prev) =>
+                            prev === block.id ? null : prev,
+                          );
+                          unwrapSpecialBlock(block.id);
+                        }}
+                        className="rounded p-0.5"
+                      >
+                        <XIcon size={14} color={palette.muted} />
+                      </Pressable>
+                    </View>
+
+                    {isDropdownOpen && (
+                      <View className="mb-2">
+                        <InlineDropdownMenu
+                          options={CALLOUT_DROPDOWN_OPTIONS}
+                          selectedValue={block.calloutType}
+                          disabled={!editable}
+                          onSelect={(nextType) => {
+                            const nextBlocks = blocksRef.current.map((b) =>
+                              b.id === block.id && b.kind === "callout"
+                                ? { ...b, calloutType: nextType }
+                                : b,
+                            );
+                            commitBlocks(nextBlocks, true);
+                            if (focusedBlockIdRef.current === block.id) {
+                              reportFormats({
+                                ...activeFormatsRef.current,
+                                callout: true,
+                                calloutType: nextType,
+                              });
+                            }
+                            setOpenCalloutDropdownId(null);
+                          }}
+                        />
+                      </View>
+                    )}
+
+                    {activeViewMode === "raw" ? (
+                      <TextInput
+                        ref={(inst) => {
+                          if (inst) rawRefs.current.set(block.id, inst);
+                          else rawRefs.current.delete(block.id);
+                        }}
+                        defaultValue={block.markdown}
+                        placeholder="Callout message..."
+                        placeholderTextColor={palette.muted}
+                        editable={editable}
+                        scrollEnabled={false}
+                        multiline
+                        style={{
+                          fontFamily: ED_FONTS.mono,
+                          fontSize: 13.5,
+                          lineHeight: 20,
+                          color: palette.text,
+                          minHeight: 28,
+                        }}
+                        textAlignVertical="top"
+                        onFocus={() => {
+                          focusedBlockIdRef.current = block.id;
+                          setOpenCalloutDropdownId(null);
+                          reportFormats({
+                            ...EMPTY_ACTIVE_FORMATS,
+                            callout: true,
+                            calloutType: block.calloutType,
+                          });
+                        }}
+                        onSelectionChange={(e) => {
+                          rawSelectionsRef.current.set(
+                            block.id,
+                            e.nativeEvent.selection,
+                          );
+                        }}
+                        onChangeText={(md) => {
+                          updateBlockText(block.id, md);
+                        }}
+                      />
+                    ) : (
+                      <EnrichedMarkdownTextInput
+                        ref={getRichRefObject(block.id)}
+                        defaultValue={toInputMarkdown(block.markdown)}
+                        placeholder="Callout message..."
+                        placeholderTextColor={palette.muted}
+                        editable={editable}
+                        scrollEnabled={false}
+                        multiline
+                        markdownShortcuts={MARKDOWN_SHORTCUTS}
+                        markdownStyle={editorMarkdownStyle}
+                        style={[editorTextStyle, { minHeight: 28 }]}
+                        onFocus={() => {
+                          focusedBlockIdRef.current = block.id;
+                          setOpenCalloutDropdownId(null);
+                          reportFormats({
+                            ...EMPTY_ACTIVE_FORMATS,
+                            callout: true,
+                            calloutType: block.calloutType,
+                          });
+                        }}
+                        onChangeState={(state) => {
+                          focusedBlockIdRef.current = block.id;
+                          reportFormats(
+                            styleStateToActiveFormats(state, block),
+                          );
+                        }}
+                        onChangeMarkdown={(md) => {
+                          updateBlockText(block.id, fromInputMarkdown(md));
+                        }}
+                      />
+                    )}
+                  </View>
+                </View>
+              );
+            }
+
+            if (block.kind === "codeblock") {
+              return (
+                <CodeEditorBlock
+                  key={`${block.id}-${syncVersion}`}
+                  inputRef={(inst) => {
+                    if (inst) {
+                      codeRefs.current.set(block.id, inst);
+                    } else {
+                      codeRefs.current.delete(block.id);
+                    }
+                  }}
+                  initialCode={block.code}
+                  language={block.language}
+                  runnable={block.runnable}
+                  lineNumbers={block.lineNumbers}
+                  courseId={courseId}
+                  editable={editable}
+                  onPressLanguage={() =>
+                    setLangModal({
+                      blockId: block.id,
+                      currentLang: normalizeCodeLanguage(block.language),
+                      query: "",
+                    })
+                  }
+                  onToggleRunnable={(nextRunnable) => {
+                    const nextBlocks = blocksRef.current.map((b) =>
+                      b.id === block.id && b.kind === "codeblock"
+                        ? { ...b, runnable: nextRunnable }
+                        : b,
+                    );
+                    commitBlocks(nextBlocks, true);
+                  }}
+                  onToggleLineNumbers={(nextLineNumbers) => {
+                    const nextBlocks = blocksRef.current.map((b) =>
+                      b.id === block.id && b.kind === "codeblock"
+                        ? { ...b, lineNumbers: nextLineNumbers }
+                        : b,
+                    );
+                    commitBlocks(nextBlocks, true);
+                  }}
+                  onRemove={() => removeBlock(block.id)}
+                  onFocus={() => {
+                    focusedBlockIdRef.current = block.id;
+                    setOpenCalloutDropdownId(null);
+                    reportFormats({
+                      ...EMPTY_ACTIVE_FORMATS,
+                      codeblock: true,
+                    });
+                  }}
+                  onChangeCode={(nextCode) => {
+                    const nextBlocks = blocksRef.current.map((b) =>
+                      b.id === block.id && b.kind === "codeblock"
+                        ? { ...b, code: nextCode }
+                        : b,
+                    );
+                    blocksRef.current = nextBlocks;
+                    const nextMd = serializeEditorBlocksToMarkdown(nextBlocks);
+                    if (nextMd !== lastSyncedMarkdownRef.current) {
+                      lastSyncedMarkdownRef.current = nextMd;
+                      onChangeValue(nextMd);
+                    }
+                  }}
+                />
+              );
+            }
+
+            if (block.kind === "websnippet") {
+              return (
+                <WebSnippetEditorBlock
+                  key={`${block.id}-${syncVersion}`}
+                  inputRef={(inst) => {
+                    if (inst) {
+                      codeRefs.current.set(block.id, inst);
+                    } else {
+                      codeRefs.current.delete(block.id);
+                    }
+                  }}
+                  initialHtml={block.html}
+                  initialCss={block.css}
+                  initialJs={block.js}
+                  editable={editable}
+                  onRemove={() => removeBlock(block.id)}
+                  onFocus={() => {
+                    focusedBlockIdRef.current = block.id;
+                    setOpenCalloutDropdownId(null);
+                    reportFormats({
+                      ...EMPTY_ACTIVE_FORMATS,
+                      websnippet: true,
+                    });
+                  }}
+                  onChangeFiles={({ html, css, js }) => {
+                    const nextBlocks = blocksRef.current.map((b) =>
+                      b.id === block.id && b.kind === "websnippet"
+                        ? { ...b, html, css, js }
+                        : b,
+                    );
+                    blocksRef.current = nextBlocks;
+                    const nextMd = serializeEditorBlocksToMarkdown(nextBlocks);
+                    if (nextMd !== lastSyncedMarkdownRef.current) {
+                      lastSyncedMarkdownRef.current = nextMd;
+                      onChangeValue(nextMd);
+                    }
+                  }}
+                />
+              );
+            }
+
+            if (block.kind === "math") {
+              return (
+                <Pressable
+                  key={`${block.id}-${syncVersion}`}
+                  disabled={!editable}
+                  onPress={() =>
+                    setMathModal({
+                      targetBlockId: null,
+                      editMathBlockId: block.id,
+                      latex: block.latex,
+                    })
+                  }
+                  className="flex-row items-center justify-between rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-2.5 dark:border-purple-900 dark:bg-purple-950/30"
+                >
+                  <View className="flex-1 pr-2">
+                    <LatexPreview
+                      latex={block.latex}
+                      markdownStyle={readerMarkdownStyle}
+                    />
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove equation"
+                    hitSlop={8}
+                    disabled={!editable}
+                    onPress={() => removeBlock(block.id)}
+                    className="rounded p-1"
+                  >
+                    <XIcon size={15} color={palette.muted} />
+                  </Pressable>
+                </Pressable>
+              );
+            }
+
+            if (block.kind === "video") {
+              return (
+                <View
+                  key={`${block.id}-${syncVersion}`}
+                  className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 dark:border-neutral-800 dark:bg-neutral-950"
+                >
+                  <View className="mb-1 flex-row items-center justify-between">
+                    <Text className="font-display-semibold text-[11px] tracking-wide text-gray-500 uppercase dark:text-neutral-400">
+                      Video
+                    </Text>
+                    <View className="flex-row items-center gap-x-1.5">
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Edit video"
+                        hitSlop={8}
+                        disabled={!editable}
+                        onPress={() =>
+                          setVideoModal({
+                            targetBlockId: null,
+                            editVideoBlockId: block.id,
+                            src: block.src,
+                            error: null,
+                          })
+                        }
+                        className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
+                      >
+                        <PencilSimpleIcon size={14} color={palette.muted} />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Remove video"
+                        hitSlop={8}
+                        disabled={!editable}
+                        onPress={() => removeBlock(block.id)}
+                        className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
+                      >
+                        <XIcon size={15} color={palette.muted} />
+                      </Pressable>
+                    </View>
+                  </View>
+                  <VideoComponent
+                    node={{
+                      type: "element",
+                      tag: "video",
+                      attrs: {
+                        src: block.src,
+                        ...(block.width ? { width: block.width } : {}),
+                        ...(block.height ? { height: block.height } : {}),
+                      },
+                      children: [],
+                      selfClosing: true,
+                    }}
+                  />
+                </View>
+              );
+            }
+
+            if (block.kind === "image") {
+              const w = Number(block.width);
+              const h = Number(block.height);
+              const ratio =
+                Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0
+                  ? w / h
+                  : 1;
+              return (
+                <View
+                  key={`${block.id}-${syncVersion}`}
+                  className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 dark:border-neutral-800 dark:bg-neutral-950"
+                >
+                  <View className="mb-1 flex-row items-center justify-between">
+                    <Text className="font-display-semibold text-[11px] tracking-wide text-gray-500 uppercase dark:text-neutral-400">
+                      Image
+                    </Text>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="Edit video"
-                      hitSlop={8}
-                      disabled={!editable}
-                      onPress={() =>
-                        setVideoModal({
-                          targetBlockId: null,
-                          editVideoBlockId: block.id,
-                          src: block.src,
-                          error: null,
-                        })
-                      }
-                      className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
-                    >
-                      <PencilSimpleIcon size={14} color={palette.muted} />
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Remove video"
+                      accessibilityLabel="Remove image"
                       hitSlop={8}
                       disabled={!editable}
                       onPress={() => removeBlock(block.id)}
@@ -1621,31 +2063,12 @@ export default function RichContentEditor({
                       <XIcon size={15} color={palette.muted} />
                     </Pressable>
                   </View>
+                  <ContentImage uri={block.src} aspectRatio={ratio} />
                 </View>
-                <VideoComponent
-                  node={{
-                    type: "element",
-                    tag: "video",
-                    attrs: {
-                      src: block.src,
-                      ...(block.width ? { width: block.width } : {}),
-                      ...(block.height ? { height: block.height } : {}),
-                    },
-                    children: [],
-                    selfClosing: true,
-                  }}
-                />
-              </View>
-            );
-          }
+              );
+            }
 
-          if (block.kind === "image") {
-            const w = Number(block.width);
-            const h = Number(block.height);
-            const ratio =
-              Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0
-                ? w / h
-                : 1;
+            // Preserved attachment block (file/iframe/table)
             return (
               <View
                 key={`${block.id}-${syncVersion}`}
@@ -1653,50 +2076,25 @@ export default function RichContentEditor({
               >
                 <View className="mb-1 flex-row items-center justify-between">
                   <Text className="font-display-semibold text-[11px] tracking-wide text-gray-500 uppercase dark:text-neutral-400">
-                    Image
+                    Attachment
                   </Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Remove image"
+                    accessibilityLabel="Remove attachment"
                     hitSlop={8}
                     disabled={!editable}
                     onPress={() => removeBlock(block.id)}
-                    className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
+                    className="rounded p-0.5"
                   >
                     <XIcon size={15} color={palette.muted} />
                   </Pressable>
                 </View>
-                <ContentImage uri={block.src} aspectRatio={ratio} />
+                <PreservedAttachmentPreview rawXml={block.rawXml} />
               </View>
             );
-          }
-
-          // Preserved attachment block (file/iframe/table)
-          return (
-            <View
-              key={`${block.id}-${syncVersion}`}
-              className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 dark:border-neutral-800 dark:bg-neutral-950"
-            >
-              <View className="mb-1 flex-row items-center justify-between">
-                <Text className="font-display-semibold text-[11px] tracking-wide text-gray-500 uppercase dark:text-neutral-400">
-                  Attachment
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Remove attachment"
-                  hitSlop={8}
-                  disabled={!editable}
-                  onPress={() => removeBlock(block.id)}
-                  className="rounded p-0.5"
-                >
-                  <XIcon size={15} color={palette.muted} />
-                </Pressable>
-              </View>
-              <PreservedAttachmentPreview rawXml={block.rawXml} />
-            </View>
-          );
-        })}
-      </View>
+          })}
+        </View>
+      )}
 
       {/* Link editor modal */}
       <Modal
