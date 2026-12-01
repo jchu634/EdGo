@@ -518,6 +518,34 @@ function paragraphLinesToXml(lines: string[]): string {
   return `<paragraph>${inner}</paragraph>`;
 }
 
+function unwrapFullSpoiler(text: string): string | null {
+  const match = /^\|\|(.+)\|\|$/.exec(text.trim());
+  if (!match || match[1].includes("||")) return null;
+  return match[1];
+}
+
+function pushBlock(blocks: string[], block: string): void {
+  const SPOILER_OPEN = "<spoiler>";
+  const SPOILER_CLOSE = "</spoiler>";
+  if (
+    blocks.length > 0 &&
+    block.startsWith(SPOILER_OPEN) &&
+    block.endsWith(SPOILER_CLOSE) &&
+    blocks[blocks.length - 1].startsWith(SPOILER_OPEN) &&
+    blocks[blocks.length - 1].endsWith(SPOILER_CLOSE)
+  ) {
+    const prevInner = blocks[blocks.length - 1].slice(
+      SPOILER_OPEN.length,
+      -SPOILER_CLOSE.length,
+    );
+    const nextInner = block.slice(SPOILER_OPEN.length, -SPOILER_CLOSE.length);
+    blocks[blocks.length - 1] =
+      `${SPOILER_OPEN}${prevInner}${nextInner}${SPOILER_CLOSE}`;
+    return;
+  }
+  blocks.push(block);
+}
+
 const CALLOUT_TYPES = new Set<EdCalloutType>([
   "info",
   "warning",
@@ -614,7 +642,7 @@ export function markdownToEdXml(markdown: string): string {
         const runnableAttr = runnable ? "true" : "false";
         const lineNumbersAttr = lineNumbers ? ' line-numbers="true"' : "";
         blocks.push(
-          `<snippet language="${escapeXml(effectiveLang)}" runnable="${runnableAttr}"${lineNumbersAttr}><snippet-file>${code}</snippet-file></snippet>`,
+          `<snippet language="${escapeXml(effectiveLang)}" runnable="${runnableAttr}"${lineNumbersAttr}><snippet-file id="code">${code}</snippet-file></snippet>`,
         );
       } else {
         blocks.push(`<pre>${code}</pre>`);
@@ -639,7 +667,7 @@ export function markdownToEdXml(markdown: string): string {
       }
       const innerParagraphs = buildParagraphsFromLines(bodyLines);
       if (kind === "spoiler") {
-        blocks.push(`<spoiler>${innerParagraphs}</spoiler>`);
+        pushBlock(blocks, `<spoiler>${innerParagraphs}</spoiler>`);
       } else if (CALLOUT_TYPES.has(kind as EdCalloutType)) {
         blocks.push(`<callout type="${kind}">${innerParagraphs}</callout>`);
       }
@@ -650,8 +678,14 @@ export function markdownToEdXml(markdown: string): string {
     const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
     if (headingMatch) {
       const level = headingMatch[1].length;
-      const content = parseInlineMarkdownToXml(headingMatch[2].trim());
-      blocks.push(`<heading level="${level}">${content}</heading>`);
+      const rawHeading = headingMatch[2].trim();
+      const unwrapped = unwrapFullSpoiler(rawHeading);
+      const content = parseInlineMarkdownToXml(unwrapped ?? rawHeading);
+      const headingXml = `<heading level="${level}">${content}</heading>`;
+      pushBlock(
+        blocks,
+        unwrapped !== null ? `<spoiler>${headingXml}</spoiler>` : headingXml,
+      );
       i += 1;
       continue;
     }
@@ -666,7 +700,7 @@ export function markdownToEdXml(markdown: string): string {
         spoilerLines.push(m[1]);
         i += 1;
       }
-      blocks.push(`<spoiler>${paragraphLinesToXml(spoilerLines)}</spoiler>`);
+      pushBlock(blocks, `<spoiler>${paragraphLinesToXml(spoilerLines)}</spoiler>`);
       continue;
     }
 
@@ -677,7 +711,7 @@ export function markdownToEdXml(markdown: string): string {
         spoilerLines.push(lines[i].trim().replace(/^>!\s?/, ""));
         i += 1;
       }
-      blocks.push(`<spoiler>${paragraphLinesToXml(spoilerLines)}</spoiler>`);
+      pushBlock(blocks, `<spoiler>${paragraphLinesToXml(spoilerLines)}</spoiler>`);
       continue;
     }
 
@@ -715,29 +749,43 @@ export function markdownToEdXml(markdown: string): string {
 
     // Bullet list: - item or * item
     if (/^[-*]\s+/.test(trimmed)) {
-      const items: string[] = [];
+      const rawItems: string[] = [];
       while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
-        const itemText = lines[i].trim().replace(/^[-*]\s+/, "");
-        items.push(
-          `<list-item><paragraph>${parseInlineMarkdownToXml(itemText)}</paragraph></list-item>`,
-        );
+        rawItems.push(lines[i].trim().replace(/^[-*]\s+/, ""));
         i += 1;
       }
-      blocks.push(`<list style="bullet">${items.join("")}</list>`);
+      const allSpoiler =
+        rawItems.length > 0 &&
+        rawItems.every((item) => unwrapFullSpoiler(item) !== null);
+      const items = rawItems.map((itemText) => {
+        const text = allSpoiler
+          ? (unwrapFullSpoiler(itemText) ?? itemText)
+          : itemText;
+        return `<list-item><paragraph>${parseInlineMarkdownToXml(text)}</paragraph></list-item>`;
+      });
+      const listXml = `<list style="bullet">${items.join("")}</list>`;
+      pushBlock(blocks, allSpoiler ? `<spoiler>${listXml}</spoiler>` : listXml);
       continue;
     }
 
     // Numbered list: 1. item
     if (/^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
+      const rawItems: string[] = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-        const itemText = lines[i].trim().replace(/^\d+\.\s+/, "");
-        items.push(
-          `<list-item><paragraph>${parseInlineMarkdownToXml(itemText)}</paragraph></list-item>`,
-        );
+        rawItems.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
         i += 1;
       }
-      blocks.push(`<list style="number">${items.join("")}</list>`);
+      const allSpoiler =
+        rawItems.length > 0 &&
+        rawItems.every((item) => unwrapFullSpoiler(item) !== null);
+      const items = rawItems.map((itemText) => {
+        const text = allSpoiler
+          ? (unwrapFullSpoiler(itemText) ?? itemText)
+          : itemText;
+        return `<list-item><paragraph>${parseInlineMarkdownToXml(text)}</paragraph></list-item>`;
+      });
+      const listXml = `<list style="number">${items.join("")}</list>`;
+      pushBlock(blocks, allSpoiler ? `<spoiler>${listXml}</spoiler>` : listXml);
       continue;
     }
 

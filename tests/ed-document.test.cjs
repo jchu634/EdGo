@@ -156,7 +156,7 @@ test("markdownToEdXml converts headings, lists, blockquotes, code blocks, callou
   );
   assert.match(
     xml,
-    /<snippet language="python" runnable="false"><snippet-file>print\(&apos;hi &lt;world&gt;&apos;\)<\/snippet-file><\/snippet>/,
+    /<snippet language="python" runnable="false"><snippet-file id="code">print\(&apos;hi &lt;world&gt;&apos;\)<\/snippet-file><\/snippet>/,
   );
   assert.match(xml, /<pre>plain pre<\/pre>/);
   assert.match(
@@ -362,7 +362,7 @@ test("edXmlToMarkdown and markdownToEdXml round-trip runnable/line-numbers snipp
   const roundTripped = markdownToEdXml(md);
   assert.match(
     roundTripped,
-    /<snippet language="py" runnable="true" line-numbers="true"><snippet-file>def test\(\):/,
+    /<snippet language="py" runnable="true" line-numbers="true"><snippet-file id="code">def test\(\):/,
   );
 
   const ast = parseEdXmlToAst(roundTripped);
@@ -407,5 +407,32 @@ test("edXmlToMarkdown produces valid CommonMark for adjacent/trailing-space emph
   assert.match(
     roundTripped,
     /<bold>a <italic>b<\/italic> <underline>c<\/underline><\/bold>/,
+  );
+});
+
+test("edXmlToMarkdown and markdownToEdXml round-trip a single spoiler block containing paragraphs, lists, and headings", () => {
+  const { edXmlToMarkdown, markdownToEdXml } = loadEdDocument();
+
+  const originalXml =
+    '<document version="2.0">' +
+    "<spoiler>" +
+    '<heading level="2">Hidden Section</heading>' +
+    "<paragraph>Intro text</paragraph>" +
+    '<list style="bullet"><list-item><paragraph>Bullet one</paragraph></list-item><list-item><paragraph>Bullet two</paragraph></list-item></list>' +
+    '<list style="number"><list-item><paragraph>Step 1</paragraph></list-item><list-item><paragraph>Step 2</paragraph></list-item></list>' +
+    "</spoiler>" +
+    "<paragraph>Visible after</paragraph>" +
+    "</document>";
+
+  const md = edXmlToMarkdown(originalXml);
+  const roundTripped = markdownToEdXml(md);
+
+  assert.equal(roundTripped, originalXml);
+
+  // Partial spoiler inside a normal list item stays inline rather than wrapping the whole list
+  const mixedListXml = markdownToEdXml("- Normal item\n- ||Hidden item||");
+  assert.equal(
+    mixedListXml,
+    '<document version="2.0"><list style="bullet"><list-item><paragraph>Normal item</paragraph></list-item><list-item><paragraph><spoiler>Hidden item</spoiler></paragraph></list-item></list></document>',
   );
 });
