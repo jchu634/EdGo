@@ -18,7 +18,7 @@ import {
   TextUnderlineIcon,
   TrashIcon,
   WarningIcon,
-  XCircleIcon,
+  WarningOctagonIcon,
   XIcon,
 } from "phosphor-react-native";
 import type React from "react";
@@ -409,7 +409,7 @@ function getCalloutVisuals(calloutType: EdCalloutType) {
         containerClass: "bg-red-50 dark:bg-red-950",
         edgeClass: "bg-red-600 dark:bg-red-500",
         badgeClass: "bg-red-600 dark:bg-red-500",
-        Icon: XCircleIcon,
+        Icon: WarningOctagonIcon,
       };
     default:
       return {

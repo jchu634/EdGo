@@ -43,6 +43,13 @@ function loadRenderXml() {
   const markdownTheme = loadTsModule("src/lib/markdownTheme.ts");
   const markdownContent = loadTsModule("src/components/MarkdownContent.tsx", {
     "expo-router": { useRouter: () => ({ push: () => {} }) },
+    "phosphor-react-native": {
+      CheckCircleIcon: (props) => React.createElement("CheckCircleIcon", props),
+      InfoIcon: (props) => React.createElement("InfoIcon", props),
+      WarningIcon: (props) => React.createElement("WarningIcon", props),
+      WarningOctagonIcon: (props) =>
+        React.createElement("WarningOctagonIcon", props),
+    },
     "react-native": {
       View: (props) => React.createElement("View", props),
     },
@@ -272,11 +279,21 @@ test("parseEdXmlToAst output renders cleanly with renderXmlNode via EnrichedMark
     renderer = create(renderXmlNode(ast, "preview", 1, { courseId: 42 }));
   });
   const tree = renderer.toJSON();
-  assert.equal(tree.type, "EnrichedMarkdownText");
-  assert.equal(tree.props.flavor, "github");
-  assert.match(tree.props.markdown, /## Preview Title/);
-  assert.match(tree.props.markdown, /Check \*\*this\*\* and `inline\(\)`\./);
-  assert.match(tree.props.markdown, /> \[!NOTE\]\n> Callout text/);
+  assert.equal(tree.type, "View");
+  assert.equal(tree.children.length, 2);
+  assert.equal(tree.children[0].type, "EnrichedMarkdownText");
+  assert.match(tree.children[0].props.markdown, /## Preview Title/);
+  assert.match(
+    tree.children[0].props.markdown,
+    /Check \*\*this\*\* and `inline\(\)`\./,
+  );
+  // Second child is the native EdGo callout card wrapping EnrichedMarkdownText
+  assert.equal(tree.children[1].type, "View");
+  assert.equal(tree.children[1].children[0].children[0].type, "InfoIcon");
+  assert.equal(
+    tree.children[1].children[1].children[0].props.markdown,
+    "Callout text",
+  );
 });
 
 test("edXmlToPlaintext, isValidEdXml, and hasMeaningfulContent handle edge cases", () => {

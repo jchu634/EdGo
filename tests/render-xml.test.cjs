@@ -45,6 +45,13 @@ function loadReaderModules(overrides = {}) {
     "expo-router": {
       useRouter: () => ({ push: (route) => pushedRoutes.push(route) }),
     },
+    "phosphor-react-native": {
+      CheckCircleIcon: (props) => React.createElement("CheckCircleIcon", props),
+      InfoIcon: (props) => React.createElement("InfoIcon", props),
+      WarningIcon: (props) => React.createElement("WarningIcon", props),
+      WarningOctagonIcon: (props) =>
+        React.createElement("WarningOctagonIcon", props),
+    },
     "react-native": {
       View: (props) => React.createElement("View", props),
     },
@@ -161,17 +168,22 @@ test("renders blockquote with direct inline children", () => {
   assert.equal(tree.props.markdown, "> Direct quote");
 });
 
-test("renders callouts as GitHub admonitions with github flavor", () => {
-  const { renderXmlNode } = loadReaderModules();
+test("renders callouts with native EdGo card styling, caution octagon icon, and tinted text", () => {
+  const { renderXmlNode } = loadReaderModules({ theme: "dark" });
   const cases = [
-    ["info", "NOTE"],
-    ["warning", "WARNING"],
-    ["error", "CAUTION"],
-    ["success", "TIP"],
-    [undefined, "NOTE"],
+    ["info", "InfoIcon", "bg-blue-600 dark:bg-blue-500", "#eff6ff"],
+    ["warning", "WarningIcon", "bg-amber-600 dark:bg-amber-500", "#fffbeb"],
+    ["error", "WarningOctagonIcon", "bg-red-600 dark:bg-red-500", "#fef2f2"],
+    [
+      "success",
+      "CheckCircleIcon",
+      "bg-emerald-600 dark:bg-emerald-500",
+      "#ecfdf5",
+    ],
+    [undefined, "InfoIcon", "bg-blue-600 dark:bg-blue-500", "#eff6ff"],
   ];
 
-  for (const [type, expectedAdmonition] of cases) {
+  for (const [type, expectedIcon, expectedEdge, expectedTextColor] of cases) {
     const node = {
       type: "element",
       tag: "callout",
@@ -185,11 +197,18 @@ test("renders callouts as GitHub admonitions with github flavor", () => {
     });
 
     const tree = renderer.toJSON();
-    assert.equal(tree.props.flavor, "github");
-    assert.equal(
-      tree.props.markdown,
-      `> [!${expectedAdmonition}]\n> Callout message`,
-    );
+    // Root wrapper View -> CalloutBlock View
+    const calloutView = tree.children[0];
+    assert.equal(calloutView.type, "View");
+    const edgeView = calloutView.children[0];
+    assert.match(edgeView.props.className, new RegExp(expectedEdge));
+    assert.equal(edgeView.children[0].type, expectedIcon);
+
+    const bodyView = calloutView.children[1];
+    const mdNode = bodyView.children[0];
+    assert.equal(mdNode.type, "EnrichedMarkdownText");
+    assert.equal(mdNode.props.markdown, "Callout message");
+    assert.equal(mdNode.props.markdownStyle.paragraph.color, expectedTextColor);
   }
 });
 
@@ -989,7 +1008,14 @@ test("unwraps react-native-turboxml double-wrapped <document> so spoilers use Sp
 
   const style = getReaderMarkdownStyle(true);
   assert.equal(style.paragraph.fontSize, 14);
+  assert.equal(style.paragraph.lineHeight, 16);
   assert.equal(style.list.fontSize, 14);
+  assert.equal(style.list.lineHeight, 16);
   assert.equal(style.blockquote.fontSize, 14);
   assert.equal(style.code.borderColor, "transparent");
+  // Strong and em must leave fontFamily unset so bold + italic compose cleanly
+  assert.equal(style.strong.fontFamily, undefined);
+  assert.equal(style.strong.fontWeight, "bold");
+  assert.equal(style.em.fontFamily, undefined);
+  assert.equal(style.em.fontStyle, "italic");
 });

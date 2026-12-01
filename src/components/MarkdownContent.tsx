@@ -1,4 +1,10 @@
 import { useRouter } from "expo-router";
+import {
+  CheckCircleIcon,
+  InfoIcon,
+  WarningIcon,
+  WarningOctagonIcon,
+} from "phosphor-react-native";
 import { memo, useCallback, useMemo } from "react";
 import { View } from "react-native";
 import {
@@ -15,7 +21,9 @@ import FileComponent from "@/src/components/FileComponent";
 import SpoilerText from "@/src/components/SpoilerText";
 import VideoComponent from "@/src/components/VideoComponent";
 import WebSnippetComponent from "@/src/components/WebSnippetComponent";
+import type { EdCalloutType } from "@/src/lib/edDocument";
 import {
+  getCalloutReaderMarkdownStyle,
   getReaderMarkdownStyle,
   READER_MD4C_FLAGS,
 } from "@/src/lib/markdownTheme";
@@ -27,8 +35,13 @@ import {
   parseThreadRefUrl,
   parseVideoTitleDimensions,
   splitDocumentAroundSpoilers,
+  wrapContainerChildren,
 } from "@/src/lib/readerMarkdown";
-import type { RenderXmlContext, XmlNode } from "@/src/lib/renderXML";
+import type {
+  RenderXmlContext,
+  XmlElementNode,
+  XmlNode,
+} from "@/src/lib/renderXML";
 import { useLinkTextContext } from "@/src/providers/modalProvider";
 
 // Stable module-level renderers so EnrichedMarkdownText never re-renders
@@ -84,12 +97,55 @@ export const READER_BLOCK_RENDERERS: MarkdownRenderers = {
   },
 };
 
+function normalizeCalloutType(raw: string | undefined): EdCalloutType {
+  switch (raw?.toLowerCase()) {
+    case "success":
+      return "success";
+    case "warning":
+      return "warning";
+    case "error":
+      return "error";
+    default:
+      return "info";
+  }
+}
+
+function getCalloutPresentation(type: EdCalloutType) {
+  switch (type) {
+    case "success":
+      return {
+        containerClass: "bg-emerald-50 dark:bg-emerald-950",
+        edgeClass: "bg-emerald-600 dark:bg-emerald-500",
+        IconComponent: CheckCircleIcon,
+      };
+    case "warning":
+      return {
+        containerClass: "bg-amber-50 dark:bg-amber-950",
+        edgeClass: "bg-amber-600 dark:bg-amber-500",
+        IconComponent: WarningIcon,
+      };
+    case "error":
+      return {
+        containerClass: "bg-red-50 dark:bg-red-950",
+        edgeClass: "bg-red-600 dark:bg-red-500",
+        IconComponent: WarningOctagonIcon,
+      };
+    default:
+      return {
+        containerClass: "bg-blue-50 dark:bg-blue-950",
+        edgeClass: "bg-blue-600 dark:bg-blue-500",
+        IconComponent: InfoIcon,
+      };
+  }
+}
+
 export interface MarkdownContentProps {
   node: XmlNode;
   context?: RenderXmlContext;
+  calloutType?: EdCalloutType;
 }
 
-function MarkdownSegment({ node, context }: MarkdownContentProps) {
+function MarkdownSegment({ node, context, calloutType }: MarkdownContentProps) {
   const { theme } = useUniwind();
   const isDark = theme === "dark";
   const router = useRouter();
@@ -104,7 +160,9 @@ function MarkdownSegment({ node, context }: MarkdownContentProps) {
   );
 
   const useGfm = useMemo(() => needsGfmFlavor(markdown), [markdown]);
-  const markdownStyle = getReaderMarkdownStyle(isDark);
+  const markdownStyle = calloutType
+    ? getCalloutReaderMarkdownStyle(isDark, calloutType)
+    : getReaderMarkdownStyle(isDark);
 
   const handleLinkPress = useCallback(
     ({ url }: LinkPressEvent) => {
@@ -154,37 +212,86 @@ function MarkdownSegment({ node, context }: MarkdownContentProps) {
 
 const MemoizedMarkdownSegment = memo(MarkdownSegment);
 
-function MarkdownContent({ node, context }: MarkdownContentProps) {
+function CalloutBlock({
+  node,
+  context,
+}: {
+  node: XmlElementNode;
+  context?: RenderXmlContext;
+}) {
+  const calloutType = normalizeCalloutType(node.attrs.type);
+  const { containerClass, edgeClass, IconComponent } =
+    getCalloutPresentation(calloutType);
+  const innerNode = useMemo(
+    () => wrapContainerChildren(node.children),
+    [node.children],
+  );
+
+  return (
+    <View
+      className={`my-2 flex-row overflow-hidden rounded-lg ${containerClass}`}
+    >
+      <View className={`items-center justify-center px-2 py-3 ${edgeClass}`}>
+        <IconComponent size={18} color="#ffffff" weight="bold" />
+      </View>
+      <View className="flex-1 p-3">
+        <MarkdownContent
+          node={innerNode}
+          context={context}
+          calloutType={calloutType}
+        />
+      </View>
+    </View>
+  );
+}
+
+const MemoizedCalloutBlock = memo(CalloutBlock);
+
+function MarkdownContent({ node, context, calloutType }: MarkdownContentProps) {
   const chunks = useMemo(() => splitDocumentAroundSpoilers(node), [node]);
 
   if (chunks.length === 1 && chunks[0].kind === "markdown") {
-    return <MemoizedMarkdownSegment node={chunks[0].node} context={context} />;
+    return (
+      <MemoizedMarkdownSegment
+        node={chunks[0].node}
+        context={context}
+        calloutType={calloutType}
+      />
+    );
   }
 
   return (
     <View>
-      {chunks.map((chunk) =>
-        chunk.kind === "spoiler" ? (
-          <SpoilerText key={chunk.key}>
-            <MarkdownContent
-              node={{
-                type: "document",
-                tag: "document",
-                attrs: {},
-                children: chunk.node.children,
-                selfClosing: false,
-              }}
+      {chunks.map((chunk) => {
+        if (chunk.kind === "spoiler") {
+          return (
+            <SpoilerText key={chunk.key}>
+              <MarkdownContent
+                node={wrapContainerChildren(chunk.node.children)}
+                context={context}
+                calloutType={calloutType}
+              />
+            </SpoilerText>
+          );
+        }
+        if (chunk.kind === "callout") {
+          return (
+            <MemoizedCalloutBlock
+              key={chunk.key}
+              node={chunk.node}
               context={context}
             />
-          </SpoilerText>
-        ) : (
+          );
+        }
+        return (
           <MemoizedMarkdownSegment
             key={chunk.key}
             node={chunk.node}
             context={context}
+            calloutType={calloutType}
           />
-        ),
-      )}
+        );
+      })}
     </View>
   );
 }

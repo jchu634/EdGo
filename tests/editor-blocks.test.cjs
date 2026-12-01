@@ -89,7 +89,7 @@ function loadRichContentEditor() {
       TextUnderlineIcon: makeIcon("TextUnderlineIcon"),
       TrashIcon: makeIcon("TrashIcon"),
       WarningIcon: makeIcon("WarningIcon"),
-      XCircleIcon: makeIcon("XCircleIcon"),
+      WarningOctagonIcon: makeIcon("WarningOctagonIcon"),
       XIcon: makeIcon("XIcon"),
     },
     "react-native-enriched-markdown": {

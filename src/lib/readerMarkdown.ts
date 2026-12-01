@@ -811,7 +811,8 @@ function wrapMarkdownLineAsSpoiler(line: string): string {
 
 export type ReaderDocumentChunk =
   | { kind: "markdown"; key: string; node: XmlNode }
-  | { kind: "spoiler"; key: string; node: XmlElementNode };
+  | { kind: "spoiler"; key: string; node: XmlElementNode }
+  | { kind: "callout"; key: string; node: XmlElementNode };
 
 function flattenDocumentChildren(nodes: readonly XmlNode[]): XmlNode[] {
   const out: XmlNode[] = [];
@@ -829,18 +830,23 @@ function flattenDocumentChildren(nodes: readonly XmlNode[]): XmlNode[] {
 }
 
 /**
- * Splits a `<document>` (or direct `<spoiler>`) around block-level `<spoiler>`
- * containers so the reader can wrap each spoiler in EdGo's native blur-and-tap
- * `<SpoilerText>` container while rendering its children with `EnrichedMarkdownText`.
+ * Splits a `<document>` (or direct `<spoiler>` / `<callout>`) around block-level
+ * `<spoiler>` and `<callout>` containers so the reader can wrap them in EdGo's
+ * native `<SpoilerText>` blur container and EdGo's styled callout card while
+ * rendering their inner content with `EnrichedMarkdownText`.
  * Flattens nested `<document>` wrappers (such as `react-native-turboxml`'s outer
  * `{ type: "document", children: [{ type: "element", tag: "document", ... }] }`).
- * Documents without `<spoiler>` children return a single-element array directly.
+ * Documents without `<spoiler>` or `<callout>` children return a single-element
+ * array directly.
  */
 export function splitDocumentAroundSpoilers(
   node: XmlNode,
 ): ReaderDocumentChunk[] {
   if (node.type === "element" && node.tag === "spoiler") {
     return [{ kind: "spoiler", key: "spoiler-root", node }];
+  }
+  if (node.type === "element" && node.tag === "callout") {
+    return [{ kind: "callout", key: "callout-root", node }];
   }
   if (
     node.type === "text" ||
@@ -850,10 +856,12 @@ export function splitDocumentAroundSpoilers(
   }
 
   const children = flattenDocumentChildren(node.children);
-  const hasSpoiler = children.some(
-    (child) => child.type === "element" && child.tag === "spoiler",
+  const hasSpecialContainer = children.some(
+    (child) =>
+      child.type === "element" &&
+      (child.tag === "spoiler" || child.tag === "callout"),
   );
-  if (!hasSpoiler) {
+  if (!hasSpecialContainer) {
     return [{ kind: "markdown", key: "md-root", node }];
   }
 
@@ -884,6 +892,13 @@ export function splitDocumentAroundSpoilers(
         key: `spoiler-${chunks.length}`,
         node: child,
       });
+    } else if (child.type === "element" && child.tag === "callout") {
+      flush();
+      chunks.push({
+        kind: "callout",
+        key: `callout-${chunks.length}`,
+        node: child,
+      });
     } else {
       buffer.push(child);
     }
@@ -891,6 +906,30 @@ export function splitDocumentAroundSpoilers(
   flush();
 
   return chunks;
+}
+
+export function wrapContainerChildren(children: XmlNode[]): XmlElementNode {
+  const hasBlock = children.some(
+    (c) =>
+      c.type === "element" &&
+      (LIST_BLOCK_TAGS.has(c.tag) || c.tag === "math" || c.tag === "document"),
+  );
+  if (hasBlock) {
+    return {
+      type: "document",
+      tag: "document",
+      attrs: {},
+      children,
+      selfClosing: false,
+    };
+  }
+  return {
+    type: "element",
+    tag: "paragraph",
+    attrs: {},
+    children,
+    selfClosing: false,
+  };
 }
 
 export function edXmlNodeToReaderMarkdown(
