@@ -54,9 +54,9 @@
     "install": "^0.13.0",
     "patch-package": "^8.0.1",
     "phosphor-react-native": "^3.0.4",
-    "ratex-react-native": "^0.1.16",
     "react": "19.3.0",
     "react-native": "0.88.1",
+    "react-native-enriched-markdown": "^1.2.0",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-mmkv": "^4.3.2",
     "react-native-nitro-modules": "^0.37.2",
@@ -79,5 +79,10 @@
     "typescript": "~6.0.3"
   },
   "private": true,
-  "packageManager": "pnpm@12.8.1"
+  "packageManager": "pnpm@12.8.1",
+  "enriched-markdown": {
+    "enableCodeHighlight": false,
+    "enableVideo": false,
+    "enableMath": true
+  }
 }

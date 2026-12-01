@@ -25,6 +25,7 @@ function loadTsModule(relPath, mocks = {}) {
     exports: mod.exports,
     module: mod,
     console,
+    __DEV__: false,
     require: (id) => {
       if (id in mocks) return mocks[id];
       return require(id);
@@ -38,17 +39,18 @@ function loadEdDocument() {
 }
 
 function loadRenderXml() {
-  return loadTsModule("src/lib/renderXML.tsx", {
+  const readerMarkdown = loadTsModule("src/lib/readerMarkdown.ts");
+  const markdownTheme = loadTsModule("src/lib/markdownTheme.ts");
+  const markdownContent = loadTsModule("src/components/MarkdownContent.tsx", {
     "expo-router": { useRouter: () => ({ push: () => {} }) },
-    "phosphor-react-native": {
-      CheckCircleIcon: (props) => React.createElement("CheckCircleIcon", props),
-      InfoIcon: (props) => React.createElement("InfoIcon", props),
-      WarningIcon: (props) => React.createElement("WarningIcon", props),
-      XCircleIcon: (props) => React.createElement("XCircleIcon", props),
+    "react-native": {
+      View: (props) => React.createElement("View", props),
     },
-    "ratex-react-native": { RaTeXView: "RaTeXView" },
-    "react-native": { Text: "Text", View: "View" },
-    uniwind: { withUniwind: (Component) => Component },
+    "react-native-enriched-markdown": {
+      EnrichedMarkdownText: (props) =>
+        React.createElement("EnrichedMarkdownText", props, props.markdown),
+    },
+    uniwind: { useUniwind: () => ({ theme: "light" }) },
     "@/src/components/CodeBlock": { __esModule: true, default: "CodeBlock" },
     "@/src/components/ContentImage": {
       __esModule: true,
@@ -58,10 +60,9 @@ function loadRenderXml() {
       __esModule: true,
       default: "FileComponent",
     },
-    "@/src/components/LinkText": { __esModule: true, default: "LinkText" },
     "@/src/components/SpoilerText": {
       __esModule: true,
-      default: "SpoilerText",
+      default: (props) => React.createElement("SpoilerText", props),
     },
     "@/src/components/VideoComponent": {
       __esModule: true,
@@ -71,17 +72,17 @@ function loadRenderXml() {
       __esModule: true,
       default: "WebSnippetComponent",
     },
+    "@/src/lib/markdownTheme": markdownTheme,
+    "@/src/lib/readerMarkdown": readerMarkdown,
+    "@/src/providers/modalProvider": {
+      useLinkTextContext: () => ({ openLink: () => {}, showMenu: () => {} }),
+    },
   });
-}
 
-function collectText(node) {
-  if (node == null) return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(collectText).join("");
-  if (typeof node === "object" && "children" in node) {
-    return collectText(node.children);
-  }
-  return "";
+  return loadTsModule("src/lib/renderXML.tsx", {
+    "@/src/components/MarkdownContent": markdownContent,
+    "@/src/lib/readerMarkdown": readerMarkdown,
+  });
 }
 
 test("markdownToEdXml converts paragraphs, inline marks, links, math, and escapes XML", () => {
@@ -216,17 +217,51 @@ test("edXmlToMarkdown handles headings with both level and number attributes, sn
       "## Section",
       "Use `foo()` for **fast** results.",
       "```ts\nconst x = 1;\n```",
-      ":::info\nHeads up\n:::",
+      "> [!NOTE]\n> Heads up",
     ].join("\n\n"),
   );
 });
 
-test("parseEdXmlToAst output renders cleanly with renderXmlNode for live preview", () => {
+test("markdownToEdXml supports enriched markdown underline (_text_), admonitions, spoilers (||text||), and preserves snake_case", () => {
+  const { markdownToEdXml, edXmlToMarkdown } = loadEdDocument();
+
+  const md = [
+    "Use _underlined text_ with my_var_name and ||secret||.",
+    "",
+    "> [!WARNING]",
+    "> Watch closely!",
+    "",
+    "||Whole line spoiler||",
+    "",
+    "$$a^2 + b^2 = c^2$$",
+  ].join("\n");
+
+  const xml = markdownToEdXml(md);
+  assert.match(xml, /<underline>underlined text<\/underline>/);
+  assert.match(xml, /my_var_name/);
+  assert.doesNotMatch(xml, /<underline>var<\/underline>/);
+  assert.match(
+    xml,
+    /<callout type="warning"><paragraph>Watch closely!<\/paragraph><\/callout>/,
+  );
+  assert.match(
+    xml,
+    /<spoiler><paragraph>Whole line spoiler<\/paragraph><\/spoiler>/,
+  );
+  assert.match(xml, /<math>a\^2 \+ b\^2 = c\^2<\/math>/);
+
+  const backToMd = edXmlToMarkdown(xml);
+  assert.match(backToMd, /_underlined text_/);
+  assert.match(backToMd, /> \[!WARNING\]\n> Watch closely!/);
+  assert.match(backToMd, /\|\|Whole line spoiler\|\|/);
+});
+
+test("parseEdXmlToAst output renders cleanly with renderXmlNode via EnrichedMarkdownText", () => {
   const { markdownToEdXml, parseEdXmlToAst } = loadEdDocument();
   const { renderXmlNode } = loadRenderXml();
 
   const xml = markdownToEdXml(
-    "## Preview Title\n\nCheck **this** and `inline()`.\n\n:::info\nCallout text\n:::",
+    "## Preview Title\n\nCheck **this** and `inline()`.\n\n> [!NOTE]\n> Callout text",
   );
   const ast = parseEdXmlToAst(xml);
   assert.ok(ast);
@@ -237,10 +272,11 @@ test("parseEdXmlToAst output renders cleanly with renderXmlNode for live preview
     renderer = create(renderXmlNode(ast, "preview", 1, { courseId: 42 }));
   });
   const tree = renderer.toJSON();
-  const text = collectText(tree);
-  assert.match(text, /Preview Title/);
-  assert.match(text, /Check this and inline\(\)\./);
-  assert.match(text, /Callout text/);
+  assert.equal(tree.type, "EnrichedMarkdownText");
+  assert.equal(tree.props.flavor, "github");
+  assert.match(tree.props.markdown, /## Preview Title/);
+  assert.match(tree.props.markdown, /Check \*\*this\*\* and `inline\(\)`\./);
+  assert.match(tree.props.markdown, /> \[!NOTE\]\n> Callout text/);
 });
 
 test("edXmlToPlaintext, isValidEdXml, and hasMeaningfulContent handle edge cases", () => {

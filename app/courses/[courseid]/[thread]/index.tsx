@@ -25,6 +25,7 @@ import { useUniwind } from "uniwind";
 import CommentComposerModal, {
   type CommentComposerTarget,
 } from "@/src/components/CommentComposerModal";
+import MarkdownContent from "@/src/components/MarkdownContent";
 import {
   AnimatedToggleIcon,
   type CommentActions,
@@ -49,7 +50,6 @@ import {
   type PostThreadResponseThreadT,
   persistUpdatedThreadDetailCache,
 } from "@/src/lib/mutations";
-import { renderXmlNode } from "@/src/lib/renderXML";
 import {
   getCachedCourse,
   getCachedCourseRole,
@@ -471,10 +471,13 @@ export default function ThreadPage() {
 
           <View className="rounded-xl bg-gray-50 p-1 dark:bg-black">
             {mainXml ? (
-              renderXmlNode(mainXml, "thread-body", 1, {
-                courseId: courseIdNum,
-                maxThreadNumber,
-              })
+              <MarkdownContent
+                node={mainXml}
+                context={{
+                  courseId: courseIdNum,
+                  maxThreadNumber,
+                }}
+              />
             ) : (
               <Text className="font-display text-gray-700 dark:text-slate-200">
                 {t.content}

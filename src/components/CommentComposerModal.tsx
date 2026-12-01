@@ -18,7 +18,6 @@ import {
   Text,
   View,
 } from "react-native";
-import { useMMKVBoolean } from "react-native-mmkv";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUniwind } from "uniwind";
 import {
@@ -33,10 +32,10 @@ import {
   renderVisibilityIcon,
 } from "@/src/components/InlineDropdown";
 import RichContentEditor, {
-  type EditorTab,
+  type ActiveFormats,
+  EMPTY_ACTIVE_FORMATS,
   type RichContentEditorHandle,
   RichContentToolbar,
-  resolveEditorTabSwitch,
 } from "@/src/components/RichContentEditor";
 import type { CommentType } from "@/src/components/ThreadComments";
 import { useKeyboardHeight } from "@/src/hooks/useKeyboardHeight";
@@ -44,7 +43,6 @@ import {
   type CommentPostType,
   deleteDraft,
   type EditCommentDraft,
-  type EditorMode,
   getDraft,
   makeEditCommentDraftKey,
   makeNewCommentDraftKey,
@@ -55,7 +53,6 @@ import {
   edXmlToMarkdown,
   edXmlToPlaintext,
   hasMeaningfulContent,
-  isValidEdXml,
   markdownToEdXml,
 } from "@/src/lib/edDocument";
 import {
@@ -78,7 +75,6 @@ import {
   getCachedCourse,
   getCachedCourseRole,
   isStaffRole,
-  settings,
 } from "@/src/lib/storage";
 import type { ThreadDetail } from "@/src/lib/thread-detail";
 import { useNetwork } from "@/src/providers/networkProvider";
@@ -117,15 +113,6 @@ export default function CommentComposerModal({
   const isDark = theme === "dark";
   const { isOnline } = useNetwork();
   const keyboardHeight = useKeyboardHeight();
-  const [developerSettings = false] = useMMKVBoolean(
-    "user.developer_settings",
-    settings ?? undefined,
-  );
-  const [showXmlEditorSetting = false] = useMMKVBoolean(
-    "debug.show_xml_editor",
-    settings ?? undefined,
-  );
-  const showXmlEditor = developerSettings && showXmlEditorSetting;
 
   const course = useMemo(() => getCachedCourse(courseId), [courseId]);
   const courseRole = useMemo(() => getCachedCourseRole(courseId), [courseId]);
@@ -172,8 +159,8 @@ export default function CommentComposerModal({
   const body = bodyHistory.present;
   const canUndo = bodyHistory.past.length > 0;
   const canRedo = bodyHistory.future.length > 0;
-  const [editorMode, setEditorMode] = useState<EditorMode>("markdown");
-  const [editorTab, setEditorTab] = useState<EditorTab>("write");
+  const [activeFormats, setActiveFormats] =
+    useState<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
 
@@ -207,20 +194,16 @@ export default function CommentComposerModal({
     submittedRef.current = false;
     setErrorMessage(null);
     setOpenDropdown(null);
+    setActiveFormats(EMPTY_ACTIVE_FORMATS);
 
     const saved = getDraft(draftKey);
 
     if (target.mode === "create") {
       if (saved && saved.kind === "new-comment") {
-        const useXml = showXmlEditor && saved.editorMode === "xml";
         const initialBody =
-          !useXml && saved.editorMode === "xml"
-            ? edXmlToMarkdown(saved.body)
-            : saved.body;
+          saved.editorMode === "xml" ? edXmlToMarkdown(saved.body) : saved.body;
         setCommentType(target.parentComment ? "comment" : saved.commentType);
         setBodyHistory(createEditorHistory(initialBody));
-        setEditorMode(useXml ? "xml" : "markdown");
-        setEditorTab(useXml ? "xml" : "write");
         setIsAnonymous(saved.isAnonymous);
         setIsPrivate(saved.isPrivate);
         setRestoredFromDraft(true);
@@ -228,8 +211,6 @@ export default function CommentComposerModal({
       } else {
         setCommentType(target.parentComment ? "comment" : target.defaultType);
         setBodyHistory(createEditorHistory(""));
-        setEditorMode("markdown");
-        setEditorTab("write");
         setIsAnonymous(false);
         setIsPrivate(false);
         setRestoredFromDraft(false);
@@ -242,15 +223,10 @@ export default function CommentComposerModal({
       const lockedPrivate = target.existingComment.is_private;
 
       if (saved && saved.kind === "edit-comment") {
-        const useXml = showXmlEditor && saved.editorMode === "xml";
         const initialBody =
-          !useXml && saved.editorMode === "xml"
-            ? edXmlToMarkdown(saved.body)
-            : saved.body;
+          saved.editorMode === "xml" ? edXmlToMarkdown(saved.body) : saved.body;
         setCommentType(lockedType);
         setBodyHistory(createEditorHistory(initialBody));
-        setEditorMode(useXml ? "xml" : "markdown");
-        setEditorTab(useXml ? "xml" : "write");
         setIsAnonymous(lockedAnonymous);
         setIsPrivate(lockedPrivate);
         setRestoredFromDraft(true);
@@ -258,8 +234,6 @@ export default function CommentComposerModal({
       } else {
         setCommentType(lockedType);
         setBodyHistory(createEditorHistory(originalMarkdown));
-        setEditorMode("markdown");
-        setEditorTab("write");
         setIsAnonymous(lockedAnonymous);
         setIsPrivate(lockedPrivate);
         setRestoredFromDraft(false);
@@ -268,14 +242,14 @@ export default function CommentComposerModal({
     }
 
     initializedRef.current = true;
-  }, [visible, target, draftKey, originalMarkdown, showXmlEditor]);
+  }, [visible, target, draftKey, originalMarkdown]);
 
   const hasEditDiff = useMemo(() => {
     if (!isEdit || !existingComment) return false;
-    return body !== originalMarkdown || editorMode !== "markdown";
-  }, [isEdit, existingComment, body, originalMarkdown, editorMode]);
+    return body !== originalMarkdown;
+  }, [isEdit, existingComment, body, originalMarkdown]);
 
-  const hasCreateContent = body.trim().length > 0;
+  const hasCreateContent = hasMeaningfulContent(body, "markdown");
 
   // Debounced auto-save draft
   useEffect(() => {
@@ -309,7 +283,7 @@ export default function CommentComposerModal({
           parentAuthorName: target.parentAuthorName ?? null,
           commentType: target.parentComment ? "comment" : commentType,
           body,
-          editorMode,
+          editorMode: "markdown",
           isAnonymous,
           isPrivate,
           updatedAt: now,
@@ -332,7 +306,7 @@ export default function CommentComposerModal({
           commentId: target.existingComment.id,
           commentType: target.existingComment.type,
           body,
-          editorMode,
+          editorMode: "markdown",
           isAnonymous: target.existingComment.is_anonymous,
           isPrivate: target.existingComment.is_private,
           updatedAt: now,
@@ -355,7 +329,6 @@ export default function CommentComposerModal({
     hasEditDiff,
     commentType,
     body,
-    editorMode,
     isAnonymous,
     isPrivate,
   ]);
@@ -375,7 +348,7 @@ export default function CommentComposerModal({
           parentAuthorName: target.parentAuthorName ?? null,
           commentType: target.parentComment ? "comment" : commentType,
           body,
-          editorMode,
+          editorMode: "markdown",
           isAnonymous,
           isPrivate,
           updatedAt: now,
@@ -391,7 +364,7 @@ export default function CommentComposerModal({
           commentId: target.existingComment.id,
           commentType: target.existingComment.type,
           body,
-          editorMode,
+          editorMode: "markdown",
           isAnonymous: target.existingComment.is_anonymous,
           isPrivate: target.existingComment.is_private,
           updatedAt: now,
@@ -446,17 +419,6 @@ export default function CommentComposerModal({
     setBodyHistory((prev) => redoEditorHistory(prev));
   };
 
-  const handleSelectEditorTab = (nextTab: EditorTab) => {
-    if (nextTab === editorTab) return;
-    if (nextTab === "xml" && !showXmlEditor) return;
-    const resolved = resolveEditorTabSwitch(nextTab, editorMode, body);
-    if (resolved) {
-      setEditorMode(resolved.nextMode);
-      setBodyHistory(createEditorHistory(resolved.nextValue));
-    }
-    setEditorTab(nextTab);
-  };
-
   // Type can only be selected when creating a top-level entry on a question thread
   const canChooseAnswerType =
     thread.type === "question" && target?.mode === "create" && !parentComment;
@@ -508,8 +470,7 @@ export default function CommentComposerModal({
   const executeSubmit = async () => {
     if (!target || !draftKey || submitting) return;
 
-    const xmlContent =
-      editorMode === "xml" ? body.trim() : markdownToEdXml(body);
+    const xmlContent = markdownToEdXml(body);
 
     const draftSnapshot: NewCommentDraft | EditCommentDraft =
       target.mode === "create"
@@ -524,7 +485,7 @@ export default function CommentComposerModal({
             parentAuthorName: target.parentAuthorName ?? null,
             commentType: target.parentComment ? "comment" : commentType,
             body,
-            editorMode,
+            editorMode: "markdown",
             isAnonymous,
             isPrivate,
             updatedAt: Date.now(),
@@ -539,7 +500,7 @@ export default function CommentComposerModal({
             commentId: target.existingComment.id,
             commentType: target.existingComment.type,
             body,
-            editorMode,
+            editorMode: "markdown",
             isAnonymous: target.existingComment.is_anonymous,
             isPrivate: target.existingComment.is_private,
             updatedAt: Date.now(),
@@ -639,14 +600,8 @@ export default function CommentComposerModal({
     if (!target || !draftKey) return;
     setErrorMessage(null);
 
-    if (!hasMeaningfulContent(body, editorMode)) {
+    if (!hasMeaningfulContent(body, "markdown")) {
       setErrorMessage("Please write a message before submitting.");
-      return;
-    }
-    if (editorMode === "xml" && !isValidEdXml(body)) {
-      setErrorMessage(
-        'Invalid Ed XML. Content must be wrapped in <document version="2.0">...</document>.',
-      );
       return;
     }
     if (!isOnline) {
@@ -1071,21 +1026,18 @@ export default function CommentComposerModal({
             )}
           </View>
 
-          {/* Child 1 (Sticky): Editor mode & formatting bar sits directly above Content and sticks on scroll */}
+          {/* Child 1 (Sticky): Formatting toolbar sits directly above Content and sticks on scroll */}
           <View
             collapsable={false}
             className="bg-white dark:bg-black"
             style={{ zIndex: 10, elevation: 2 }}
           >
             <RichContentToolbar
-              activeTab={editorTab}
-              editorMode={editorMode}
-              showXmlTab={showXmlEditor}
+              activeFormats={activeFormats}
               canUndo={canUndo}
               canRedo={canRedo}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              onSelectTab={handleSelectEditorTab}
               onToolbarAction={(actionId) =>
                 editorRef.current?.applyToolbarAction(actionId)
               }
@@ -1098,24 +1050,16 @@ export default function CommentComposerModal({
             <RichContentEditor
               ref={editorRef}
               value={body}
-              editorMode={editorMode}
-              activeTab={editorTab}
-              showXmlTab={showXmlEditor}
-              onSelectTab={handleSelectEditorTab}
               hideToolbar
               onChangeValue={handleBodyChange}
-              onChangeEditorMode={(nextMode, converted) => {
-                setEditorMode(nextMode);
-                setBodyHistory(createEditorHistory(converted));
-              }}
+              onActiveFormatsChange={setActiveFormats}
               placeholder={
                 commentType === "answer"
-                  ? "Write your answer... Markdown formatting is supported."
+                  ? "Write your answer..."
                   : parentComment
                     ? "Write your reply..."
                     : "Add a comment..."
               }
-              courseId={courseId}
               autoFocus={!isEdit}
               editable={!submitting}
               minHeight={200}

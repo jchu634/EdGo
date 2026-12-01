@@ -20,7 +20,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useMMKVBoolean } from "react-native-mmkv";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUniwind } from "uniwind";
 import {
@@ -35,16 +34,15 @@ import {
   renderVisibilityIcon,
 } from "@/src/components/InlineDropdown";
 import RichContentEditor, {
-  type EditorTab,
+  type ActiveFormats,
+  EMPTY_ACTIVE_FORMATS,
   type RichContentEditorHandle,
   RichContentToolbar,
-  resolveEditorTabSwitch,
 } from "@/src/components/RichContentEditor";
 import { useKeyboardHeight } from "@/src/hooks/useKeyboardHeight";
 import {
   createDraftId,
   deleteDraft,
-  type EditorMode,
   type EditThreadDraft,
   getDraft,
   makeEditThreadDraftKey,
@@ -56,7 +54,6 @@ import {
 import {
   edXmlToMarkdown,
   hasMeaningfulContent,
-  isValidEdXml,
   markdownToEdXml,
 } from "@/src/lib/edDocument";
 import {
@@ -82,7 +79,6 @@ import {
   getCachedCourse,
   getCachedCourseRole,
   isStaffRole,
-  settings,
 } from "@/src/lib/storage";
 import type { ThreadDetail } from "@/src/lib/thread-detail";
 import { useDb } from "@/src/providers/dbProvider";
@@ -128,15 +124,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
   const db = useDb();
   const { isOnline } = useNetwork();
   const keyboardHeight = useKeyboardHeight();
-  const [developerSettings = false] = useMMKVBoolean(
-    "user.developer_settings",
-    settings ?? undefined,
-  );
-  const [showXmlEditorSetting = false] = useMMKVBoolean(
-    "debug.show_xml_editor",
-    settings ?? undefined,
-  );
-  const showXmlEditor = developerSettings && showXmlEditorSetting;
 
   const course = useMemo(() => getCachedCourse(courseId), [courseId]);
   const courseRole = useMemo(() => getCachedCourseRole(courseId), [courseId]);
@@ -182,8 +169,8 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
   const body = bodyHistory.present;
   const canUndo = bodyHistory.past.length > 0;
   const canRedo = bodyHistory.future.length > 0;
-  const [editorMode, setEditorMode] = useState<EditorMode>("markdown");
-  const [editorTab, setEditorTab] = useState<EditorTab>("write");
+  const [activeFormats, setActiveFormats] =
+    useState<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
   const [isPrivate, setIsPrivate] = useState(privateThreadsOnly);
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
@@ -220,14 +207,14 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     submittedRef.current = false;
     setErrorMessage(null);
     setOpenDropdown(null);
+    setActiveFormats(EMPTY_ACTIVE_FORMATS);
 
     if (mode === "create") {
       const nextDraftId = initialCreateDraft?.draftId ?? createDraftId();
       draftIdRef.current = nextDraftId;
       if (initialCreateDraft) {
-        const useXml = showXmlEditor && initialCreateDraft.editorMode === "xml";
         const initialBody =
-          !useXml && initialCreateDraft.editorMode === "xml"
+          initialCreateDraft.editorMode === "xml"
             ? edXmlToMarkdown(initialCreateDraft.body)
             : initialCreateDraft.body;
         setThreadType(initialCreateDraft.threadType);
@@ -236,8 +223,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
         setSubcategory(initialCreateDraft.subcategory);
         setSubsubcategory(initialCreateDraft.subsubcategory);
         setBodyHistory(createEditorHistory(initialBody));
-        setEditorMode(useXml ? "xml" : "markdown");
-        setEditorTab(useXml ? "xml" : "write");
         setIsPrivate(privateThreadsOnly ? true : initialCreateDraft.isPrivate);
         setIsAnonymous(initialCreateDraft.isAnonymous);
         setIsPinned(initialCreateDraft.isPinned);
@@ -257,8 +242,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
         setSubcategory("");
         setSubsubcategory("");
         setBodyHistory(createEditorHistory(""));
-        setEditorMode("markdown");
-        setEditorTab("write");
         setIsPrivate(privateThreadsOnly);
         setIsAnonymous(false);
         setIsPinned(false);
@@ -277,9 +260,8 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
         makeEditThreadDraftKey(courseId, existingThread.id),
       );
       if (existingDraft && existingDraft.kind === "edit-thread") {
-        const useXml = showXmlEditor && existingDraft.editorMode === "xml";
         const initialBody =
-          !useXml && existingDraft.editorMode === "xml"
+          existingDraft.editorMode === "xml"
             ? edXmlToMarkdown(existingDraft.body)
             : existingDraft.body;
         setThreadType(lockedType);
@@ -288,8 +270,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
         setSubcategory(existingDraft.subcategory);
         setSubsubcategory(existingDraft.subsubcategory);
         setBodyHistory(createEditorHistory(initialBody));
-        setEditorMode(useXml ? "xml" : "markdown");
-        setEditorTab(useXml ? "xml" : "write");
         setIsPrivate(lockedPrivate);
         setIsAnonymous(lockedAnonymous);
         setIsPinned(staff ? existingDraft.isPinned : existingThread.is_pinned);
@@ -312,8 +292,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
         setSubcategory(existingThread.subcategory);
         setSubsubcategory(existingThread.subsubcategory);
         setBodyHistory(createEditorHistory(originalMarkdown));
-        setEditorMode("markdown");
-        setEditorTab("write");
         setIsPrivate(lockedPrivate);
         setIsAnonymous(lockedAnonymous);
         setIsPinned(existingThread.is_pinned);
@@ -337,7 +315,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     discussionSettings?.category_unselected,
     categories,
     staff,
-    showXmlEditor,
   ]);
 
   const hasEditDiff = useMemo(() => {
@@ -348,7 +325,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
       subcategory !== existingThread.subcategory ||
       subsubcategory !== existingThread.subsubcategory ||
       body !== originalMarkdown ||
-      editorMode !== "markdown" ||
       (staff &&
         (isPinned !== existingThread.is_pinned ||
           isMegathread !== Boolean(existingThread.is_megathread) ||
@@ -363,14 +339,14 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     subsubcategory,
     body,
     originalMarkdown,
-    editorMode,
     staff,
     isPinned,
     isMegathread,
     anonymousComments,
   ]);
 
-  const hasCreateContent = title.trim().length > 0 || body.trim().length > 0;
+  const hasCreateContent =
+    title.trim().length > 0 || hasMeaningfulContent(body, "markdown");
 
   // Debounced auto-save draft
   useEffect(() => {
@@ -396,7 +372,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
           subcategory,
           subsubcategory,
           body,
-          editorMode,
+          editorMode: "markdown",
           isPrivate,
           isAnonymous,
           isPinned,
@@ -424,7 +400,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
           subcategory,
           subsubcategory,
           body,
-          editorMode,
+          editorMode: "markdown",
           isPrivate: Boolean(existingThread.is_private),
           isAnonymous: existingThread.is_anonymous,
           isPinned,
@@ -452,7 +428,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     subcategory,
     subsubcategory,
     body,
-    editorMode,
     isPrivate,
     isAnonymous,
     isPinned,
@@ -475,7 +450,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
           subcategory,
           subsubcategory,
           body,
-          editorMode,
+          editorMode: "markdown",
           isPrivate,
           isAnonymous,
           isPinned,
@@ -496,7 +471,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
           subcategory,
           subsubcategory,
           body,
-          editorMode,
+          editorMode: "markdown",
           isPrivate: Boolean(existingThread.is_private),
           isAnonymous: existingThread.is_anonymous,
           isPinned,
@@ -550,17 +525,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     setBodyHistory((prev) => redoEditorHistory(prev));
   };
 
-  const handleSelectEditorTab = (nextTab: EditorTab) => {
-    if (nextTab === editorTab) return;
-    if (nextTab === "xml" && !showXmlEditor) return;
-    const resolved = resolveEditorTabSwitch(nextTab, editorMode, body);
-    if (resolved) {
-      setEditorMode(resolved.nextMode);
-      setBodyHistory(createEditorHistory(resolved.nextValue));
-    }
-    setEditorTab(nextTab);
-  };
-
   const selectedCategoryObj = useMemo(
     () => categories.find((c) => c.name === category) ?? null,
     [categories, category],
@@ -612,8 +576,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
 
   const executeSubmit = async () => {
     if (submitting) return;
-    const xmlContent =
-      editorMode === "xml" ? body.trim() : markdownToEdXml(body);
+    const xmlContent = markdownToEdXml(body);
 
     const payload: PostThreadParams =
       mode === "edit" && existingThread
@@ -662,7 +625,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
             subcategory,
             subsubcategory,
             body,
-            editorMode,
+            editorMode: "markdown",
             isPrivate: Boolean(existingThread.is_private),
             isAnonymous: existingThread.is_anonymous,
             isPinned,
@@ -681,7 +644,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
             subcategory,
             subsubcategory,
             body,
-            editorMode,
+            editorMode: "markdown",
             isPrivate: privateThreadsOnly ? true : isPrivate,
             isAnonymous,
             isPinned,
@@ -777,14 +740,8 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
       setErrorMessage("Please enter a title.");
       return;
     }
-    if (!hasMeaningfulContent(body, editorMode)) {
+    if (!hasMeaningfulContent(body, "markdown")) {
       setErrorMessage("Please enter a message body.");
-      return;
-    }
-    if (editorMode === "xml" && !isValidEdXml(body)) {
-      setErrorMessage(
-        'Invalid Ed XML. Content must be wrapped in <document version="2.0">...</document>.',
-      );
       return;
     }
     if (!isOnline) {
@@ -1227,19 +1184,17 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
 
                 {mode === "create" &&
                   selectedCategoryObj?.threadTemplate &&
-                  body.trim().length === 0 && (
+                  !hasMeaningfulContent(body, "markdown") && (
                     <Pressable
                       onPress={() => {
-                        const md = edXmlToMarkdown(
+                        const templateMd = edXmlToMarkdown(
                           selectedCategoryObj.threadTemplate ?? "",
                         );
                         setBodyHistory((prev) =>
-                          pushEditorHistory(prev, md, {
+                          pushEditorHistory(prev, templateMd, {
                             forceCheckpoint: true,
                           }),
                         );
-                        setEditorMode("markdown");
-                        setEditorTab("write");
                       }}
                       className="self-start rounded-lg bg-purple-100 px-2.5 py-1 dark:bg-purple-950"
                     >
@@ -1256,21 +1211,18 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
             </Text>
           </View>
 
-          {/* Child 1 (Sticky): Editor mode & formatting bar sits directly above Content and sticks on scroll */}
+          {/* Child 1 (Sticky): Formatting toolbar sits directly above Content and sticks on scroll */}
           <View
             collapsable={false}
             className="bg-white dark:bg-black"
             style={{ zIndex: 10, elevation: 2 }}
           >
             <RichContentToolbar
-              activeTab={editorTab}
-              editorMode={editorMode}
-              showXmlTab={showXmlEditor}
+              activeFormats={activeFormats}
               canUndo={canUndo}
               canRedo={canRedo}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              onSelectTab={handleSelectEditorTab}
               onToolbarAction={(actionId) =>
                 editorRef.current?.applyToolbarAction(actionId)
               }
@@ -1283,17 +1235,9 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
             <RichContentEditor
               ref={editorRef}
               value={body}
-              editorMode={editorMode}
-              activeTab={editorTab}
-              showXmlTab={showXmlEditor}
-              onSelectTab={handleSelectEditorTab}
               hideToolbar
               onChangeValue={handleBodyChange}
-              onChangeEditorMode={(nextMode, converted) => {
-                setEditorMode(nextMode);
-                setBodyHistory(createEditorHistory(converted));
-              }}
-              courseId={courseId}
+              onActiveFormatsChange={setActiveFormats}
               editable={!submitting}
               minHeight={220}
             />

@@ -16,7 +16,8 @@ import Animated, {
   withSequence,
   withSpring,
 } from "react-native-reanimated";
-import { renderXmlNode, type XmlNode } from "@/src/lib/renderXML";
+import MarkdownContent from "@/src/components/MarkdownContent";
+import type { XmlNode } from "@/src/lib/renderXML";
 import type { EdComment as CommentSchema } from "@/src/lib/schema";
 import { settings } from "@/src/lib/storage";
 
@@ -172,10 +173,13 @@ export function renderComment(
 
         {parsedXml ? (
           <View className="mb-2">
-            {renderXmlNode(parsedXml, `cxml-${comment.id}`, 1, {
-              courseId,
-              maxThreadNumber,
-            })}
+            <MarkdownContent
+              node={parsedXml}
+              context={{
+                courseId,
+                maxThreadNumber,
+              }}
+            />
           </View>
         ) : (
           <Text className="font-display mb-2 text-sm text-gray-700 dark:text-gray-300">

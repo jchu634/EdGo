@@ -58,10 +58,6 @@ export default function Index() {
     "user.developer_settings",
     settings!,
   );
-  const [showXmlEditor, setShowXmlEditor] = useMMKVBoolean(
-    "debug.show_xml_editor",
-    settings ?? undefined,
-  );
   const [largerCards, setLargerCards] = useMMKVBoolean(
     "ui.larger_cards",
     settings!,
@@ -351,23 +347,6 @@ export default function Index() {
 
         {developerSettings && (
           <View className="flex w-full flex-col gap-y-3">
-            <View className="flex flex-row items-center justify-between">
-              <View className="flex-1 pr-3">
-                <Text className="font-display dark:text-slate-100">
-                  Show XML view in editor
-                </Text>
-                <Text className="font-display text-xs text-gray-500 dark:text-slate-400">
-                  Enable raw Ed Document v2.0 XML editing in posts and comments
-                </Text>
-              </View>
-              <Switch
-                trackColor={{ false: "#767577", true: "#81b0ff" }}
-                thumbColor={showXmlEditor ? "#f5dd4b" : "#f4f3f4"}
-                ios_backgroundColor="#3e3e3e"
-                onValueChange={setShowXmlEditor}
-                value={Boolean(showXmlEditor)}
-              />
-            </View>
             <Pressable
               className="w-50 rounded-lg bg-green-100 px-3 py-1.5"
               onPress={sendTestNotification}

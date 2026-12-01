@@ -225,8 +225,29 @@ export function isValidEdXml(xml: string): boolean {
 // ---------------------------------------------------------------------------
 // Markdown -> Ed XML
 
+export type EdCalloutType = "info" | "warning" | "success" | "error";
+
+const CALLOUT_TO_ADMONITION: Record<EdCalloutType, string> = {
+  info: "NOTE",
+  warning: "WARNING",
+  success: "TIP",
+  error: "CAUTION",
+};
+
+const ADMONITION_TO_CALLOUT: Record<string, EdCalloutType> = {
+  NOTE: "info",
+  IMPORTANT: "info",
+  WARNING: "warning",
+  TIP: "success",
+  CAUTION: "error",
+};
+
 const PASSTHROUGH_BLOCK_RE =
   /^<(?:figure|image|file|video|web-snippet|iframe|table)\b[\s\S]*>$/i;
+
+function isWordChar(ch: string | undefined): boolean {
+  return Boolean(ch && /[A-Za-z0-9]/.test(ch));
+}
 
 function parseInlineMarkdownToXml(text: string): string {
   let out = "";
@@ -234,8 +255,12 @@ function parseInlineMarkdownToXml(text: string): string {
   const len = text.length;
 
   while (i < len) {
-    // Escaped markdown char: \*, \_, \`, \[, \$, \\
-    if (text[i] === "\\" && i + 1 < len && "\\*_`[]$<>".includes(text[i + 1])) {
+    // Escaped markdown punctuation (including escapes emitted by EnrichedMarkdownTextInput)
+    if (
+      text[i] === "\\" &&
+      i + 1 < len &&
+      "\\*_`[]$<>~|#-+!=().".includes(text[i + 1])
+    ) {
       out += escapeXml(text[i + 1]);
       i += 2;
       continue;
@@ -283,6 +308,17 @@ function parseInlineMarkdownToXml(text: string): string {
       }
     }
 
+    // Spoiler: ||text||
+    if (text.startsWith("||", i)) {
+      const end = text.indexOf("||", i + 2);
+      if (end !== -1 && end > i + 2) {
+        const inner = text.slice(i + 2, end);
+        out += `<spoiler>${parseInlineMarkdownToXml(inner)}</spoiler>`;
+        i = end + 2;
+        continue;
+      }
+    }
+
     // Link: [label](url)
     if (text[i] === "[") {
       const closeBracket = text.indexOf("]", i + 1);
@@ -311,7 +347,18 @@ function parseInlineMarkdownToXml(text: string): string {
       }
     }
 
-    // Underline: __text__
+    // Strikethrough: ~~text~~
+    if (text.startsWith("~~", i)) {
+      const end = text.indexOf("~~", i + 2);
+      if (end !== -1 && end > i + 2) {
+        const inner = text.slice(i + 2, end);
+        out += `<strikethrough>${parseInlineMarkdownToXml(inner)}</strikethrough>`;
+        i = end + 2;
+        continue;
+      }
+    }
+
+    // Legacy double-underscore underline: __text__
     if (text.startsWith("__", i)) {
       const end = text.indexOf("__", i + 2);
       if (end !== -1 && end > i + 2) {
@@ -319,6 +366,33 @@ function parseInlineMarkdownToXml(text: string): string {
         out += `<underline>${parseInlineMarkdownToXml(inner)}</underline>`;
         i = end + 2;
         continue;
+      }
+    }
+
+    // Enriched-markdown single-underscore underline: _text_ (word-boundary guarded so snake_case stays literal)
+    if (text[i] === "_" && text[i + 1] !== "_" && !isWordChar(text[i - 1])) {
+      let searchFrom = i + 1;
+      let matchedEnd = -1;
+      while (searchFrom < len) {
+        const candidateEnd = text.indexOf("_", searchFrom);
+        if (candidateEnd === -1) break;
+        if (
+          text[candidateEnd - 1] !== "\\" &&
+          text[candidateEnd + 1] !== "_" &&
+          !isWordChar(text[candidateEnd + 1])
+        ) {
+          matchedEnd = candidateEnd;
+          break;
+        }
+        searchFrom = candidateEnd + 1;
+      }
+      if (matchedEnd !== -1 && matchedEnd > i + 1) {
+        const inner = text.slice(i + 1, matchedEnd);
+        if (!/^\s/.test(inner) && !/\s$/.test(inner)) {
+          out += `<underline>${parseInlineMarkdownToXml(inner)}</underline>`;
+          i = matchedEnd + 1;
+          continue;
+        }
       }
     }
 
@@ -349,7 +423,12 @@ function paragraphLinesToXml(lines: string[]): string {
   return `<paragraph>${inner}</paragraph>`;
 }
 
-const CALLOUT_TYPES = new Set(["info", "warning", "success", "error"]);
+const CALLOUT_TYPES = new Set<EdCalloutType>([
+  "info",
+  "warning",
+  "success",
+  "error",
+]);
 
 export function markdownToEdXml(markdown: string): string {
   const normalized = markdown.replace(/\r\n?/g, "\n");
@@ -372,6 +451,32 @@ export function markdownToEdXml(markdown: string): string {
       blocks.push(trimmed);
       i += 1;
       continue;
+    }
+
+    // Display math block: $$latex$$ on its own line or multi-line $$ ... $$
+    if (trimmed.startsWith("$$")) {
+      const singleLineMatch = /^\$\$(.+?)\$\$\s*$/.exec(trimmed);
+      if (singleLineMatch && singleLineMatch[1].trim().length > 0) {
+        blocks.push(`<math>${escapeXml(singleLineMatch[1].trim())}</math>`);
+        i += 1;
+        continue;
+      }
+      if (trimmed === "$$") {
+        i += 1;
+        const mathLines: string[] = [];
+        while (i < lines.length && lines[i].trim() !== "$$") {
+          mathLines.push(lines[i]);
+          i += 1;
+        }
+        if (i < lines.length && lines[i].trim() === "$$") {
+          i += 1;
+        }
+        const latex = mathLines.join("\n").trim();
+        if (latex.length > 0) {
+          blocks.push(`<math>${escapeXml(latex)}</math>`);
+        }
+        continue;
+      }
     }
 
     // Fenced code block: ```lang ... ```
@@ -398,7 +503,7 @@ export function markdownToEdXml(markdown: string): string {
       continue;
     }
 
-    // Fenced callout or spoiler: :::info ... ::: or :::spoiler ... :::
+    // Legacy fenced callout or spoiler: :::info ... ::: or :::spoiler ... :::
     const containerMatch = /^:::(info|warning|success|error|spoiler)\s*$/i.exec(
       trimmed,
     );
@@ -416,7 +521,7 @@ export function markdownToEdXml(markdown: string): string {
       const innerParagraphs = buildParagraphsFromLines(bodyLines);
       if (kind === "spoiler") {
         blocks.push(`<spoiler>${innerParagraphs}</spoiler>`);
-      } else if (CALLOUT_TYPES.has(kind)) {
+      } else if (CALLOUT_TYPES.has(kind as EdCalloutType)) {
         blocks.push(`<callout type="${kind}">${innerParagraphs}</callout>`);
       }
       continue;
@@ -432,7 +537,21 @@ export function markdownToEdXml(markdown: string): string {
       continue;
     }
 
-    // Spoiler shorthand: >! text
+    // Standalone spoiler paragraph: ||hidden text||
+    const fullSpoilerMatch = /^\|\|(.+)\|\|$/.exec(trimmed);
+    if (fullSpoilerMatch && !fullSpoilerMatch[1].includes("||")) {
+      const spoilerLines: string[] = [];
+      while (i < lines.length) {
+        const m = /^\|\|(.+)\|\|$/.exec(lines[i].trim());
+        if (!m || m[1].includes("||")) break;
+        spoilerLines.push(m[1]);
+        i += 1;
+      }
+      blocks.push(`<spoiler>${paragraphLinesToXml(spoilerLines)}</spoiler>`);
+      continue;
+    }
+
+    // Legacy spoiler shorthand: >! text
     if (/^>!\s?/.test(trimmed)) {
       const spoilerLines: string[] = [];
       while (i < lines.length && /^>!\s?/.test(lines[i].trim())) {
@@ -443,7 +562,7 @@ export function markdownToEdXml(markdown: string): string {
       continue;
     }
 
-    // Blockquote: > text
+    // Blockquote or GitHub Admonition callout: > [!NOTE] ... or > text
     if (/^>\s?/.test(trimmed)) {
       const quoteLines: string[] = [];
       while (
@@ -454,9 +573,24 @@ export function markdownToEdXml(markdown: string): string {
         quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
         i += 1;
       }
-      blocks.push(
-        `<blockquote>${paragraphLinesToXml(quoteLines)}</blockquote>`,
-      );
+      const admonitionMatch =
+        quoteLines.length > 0
+          ? /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i.exec(
+              quoteLines[0].trim(),
+            )
+          : null;
+      if (admonitionMatch) {
+        const calloutType =
+          ADMONITION_TO_CALLOUT[admonitionMatch[1].toUpperCase()] ?? "info";
+        const bodyLines = quoteLines.slice(1);
+        blocks.push(
+          `<callout type="${calloutType}">${buildParagraphsFromLines(bodyLines)}</callout>`,
+        );
+      } else {
+        blocks.push(
+          `<blockquote>${buildParagraphsFromLines(quoteLines)}</blockquote>`,
+        );
+      }
       continue;
     }
 
@@ -496,9 +630,11 @@ export function markdownToEdXml(markdown: string): string {
       if (
         curTrimmed.length === 0 ||
         PASSTHROUGH_BLOCK_RE.test(curTrimmed) ||
+        curTrimmed.startsWith("$$") ||
         /^```/.test(curTrimmed) ||
         /^:::(info|warning|success|error|spoiler)\s*$/i.test(curTrimmed) ||
         /^#{1,4}\s+/.test(curTrimmed) ||
+        /^\|\|[^|]+\|\|$/.test(curTrimmed) ||
         /^>!\s?/.test(curTrimmed) ||
         /^>\s?/.test(curTrimmed) ||
         /^[-*]\s+/.test(curTrimmed) ||
@@ -588,7 +724,19 @@ function renderInlineNodesToMarkdown(nodes: readonly XmlNode[]): string {
       case "underline":
       case "u": {
         const inner = renderInlineNodesToMarkdown(node.children);
-        out += inner ? `__${inner}__` : "";
+        out += inner ? `_${inner}_` : "";
+        break;
+      }
+      case "strikethrough":
+      case "s":
+      case "del": {
+        const inner = renderInlineNodesToMarkdown(node.children);
+        out += inner ? `~~${inner}~~` : "";
+        break;
+      }
+      case "spoiler": {
+        const inner = renderInlineNodesToMarkdown(node.children);
+        out += inner ? `||${inner}||` : "";
         break;
       }
       case "code": {
@@ -721,15 +869,21 @@ function renderBlockNodesToMarkdown(nodes: readonly XmlNode[]): string[] {
         break;
       }
       case "callout": {
-        const type = CALLOUT_TYPES.has(node.attrs.type ?? "")
-          ? node.attrs.type
+        const rawType = (node.attrs.type ?? "info") as EdCalloutType;
+        const type: EdCalloutType = CALLOUT_TYPES.has(rawType)
+          ? rawType
           : "info";
+        const admonition = CALLOUT_TO_ADMONITION[type];
         const inner = renderBlockNodesToMarkdown(node.children);
         const text =
           inner.length > 0
             ? inner.join("\n\n")
             : renderInlineNodesToMarkdown(node.children).trim();
-        blocks.push(`:::${type}\n${text}\n:::`);
+        const quotedBody = text
+          .split("\n")
+          .map((l) => (l.length > 0 ? `> ${l}` : ">"))
+          .join("\n");
+        blocks.push(`> [!${admonition}]\n${quotedBody}`);
         break;
       }
       case "spoiler": {
@@ -738,13 +892,22 @@ function renderBlockNodesToMarkdown(nodes: readonly XmlNode[]): string[] {
           inner.length > 0
             ? inner.join("\n\n")
             : renderInlineNodesToMarkdown(node.children).trim();
-        blocks.push(`:::spoiler\n${text}\n:::`);
+        if (text.length > 0) {
+          blocks.push(
+            text
+              .split("\n")
+              .map((l) => (l.trim().length > 0 ? `||${l}||` : ""))
+              .join("\n"),
+          );
+        }
         break;
       }
       case "math": {
         const latex = extractRawText(node.children).trim();
         if (latex.length > 0) {
-          blocks.push(`$$${latex}$$`);
+          blocks.push(
+            latex.includes("\n") ? `$$\n${latex}\n$$` : `$$${latex}$$`,
+          );
         }
         break;
       }

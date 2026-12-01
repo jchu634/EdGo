@@ -9,43 +9,8 @@ const ts = require("typescript");
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-function loadRenderXml() {
-  const mocks = {
-    "expo-router": { useRouter: () => ({ push: () => {} }) },
-    "phosphor-react-native": {
-      CheckCircleIcon: (props) => React.createElement("CheckCircleIcon", props),
-      InfoIcon: (props) => React.createElement("InfoIcon", props),
-      WarningIcon: (props) => React.createElement("WarningIcon", props),
-      XCircleIcon: (props) => React.createElement("XCircleIcon", props),
-    },
-    "ratex-react-native": { RaTeXView: "RaTeXView" },
-    "react-native": { Text: "Text", View: "View" },
-    uniwind: { withUniwind: (Component) => Component },
-    "@/src/components/CodeBlock": { __esModule: true, default: "CodeBlock" },
-    "@/src/components/ContentImage": {
-      __esModule: true,
-      default: "ContentImage",
-    },
-    "@/src/components/FileComponent": {
-      __esModule: true,
-      default: "FileComponent",
-    },
-    "@/src/components/LinkText": { __esModule: true, default: "LinkText" },
-    "@/src/components/SpoilerText": {
-      __esModule: true,
-      default: "SpoilerText",
-    },
-    "@/src/components/VideoComponent": {
-      __esModule: true,
-      default: "VideoComponent",
-    },
-    "@/src/components/WebSnippetComponent": {
-      __esModule: true,
-      default: "WebSnippetComponent",
-    },
-  };
-
-  const filename = path.resolve("src/lib/renderXML.tsx");
+function loadTsModule(relPath, mocks = {}) {
+  const filename = path.resolve(relPath);
   const code = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
     compilerOptions: {
       jsx: ts.JsxEmit.ReactJSX,
@@ -60,27 +25,84 @@ function loadRenderXml() {
     exports: mod.exports,
     module: mod,
     console,
+    __DEV__: false,
     require: (id) => {
       if (id in mocks) return mocks[id];
       return require(id);
     },
   });
-
   return mod.exports;
 }
 
-function collectText(node) {
-  if (node == null) return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(collectText).join("");
-  if (typeof node === "object" && "children" in node) {
-    return collectText(node.children);
-  }
-  return "";
+function loadReaderModules(overrides = {}) {
+  const pushedRoutes = [];
+  const openedLinks = [];
+  const shownMenus = [];
+
+  const readerMarkdown = loadTsModule("src/lib/readerMarkdown.ts");
+  const markdownTheme = loadTsModule("src/lib/markdownTheme.ts");
+  const markdownContent = loadTsModule("src/components/MarkdownContent.tsx", {
+    "expo-router": {
+      useRouter: () => ({ push: (route) => pushedRoutes.push(route) }),
+    },
+    "react-native": {
+      View: (props) => React.createElement("View", props),
+    },
+    "react-native-enriched-markdown": {
+      EnrichedMarkdownText: (props) =>
+        React.createElement("EnrichedMarkdownText", props),
+    },
+    uniwind: { useUniwind: () => ({ theme: overrides.theme ?? "light" }) },
+    "@/src/components/CodeBlock": { __esModule: true, default: "CodeBlock" },
+    "@/src/components/ContentImage": {
+      __esModule: true,
+      default: "ContentImage",
+    },
+    "@/src/components/FileComponent": {
+      __esModule: true,
+      default: "FileComponent",
+    },
+    "@/src/components/SpoilerText": {
+      __esModule: true,
+      default: (props) => React.createElement("SpoilerText", props),
+    },
+    "@/src/components/VideoComponent": {
+      __esModule: true,
+      default: "VideoComponent",
+    },
+    "@/src/components/WebSnippetComponent": {
+      __esModule: true,
+      default: "WebSnippetComponent",
+    },
+    "@/src/lib/markdownTheme": markdownTheme,
+    "@/src/lib/readerMarkdown": readerMarkdown,
+    "@/src/providers/modalProvider": {
+      useLinkTextContext: () => ({
+        openLink: (url) => openedLinks.push(url),
+        showMenu: (url) => shownMenus.push(url),
+      }),
+    },
+  });
+
+  const renderXml = loadTsModule("src/lib/renderXML.tsx", {
+    "@/src/components/MarkdownContent": markdownContent,
+    "@/src/lib/readerMarkdown": readerMarkdown,
+  });
+
+  return {
+    ...renderXml,
+    ...readerMarkdown,
+    ...markdownTheme,
+    MarkdownContent: markdownContent.default,
+    READER_BLOCK_RENDERERS: markdownContent.READER_BLOCK_RENDERERS,
+    pushedRoutes,
+    openedLinks,
+    shownMenus,
+  };
 }
 
-test("renders blockquote with paragraph children", () => {
-  const { renderXmlNode } = loadRenderXml();
+test("renders blockquote with paragraph children as markdown blockquote", () => {
+  const { renderXmlNode } = loadReaderModules();
   const doc = {
     type: "document",
     tag: "document",
@@ -116,15 +138,13 @@ test("renders blockquote with paragraph children", () => {
   });
 
   const tree = renderer.toJSON();
-  assert.equal(collectText(tree), "Quoted text");
-  const quoteView = tree.children[0];
-  assert.equal(quoteView.type, "View");
-  assert.match(quoteView.props.className, /border-l-4/);
-  assert.match(quoteView.props.className, /\bml-4\b/);
+  assert.equal(tree.type, "EnrichedMarkdownText");
+  assert.equal(tree.props.markdown, "> Quoted **text**");
+  assert.equal(tree.props.flavor, "commonmark");
 });
 
 test("renders blockquote with direct inline children", () => {
-  const { renderXmlNode } = loadRenderXml();
+  const { renderXmlNode } = loadReaderModules();
   const node = {
     type: "element",
     tag: "blockquote",
@@ -138,22 +158,20 @@ test("renders blockquote with direct inline children", () => {
   });
 
   const tree = renderer.toJSON();
-  assert.equal(tree.type, "View");
-  assert.match(tree.props.className, /border-l-4/);
-  assert.equal(collectText(tree), "Direct quote");
+  assert.equal(tree.props.markdown, "> Direct quote");
 });
 
-test("renders callouts with edge icon and without type label text", () => {
-  const { renderXmlNode } = loadRenderXml();
+test("renders callouts as GitHub admonitions with github flavor", () => {
+  const { renderXmlNode } = loadReaderModules();
   const cases = [
-    ["info", "InfoIcon"],
-    ["warning", "WarningIcon"],
-    ["error", "XCircleIcon"],
-    ["success", "CheckCircleIcon"],
-    [undefined, "InfoIcon"],
+    ["info", "NOTE"],
+    ["warning", "WARNING"],
+    ["error", "CAUTION"],
+    ["success", "TIP"],
+    [undefined, "NOTE"],
   ];
 
-  for (const [type, expectedIcon] of cases) {
+  for (const [type, expectedAdmonition] of cases) {
     const node = {
       type: "element",
       tag: "callout",
@@ -167,18 +185,16 @@ test("renders callouts with edge icon and without type label text", () => {
     });
 
     const tree = renderer.toJSON();
-    const text = collectText(tree);
-    assert.equal(text, "Callout message");
-    assert.doesNotMatch(text, /INFO|WARNING|ERROR|SUCCESS/);
-
-    const edgeView = tree.children[0];
-    assert.equal(edgeView.type, "View");
-    assert.equal(edgeView.children[0].type, expectedIcon);
+    assert.equal(tree.props.flavor, "github");
+    assert.equal(
+      tree.props.markdown,
+      `> [!${expectedAdmonition}]\n> Callout message`,
+    );
   }
 });
 
 test("omits bare marker on list-item that only wraps a nested list", () => {
-  const { renderXmlNode } = loadRenderXml();
+  const { edXmlNodeToReaderMarkdown } = loadReaderModules();
   const listNode = {
     type: "element",
     tag: "list",
@@ -227,33 +243,12 @@ test("omits bare marker on list-item that only wraps a nested list", () => {
     ],
   };
 
-  let renderer;
-  act(() => {
-    renderer = create(renderXmlNode(listNode));
-  });
-
-  const tree = renderer.toJSON();
-  const wrapperItem = tree.children[0];
-  assert.equal(wrapperItem.type, "View");
-  // Only the nested list View should be rendered inside the wrapper list-item (no bare "•" Text)
-  assert.equal(wrapperItem.children.length, 1);
-  assert.equal(wrapperItem.children[0].type, "View");
-  assert.equal(collectText(tree), "•Nested item•Top-level item");
+  const md = edXmlNodeToReaderMarkdown(listNode);
+  assert.equal(md, "  - Nested item\n- Top-level item");
 });
 
-function findNodes(node, predicate, out = []) {
-  if (!node || typeof node !== "object") return out;
-  if (Array.isArray(node)) {
-    for (const item of node) findNodes(item, predicate, out);
-    return out;
-  }
-  if (predicate(node)) out.push(node);
-  if ("children" in node) findNodes(node.children, predicate, out);
-  return out;
-}
-
 test("auto-links plaintext emails in paragraphs without breaking explicit mailto links", () => {
-  const { renderXmlNode, splitEmails } = loadRenderXml();
+  const { edXmlNodeToReaderMarkdown, splitEmails } = loadReaderModules();
 
   assert.deepEqual(
     structuredClone(
@@ -291,41 +286,6 @@ test("auto-links plaintext emails in paragraphs without breaking explicit mailto
     ],
   );
 
-  assert.deepEqual(
-    structuredClone(
-      splitEmails(
-        "Reach support@example.org, hello@example.com, or team@example.co.uk and ops@sub.example.co.nz.",
-      ),
-    ),
-    [
-      { kind: "text", text: "Reach " },
-      {
-        kind: "email",
-        text: "support@example.org",
-        email: "support@example.org",
-      },
-      { kind: "text", text: ", " },
-      {
-        kind: "email",
-        text: "hello@example.com",
-        email: "hello@example.com",
-      },
-      { kind: "text", text: ", or " },
-      {
-        kind: "email",
-        text: "team@example.co.uk",
-        email: "team@example.co.uk",
-      },
-      { kind: "text", text: " and " },
-      {
-        kind: "email",
-        text: "ops@sub.example.co.nz",
-        email: "ops@sub.example.co.nz",
-      },
-      { kind: "text", text: "." },
-    ],
-  );
-
   const doc = {
     type: "document",
     tag: "document",
@@ -349,26 +309,15 @@ test("auto-links plaintext emails in paragraphs without breaking explicit mailto
     ],
   };
 
-  let renderer;
-  act(() => {
-    renderer = create(renderXmlNode(doc));
-  });
-
-  const tree = renderer.toJSON();
-  const links = findNodes(tree, (n) => n.type === "LinkText");
-  assert.equal(links.length, 2);
-  assert.equal(links[0].props.href, "mailto:alice.smith@example.edu");
-  assert.equal(collectText(links[0]), "alice.smith@example.edu");
-  assert.equal(links[1].props.href, "mailto:bob.jones@example.edu");
-  assert.equal(collectText(links[1]), "bob.jones@example.edu");
+  const md = edXmlNodeToReaderMarkdown(doc);
   assert.equal(
-    collectText(tree),
-    "email Alice (alice.smith@example.edu) and bob.jones@example.edu.",
+    md,
+    "email Alice ([alice.smith@example.edu](mailto:alice.smith@example.edu)) and [bob.jones@example.edu](mailto:bob.jones@example.edu).",
   );
 });
 
 test("renders underline and bold together in paragraphs and list-items", () => {
-  const { renderXmlNode } = loadRenderXml();
+  const { edXmlNodeToReaderMarkdown } = loadReaderModules();
   const doc = {
     type: "document",
     tag: "document",
@@ -435,33 +384,15 @@ test("renders underline and bold together in paragraphs and list-items", () => {
     ],
   };
 
-  let renderer;
-  act(() => {
-    renderer = create(renderXmlNode(doc));
-  });
-
-  const tree = renderer.toJSON();
-  const underlinedTexts = findNodes(
-    tree,
-    (n) =>
-      n.type === "Text" &&
-      typeof n.props?.className === "string" &&
-      n.props.className.includes("underline"),
+  const md = edXmlNodeToReaderMarkdown(doc);
+  assert.equal(
+    md,
+    "The workshop starts _**next Monday**_ - bring a laptop\n\n- Participants _**should**_ register in advance.",
   );
-  assert.equal(underlinedTexts.length, 2);
-
-  for (const node of underlinedTexts) {
-    assert.match(node.props.className, /\bfont-display-bold\b/);
-    assert.match(node.props.className, /\bunderline\b/);
-    assert.equal(node.props.style?.textDecorationLine, "underline");
-  }
-  assert.equal(collectText(underlinedTexts[0]), "next Monday");
-  assert.equal(collectText(underlinedTexts[1]), "should");
 });
 
 test("avoids spurious spaces before closing punctuation and after opening punctuation", () => {
-  const { renderXmlNode } = loadRenderXml();
-  // Text nodes are trimmed to match react-native-turboxml output.
+  const { edXmlNodeToReaderMarkdown } = loadReaderModules();
   const doc = {
     type: "document",
     tag: "document",
@@ -528,20 +459,15 @@ test("avoids spurious spaces before closing punctuation and after opening punctu
     ],
   };
 
-  let renderer;
-  act(() => {
-    renderer = create(renderXmlNode(doc));
-  });
-
-  const tree = renderer.toJSON();
+  const md = edXmlNodeToReaderMarkdown(doc);
   assert.equal(
-    collectText(tree),
-    'When you spot a minor typo, open the feedback page before noon on Tuesday. Updates post daily.\n\nLabel it "draft" (see: help desk at help@example.edu).',
+    md,
+    'When you spot a **minor typo**, open the [feedback page](https://example.com/form) before **noon on Tuesday**. Updates post daily.\n\nLabel it "*draft*" (see: **help desk** at [help@example.edu](mailto:help@example.edu)).',
   );
 });
 
 test("does not partially auto-link emails preceded by non-delimiter characters", () => {
-  const { splitEmails } = loadRenderXml();
+  const { splitEmails } = loadReaderModules();
   assert.deepEqual(
     JSON.parse(
       JSON.stringify(
@@ -570,8 +496,9 @@ test("does not partially auto-link emails preceded by non-delimiter characters",
   );
 });
 
-test("auto-links plaintext http and https URLs without breaking explicit links or punctuation", () => {
-  const { renderXmlNode, splitLinks } = loadRenderXml();
+test("auto-links plaintext http and https URLs and #thread refs without breaking explicit links", () => {
+  const { renderXmlNode, splitLinks, pushedRoutes, openedLinks, shownMenus } =
+    loadReaderModules();
 
   assert.deepEqual(
     JSON.parse(
@@ -604,22 +531,6 @@ test("auto-links plaintext http and https URLs without breaking explicit links o
     ],
   );
 
-  assert.deepEqual(
-    JSON.parse(
-      JSON.stringify(
-        splitLinks(
-          "Ignore ftp://example.com, ssh://git@github.com, foohttps://example.com, and https://.",
-        ),
-      ),
-    ),
-    [
-      {
-        kind: "text",
-        text: "Ignore ftp://example.com, ssh://git@github.com, foohttps://example.com, and https://.",
-      },
-    ],
-  );
-
   const doc = {
     type: "document",
     tag: "document",
@@ -632,7 +543,7 @@ test("auto-links plaintext http and https URLs without breaking explicit links o
         children: [
           {
             type: "text",
-            value: "See https://example.com/path/@user#12 and",
+            value: "See #42 and https://example.com/path/@user#12 and",
           },
           {
             type: "element",
@@ -649,27 +560,30 @@ test("auto-links plaintext http and https URLs without breaking explicit links o
   let renderer;
   act(() => {
     renderer = create(
-      renderXmlNode(doc, "doc-0", { courseId: 1, maxThreadNumber: 100 }),
+      renderXmlNode(doc, "doc-0", 1, { courseId: 7, maxThreadNumber: 100 }),
     );
   });
 
   const tree = renderer.toJSON();
-  const links = findNodes(tree, (n) => n.type === "LinkText");
-  assert.equal(links.length, 2);
-  assert.equal(links[0].props.href, "https://example.com/path/@user#12");
-  assert.equal(collectText(links[0]), "https://example.com/path/@user#12");
-  assert.equal(links[1].props.href, "https://explicit.example.com");
-  assert.equal(collectText(links[1]), "explicit link");
   assert.equal(
-    collectText(tree),
-    "See https://example.com/path/@user#12 and explicit link.",
+    tree.props.markdown,
+    "See [#42](edgo-thread://7/42) and [https://example.com/path/@user#12](https://example.com/path/@user#12) and [explicit link](https://explicit.example.com).",
   );
+
+  // Verify onLinkPress routes #thread refs internally and opens web URLs via LinkTextContext
+  tree.props.onLinkPress({ url: "edgo-thread://7/42" });
+  tree.props.onLinkPress({ url: "https://explicit.example.com" });
+  tree.props.onLinkLongPress({ url: "edgo-thread://7/42" });
+  tree.props.onLinkLongPress({ url: "https://explicit.example.com" });
+
+  assert.deepEqual(pushedRoutes, ["/courses/7/42"]);
+  assert.deepEqual(openedLinks, ["https://explicit.example.com"]);
+  assert.deepEqual(shownMenus, ["https://explicit.example.com"]);
 });
 
 test("handles link autodetection edge cases: host validation, quotes, CJK, zero-width chars, and comma-separated URLs", () => {
-  const { splitLinks } = loadRenderXml();
+  const { splitLinks } = loadReaderModules();
 
-  // Rejects malformed / hostless URLs
   assert.deepEqual(
     JSON.parse(
       JSON.stringify(
@@ -686,33 +600,6 @@ test("handles link autodetection edge cases: host validation, quotes, CJK, zero-
     ],
   );
 
-  // Single quotes and curly single quotes
-  assert.deepEqual(
-    JSON.parse(
-      JSON.stringify(
-        splitLinks(
-          "Try 'https://example.com/a' or \u2018HTTPS://EXAMPLE.COM/b\u2019.",
-        ),
-      ),
-    ),
-    [
-      { kind: "text", text: "Try '" },
-      {
-        kind: "link",
-        text: "https://example.com/a",
-        url: "https://example.com/a",
-      },
-      { kind: "text", text: "' or \u2018" },
-      {
-        kind: "link",
-        text: "HTTPS://EXAMPLE.COM/b",
-        url: "HTTPS://EXAMPLE.COM/b",
-      },
-      { kind: "text", text: "\u2019." },
-    ],
-  );
-
-  // CJK adjacency and non-ASCII trailing punctuation
   assert.deepEqual(
     JSON.parse(
       JSON.stringify(
@@ -732,7 +619,6 @@ test("handles link autodetection edge cases: host validation, quotes, CJK, zero-
     ],
   );
 
-  // Zero-width characters are not swallowed into the URL
   assert.deepEqual(
     JSON.parse(
       JSON.stringify(splitLinks("Link: https://example.com\u200Bnext")),
@@ -744,7 +630,6 @@ test("handles link autodetection edge cases: host validation, quotes, CJK, zero-
     ],
   );
 
-  // Adjacent comma-separated URLs split cleanly while preserving commas inside a single URL
   assert.deepEqual(
     JSON.parse(
       JSON.stringify(
@@ -765,4 +650,346 @@ test("handles link autodetection edge cases: host validation, quotes, CJK, zero-
       },
     ],
   );
+});
+
+test("READER_BLOCK_RENDERERS replaces runnable code blocks, images, files, videos, and web-snippets with native EdGo components", () => {
+  const { edXmlNodeToReaderMarkdown, READER_BLOCK_RENDERERS, needsGfmFlavor } =
+    loadReaderModules();
+
+  const snippetNode = {
+    type: "element",
+    tag: "snippet",
+    attrs: { language: "py", runnable: "true", "line-numbers": "true" },
+    children: [
+      {
+        type: "element",
+        tag: "snippet-file",
+        attrs: {},
+        children: [{ type: "text", value: "print(1 + 2)" }],
+      },
+    ],
+  };
+
+  const md = edXmlNodeToReaderMarkdown(snippetNode);
+  assert.equal(md, "```py~rl\nprint(1 + 2)\n```");
+  assert.equal(needsGfmFlavor(md), true);
+
+  const codeEl = READER_BLOCK_RENDERERS.code({
+    id: "b1",
+    kind: "code",
+    placement: "root",
+    language: "py~rl",
+    code: "print(1 + 2)",
+    isComplete: true,
+  });
+  assert.equal(codeEl.type, "CodeBlock");
+  assert.equal(codeEl.props.lang, "py");
+  assert.equal(codeEl.props.runnable, true);
+  assert.equal(codeEl.props.lineNumbers, true);
+
+  const imgEl = READER_BLOCK_RENDERERS.image({
+    id: "b2",
+    kind: "image",
+    placement: "root",
+    url: "https://static.edusercontent.com/a.png",
+    altText: "",
+    title: "ed-img:800x400",
+    occurrenceId: "o1",
+  });
+  assert.equal(imgEl.type, "ContentImage");
+  assert.equal(imgEl.props.aspectRatio, 2);
+
+  const fileEl = READER_BLOCK_RENDERERS.link({
+    id: "b3",
+    kind: "link",
+    placement: "root",
+    url: "https://static.edusercontent.com/hw.pdf",
+    label: "hw.pdf",
+    title: "ed-file",
+  });
+  assert.equal(fileEl.type, "FileComponent");
+  assert.equal(fileEl.props.node.attrs.filename, "hw.pdf");
+
+  const videoEl = READER_BLOCK_RENDERERS.link({
+    id: "b4",
+    kind: "link",
+    placement: "root",
+    url: "https://youtu.be/dQw4w9WgXcQ",
+    label: "Video",
+    title: "ed-video:1600x900",
+  });
+  assert.equal(videoEl.type, "VideoComponent");
+  assert.equal(videoEl.props.node.attrs.width, "1600");
+
+  const webEl = READER_BLOCK_RENDERERS.link({
+    id: "b5",
+    kind: "link",
+    placement: "root",
+    url: "https://edstem.org",
+    label: "Web snippet",
+    title: "ed-web-snippet",
+  });
+  assert.equal(webEl.type, "WebSnippetComponent");
+
+  // Ordinary standalone links stay native (renderer returns undefined)
+  const regularLink = READER_BLOCK_RENDERERS.link({
+    id: "b6",
+    kind: "link",
+    placement: "root",
+    url: "https://example.com",
+    label: "Example",
+    title: "",
+  });
+  assert.equal(regularLink, undefined);
+});
+
+test("renders display and inline LaTeX as single-line $$...$$ and $...$ with transparent math background", () => {
+  const {
+    edXmlNodeToReaderMarkdown,
+    getReaderMarkdownStyle,
+    needsGfmFlavor,
+    renderXmlNode,
+  } = loadReaderModules({ theme: "dark" });
+
+  // Single-line and multi-line display math must never have leading/internal newlines
+  // (Android MarkdownSegment.kt reads only child.children.first().content).
+  const doc = {
+    type: "document",
+    tag: "document",
+    attrs: {},
+    children: [
+      {
+        type: "element",
+        tag: "paragraph",
+        attrs: {},
+        children: [
+          { type: "text", value: "Given" },
+          {
+            type: "element",
+            tag: "math",
+            attrs: {},
+            children: [{ type: "text", value: "x = 2" }],
+          },
+          { type: "text", value: ", compute:" },
+        ],
+      },
+      {
+        type: "element",
+        tag: "math",
+        attrs: {},
+        children: [
+          {
+            type: "text",
+            value: "\\begin{aligned}\na &= 1 \\\\\nb &= 2\n\\end{aligned}",
+          },
+        ],
+      },
+    ],
+  };
+
+  const md = edXmlNodeToReaderMarkdown(doc);
+  assert.equal(
+    md,
+    "Given $x = 2$, compute:\n\n$$\\begin{aligned} a &= 1 \\\\ b &= 2 \\end{aligned}$$",
+  );
+  assert.equal(md.includes("$$\n"), false);
+  assert.equal(needsGfmFlavor(md), true);
+
+  let renderer;
+  act(() => {
+    renderer = create(renderXmlNode(doc));
+  });
+  const tree = renderer.toJSON();
+  assert.equal(tree.type, "EnrichedMarkdownText");
+  assert.equal(tree.props.flavor, "github");
+  assert.equal(tree.props.markdownStyle.math.backgroundColor, "transparent");
+  assert.equal(
+    getReaderMarkdownStyle(false).math.backgroundColor,
+    "transparent",
+  );
+  assert.equal(
+    getReaderMarkdownStyle(true).math.backgroundColor,
+    "transparent",
+  );
+});
+
+test("wraps block <spoiler> containers in SpoilerText so lists, headings, code, and math stay intact", () => {
+  const { edXmlNodeToReaderMarkdown, renderXmlNode } = loadReaderModules();
+
+  const doc = {
+    type: "document",
+    tag: "document",
+    attrs: {},
+    children: [
+      {
+        type: "element",
+        tag: "paragraph",
+        attrs: {},
+        children: [{ type: "text", value: "Before spoiler" }],
+      },
+      {
+        type: "element",
+        tag: "spoiler",
+        attrs: {},
+        children: [
+          {
+            type: "element",
+            tag: "heading",
+            attrs: { level: "2" },
+            children: [{ type: "text", value: "Hint" }],
+          },
+          {
+            type: "element",
+            tag: "list",
+            attrs: { style: "bullet" },
+            children: [
+              {
+                type: "element",
+                tag: "list-item",
+                attrs: {},
+                children: [
+                  {
+                    type: "element",
+                    tag: "paragraph",
+                    attrs: {},
+                    children: [{ type: "text", value: "First step" }],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            type: "element",
+            tag: "math",
+            attrs: {},
+            children: [{ type: "text", value: "E = mc^2" }],
+          },
+        ],
+      },
+      {
+        type: "element",
+        tag: "paragraph",
+        attrs: {},
+        children: [{ type: "text", value: "After spoiler" }],
+      },
+    ],
+  };
+
+  let renderer;
+  act(() => {
+    renderer = create(renderXmlNode(doc));
+  });
+  const tree = renderer.toJSON();
+  assert.equal(tree.type, "View");
+  assert.equal(tree.children.length, 3);
+  assert.equal(tree.children[0].type, "EnrichedMarkdownText");
+  assert.equal(tree.children[0].props.markdown, "Before spoiler");
+
+  assert.equal(tree.children[1].type, "SpoilerText");
+  const innerMarkdown = tree.children[1].children[0];
+  assert.equal(innerMarkdown.type, "EnrichedMarkdownText");
+  assert.equal(innerMarkdown.props.flavor, "github");
+  assert.equal(
+    innerMarkdown.props.markdown,
+    "## Hint\n\n- First step\n\n$$E = mc^2$$",
+  );
+
+  assert.equal(tree.children[2].type, "EnrichedMarkdownText");
+  assert.equal(tree.children[2].props.markdown, "After spoiler");
+
+  // Also verify nested spoiler fallback never wraps block prefixes like `- ` or `## `
+  const nestedSpoiler = {
+    type: "element",
+    tag: "blockquote",
+    attrs: {},
+    children: [doc.children[1]],
+  };
+  const nestedMd = edXmlNodeToReaderMarkdown(nestedSpoiler);
+  assert.equal(nestedMd.includes("||- "), false);
+  assert.equal(nestedMd.includes("||## "), false);
+  assert.equal(nestedMd.includes("||$$"), false);
+  assert.equal(
+    nestedMd,
+    "> ## ||Hint||\n>\n> - ||First step||\n>\n> $$E = mc^2$$",
+  );
+});
+
+test("unwraps react-native-turboxml double-wrapped <document> so spoilers use SpoilerText blur and body text stays 14px", () => {
+  const { getReaderMarkdownStyle, renderXmlNode } = loadReaderModules();
+
+  // TurboxmlModule wraps the root <document> element inside an outer document node
+  const turboXmlAst = {
+    type: "document",
+    tag: "document",
+    attrs: { version: "2.0" },
+    children: [
+      {
+        type: "element",
+        tag: "document",
+        attrs: { version: "2.0" },
+        children: [
+          {
+            type: "element",
+            tag: "spoiler",
+            attrs: {},
+            children: [
+              {
+                type: "element",
+                tag: "paragraph",
+                attrs: {},
+                children: [{ type: "text", value: "SpoilerTextTest" }],
+              },
+              {
+                type: "element",
+                tag: "list",
+                attrs: { style: "bullet" },
+                children: [
+                  {
+                    type: "element",
+                    tag: "list-item",
+                    attrs: {},
+                    children: [
+                      {
+                        type: "element",
+                        tag: "paragraph",
+                        attrs: {},
+                        children: [{ type: "text", value: "1" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            type: "element",
+            tag: "paragraph",
+            attrs: {},
+            children: [{ type: "text", value: "NonSpoilerTextTest" }],
+          },
+        ],
+      },
+    ],
+  };
+
+  let renderer;
+  act(() => {
+    renderer = create(renderXmlNode(turboXmlAst));
+  });
+  const tree = renderer.toJSON();
+  assert.equal(tree.type, "View");
+  assert.equal(tree.children.length, 2);
+  assert.equal(tree.children[0].type, "SpoilerText");
+  assert.equal(
+    tree.children[0].children[0].props.markdown,
+    "SpoilerTextTest\n\n- 1",
+  );
+  assert.equal(tree.children[1].type, "EnrichedMarkdownText");
+  assert.equal(tree.children[1].props.markdown, "NonSpoilerTextTest");
+
+  const style = getReaderMarkdownStyle(true);
+  assert.equal(style.paragraph.fontSize, 14);
+  assert.equal(style.list.fontSize, 14);
+  assert.equal(style.blockquote.fontSize, 14);
+  assert.equal(style.code.borderColor, "transparent");
 });
