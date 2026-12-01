@@ -17,7 +17,7 @@ import androidx.core.content.ContextCompat
 
 internal data class CourseNewThreads(
   val course: WidgetCourse,
-  val threads: List<ApiThread>,
+  val threads: List<PendingNotificationThread>,
 )
 
 internal object WidgetNotificationHelper {

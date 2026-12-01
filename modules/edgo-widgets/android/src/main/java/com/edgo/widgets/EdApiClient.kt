@@ -41,6 +41,9 @@ internal class EdApiException(
 ) : IOException(message) {
   val isAccessError: Boolean
     get() = statusCode == 403 || statusCode == 404 || message?.trim()?.equals("forbidden", ignoreCase = true) == true
+
+  val isRetryable: Boolean
+    get() = statusCode == 408 || statusCode == 429 || statusCode >= 500
 }
 
 internal object EdApiClient {
@@ -60,8 +63,11 @@ internal object EdApiClient {
 
   internal fun parseCoursesJson(rawJson: String): List<WidgetCourse> {
     val root = JSONObject(rawJson)
-    if (!root.has("courses") && root.has("message")) {
-      throw EdApiException(root.optString("message", "API error"), 403)
+    if (!root.has("courses")) {
+      if (root.has("message")) {
+        throw EdApiException(root.optString("message", "API error"), 403)
+      }
+      throw EdApiException("Malformed courses response", 502)
     }
     val arr = root.optJSONArray("courses") ?: return emptyList()
     return buildList(arr.length()) {

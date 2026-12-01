@@ -5,8 +5,10 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
 import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class WidgetSyncOutcome(
@@ -19,13 +21,46 @@ internal data class WidgetSyncOutcome(
   val needsRetry: Boolean,
 )
 
+internal data class SyncDependencies(
+  val nowMs: () -> Long = { System.currentTimeMillis() },
+  val nanoTime: () -> Long = { System.nanoTime() },
+  val readApiKey: (Context) -> String? = { SecureStoreTokenReader.readApiKey(it) },
+  val isConnected: (Context) -> Boolean = { WidgetBackgroundSyncEngine.isNetworkConnected(it) },
+  val fetchCourses: (String) -> List<WidgetCourse> = { EdApiClient.fetchCourses(it) },
+  val fetchThreads: (String, Int, Int) -> List<ApiThread> = { apiKey, courseId, limit ->
+    EdApiClient.fetchThreads(apiKey, courseId, limit)
+  },
+  val syncCourseThreads: (Context, Int, List<ApiThread>, Long) -> CourseSyncDbResult = { ctx, courseId, threads, now ->
+    ThreadsDatabaseHelper.syncCourseThreads(ctx, courseId, threads, now)
+  },
+  val findSeenOrHiddenThreadIds: (Context, Collection<Int>) -> Set<Int> = { ctx, ids ->
+    ThreadsDatabaseHelper.findSeenOrHiddenThreadIds(ctx, ids)
+  },
+  val postNotification: (Context, List<CourseNewThreads>) -> Boolean = { ctx, discoveries ->
+    WidgetNotificationHelper.postNewThreadsNotification(ctx, discoveries)
+  },
+  val refreshWidgets: (Context, Boolean) -> Unit = { ctx, isSyncing ->
+    WidgetUpdater.refreshAllWidgets(ctx, isSyncing)
+  },
+  val notifyJs: (String, Int, Int, Boolean) -> Unit = { status, synced, newCount, notified ->
+    EdGoWidgetsModule.notifyJsSyncCompleted(status, synced, newCount, notified)
+  },
+  val fastPathTimeoutMs: Long = 8_000L,
+  val workerTimeoutMs: Long = 25_000L,
+)
+
+private sealed class CourseFetchResult {
+  data class Success(val course: WidgetCourse, val threads: List<ApiThread>) : CourseFetchResult()
+  data class AccessError(val course: WidgetCourse) : CourseFetchResult()
+  data class RetryableError(val course: WidgetCourse) : CourseFetchResult()
+  data class FatalError(val course: WidgetCourse) : CourseFetchResult()
+}
+
 internal object WidgetBackgroundSyncEngine {
   private const val TAG = "EdGoWidgetSync"
   private const val AUTO_SYNC_DEBOUNCE_MS = 15L * 60L * 1000L
   private const val THREADS_PER_COURSE = 30
   private const val MAX_FALLBACK_ARCHIVED_COURSES = 5
-  private const val FAST_PATH_TIMEOUT_SECONDS = 8L
-  private const val WORKER_TIMEOUT_SECONDS = 25L
 
   private val syncInFlight = AtomicBoolean(false)
 
@@ -33,18 +68,19 @@ internal object WidgetBackgroundSyncEngine {
 
   fun shouldRunAutoSync(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
     if (syncInFlight.get()) return false
-    val status = WidgetPreferences.getSyncStatus(context)
-    if (status.lastSyncAt <= 0L) return true
-    return (nowMs - status.lastSyncAt) >= AUTO_SYNC_DEBOUNCE_MS
+    val lastDebounceAt = WidgetPreferences.getLastDebounceAt(context)
+    if (lastDebounceAt <= 0L) return true
+    return (nowMs - lastDebounceAt) >= AUTO_SYNC_DEBOUNCE_MS
   }
 
   fun sync(
     context: Context,
     force: Boolean = false,
     isBroadcastFastPath: Boolean = false,
+    deps: SyncDependencies = SyncDependencies(),
   ): WidgetSyncOutcome {
     val appContext = context.applicationContext
-    val nowMs = System.currentTimeMillis()
+    val nowMs = deps.nowMs()
 
     if (!force && !shouldRunAutoSync(appContext, nowMs)) {
       return WidgetSyncOutcome(
@@ -71,10 +107,10 @@ internal object WidgetBackgroundSyncEngine {
     }
 
     try {
-      val apiKey = SecureStoreTokenReader.readApiKey(appContext)
+      val apiKey = deps.readApiKey(appContext)
       if (apiKey.isNullOrBlank()) {
-        WidgetPreferences.recordSyncResult(appContext, nowMs, "no_api_key", 0)
-        WidgetUpdater.refreshAllWidgets(appContext)
+        WidgetPreferences.recordSyncResult(appContext, nowMs, "no_api_key", 0, debounceTimestampMs = nowMs)
+        deps.refreshWidgets(appContext, false)
         return WidgetSyncOutcome(
           executed = true,
           status = "no_api_key",
@@ -86,8 +122,15 @@ internal object WidgetBackgroundSyncEngine {
         )
       }
 
-      if (!isNetworkConnected(appContext)) {
-        WidgetPreferences.recordSyncResult(appContext, WidgetPreferences.getSyncStatus(appContext).lastSyncAt, "offline", 0)
+      if (!deps.isConnected(appContext)) {
+        WidgetPreferences.recordSyncResult(
+          appContext,
+          WidgetPreferences.getSyncStatus(appContext).lastSyncAt,
+          "offline",
+          0,
+          debounceTimestampMs = null,
+        )
+        deps.refreshWidgets(appContext, false)
         return WidgetSyncOutcome(
           executed = false,
           status = "offline",
@@ -99,132 +142,250 @@ internal object WidgetBackgroundSyncEngine {
         )
       }
 
-      // Refresh course list when possible, falling back to cached courses
+      val timeoutMs = if (isBroadcastFastPath) deps.fastPathTimeoutMs else deps.workerTimeoutMs
+      val deadlineNanos = deps.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+
+      // Refresh course list within the same deadline budget, falling back to cached courses.
       var courses = WidgetPreferences.getCourses(appContext)
+      var courseFetchTimedOut = false
+      var courseFetchRetryableError = false
+      val courseExecutor = Executors.newSingleThreadExecutor()
       try {
-        val fetched = EdApiClient.fetchCourses(apiKey)
-        if (fetched.isNotEmpty()) {
-          WidgetPreferences.saveCourses(appContext, fetched)
-          courses = fetched
+        val remainingForCoursesNanos = (deadlineNanos - deps.nanoTime()).coerceAtLeast(0L)
+        val courseBudgetNanos = if (courses.isNotEmpty() && isBroadcastFastPath) {
+          minOf(remainingForCoursesNanos, TimeUnit.MILLISECONDS.toNanos((timeoutMs / 2L).coerceAtLeast(1L)))
+        } else {
+          remainingForCoursesNanos
         }
-      } catch (err: Exception) {
-        Log.w(TAG, "Failed to refresh course list; using cached courses", err)
+        if (courseBudgetNanos > 0L) {
+          val courseFuture = courseExecutor.submit(Callable { deps.fetchCourses(apiKey) })
+          try {
+            val fetched = courseFuture.get(courseBudgetNanos, TimeUnit.NANOSECONDS)
+            WidgetPreferences.saveCourses(appContext, fetched)
+            courses = fetched
+          } catch (_: TimeoutException) {
+            courseFuture.cancel(true)
+            courseFetchTimedOut = true
+            Log.w(TAG, "Timed out refreshing course list; using cached courses")
+          } catch (err: ExecutionException) {
+            val cause = err.cause
+            if (cause is EdApiException) {
+              if (cause.isRetryable) courseFetchRetryableError = true
+            } else {
+              courseFetchRetryableError = true
+            }
+            Log.w(TAG, "Failed to refresh course list; using cached courses", cause ?: err)
+          } catch (err: Exception) {
+            courseFetchRetryableError = true
+            Log.w(TAG, "Failed to refresh course list; using cached courses", err)
+          }
+        } else {
+          courseFetchTimedOut = true
+        }
+      } finally {
+        courseExecutor.shutdownNow()
       }
 
       if (courses.isEmpty()) {
-        WidgetPreferences.recordSyncResult(appContext, nowMs, "no_courses", 0)
-        WidgetUpdater.refreshAllWidgets(appContext)
+        val prevSyncAt = WidgetPreferences.getSyncStatus(appContext).lastSyncAt
+        val statusLabel = when {
+          courseFetchTimedOut -> "timeout"
+          courseFetchRetryableError -> "error"
+          else -> "no_courses"
+        }
+        val shouldRetry = courseFetchTimedOut || courseFetchRetryableError
+        WidgetPreferences.recordSyncResult(
+          context = appContext,
+          timestampMs = if (shouldRetry) prevSyncAt else nowMs,
+          status = statusLabel,
+          newThreadsCount = 0,
+          debounceTimestampMs = if (shouldRetry) null else nowMs,
+        )
+        deps.refreshWidgets(appContext, false)
         return WidgetSyncOutcome(
           executed = true,
-          status = "no_courses",
+          status = statusLabel,
           syncedCourses = 0,
           upsertedThreads = 0,
           newThreadsCount = 0,
           notified = false,
-          needsRetry = false,
+          needsRetry = shouldRetry,
         )
       }
 
       val targetCourses = selectCoursesToSync(appContext, courses)
-      val timeoutSeconds = if (isBroadcastFastPath) FAST_PATH_TIMEOUT_SECONDS else WORKER_TIMEOUT_SECONDS
       val poolSize = targetCourses.size.coerceIn(1, 4)
       val executor = Executors.newFixedThreadPool(poolSize)
 
       var syncedCount = 0
       var totalUpserted = 0
       var timedOut = false
-      val discoveries = mutableListOf<CourseNewThreads>()
+      var hasRetryableFailure = false
+      var schemaNotReady = false
+      var dbWriteFailed = false
+      val newlyDiscovered = mutableListOf<PendingNotificationThread>()
 
       try {
-        val tasks = targetCourses.map { course ->
-          Callable<Pair<WidgetCourse, List<ApiThread>?>> {
-            try {
-              val threads = EdApiClient.fetchThreads(apiKey, course.id, THREADS_PER_COURSE)
-              course to threads
-            } catch (err: EdApiException) {
-              if (err.isAccessError) {
-                Log.w(TAG, "Skipping inaccessible course ${course.id}: ${err.message}")
-              } else {
-                Log.e(TAG, "API error syncing course ${course.id}: ${err.message}")
+        val remainingNanos = deadlineNanos - deps.nanoTime()
+        if (remainingNanos <= 0L) {
+          timedOut = true
+        } else {
+          val tasks = targetCourses.map { course ->
+            Callable<CourseFetchResult> {
+              try {
+                val threads = deps.fetchThreads(apiKey, course.id, THREADS_PER_COURSE)
+                CourseFetchResult.Success(course, threads)
+              } catch (err: EdApiException) {
+                when {
+                  err.isAccessError -> {
+                    Log.w(TAG, "Skipping inaccessible course ${course.id}: ${err.message}")
+                    CourseFetchResult.AccessError(course)
+                  }
+                  err.isRetryable -> {
+                    Log.w(TAG, "Retryable API error syncing course ${course.id}: ${err.message}")
+                    CourseFetchResult.RetryableError(course)
+                  }
+                  else -> {
+                    Log.e(TAG, "API error syncing course ${course.id}: ${err.message}")
+                    CourseFetchResult.FatalError(course)
+                  }
+                }
+              } catch (err: Exception) {
+                Log.e(TAG, "Error fetching course ${course.id}", err)
+                CourseFetchResult.RetryableError(course)
               }
-              course to null
-            } catch (err: Exception) {
-              Log.e(TAG, "Error fetching course ${course.id}", err)
-              course to null
             }
           }
-        }
 
-        val futures = executor.invokeAll(tasks, timeoutSeconds, TimeUnit.SECONDS)
-        for (future in futures) {
-          if (future.isCancelled) {
-            timedOut = true
-            continue
-          }
-          val result = try {
-            future.get()
-          } catch (_: Exception) {
-            null
-          } ?: continue
+          val futures = executor.invokeAll(tasks, remainingNanos, TimeUnit.NANOSECONDS)
+          for (future in futures) {
+            if (future.isCancelled) {
+              timedOut = true
+              continue
+            }
+            val result = try {
+              future.get()
+            } catch (_: Exception) {
+              hasRetryableFailure = true
+              null
+            } ?: continue
 
-          val (course, apiThreads) = result
-          if (apiThreads == null) continue
-
-          syncedCount += 1
-          if (apiThreads.isEmpty()) continue
-
-          val dbResult = ThreadsDatabaseHelper.syncCourseThreads(
-            context = appContext,
-            courseId = course.id,
-            apiThreads = apiThreads,
-            nowMs = nowMs,
-          )
-          totalUpserted += dbResult.upsertedCount
-          if (dbResult.newThreads.isNotEmpty()) {
-            discoveries.add(CourseNewThreads(course, dbResult.newThreads))
+            when (result) {
+              is CourseFetchResult.Success -> {
+                val course = result.course
+                val apiThreads = result.threads
+                if (apiThreads.isEmpty()) {
+                  syncedCount += 1
+                  continue
+                }
+                val dbResult = deps.syncCourseThreads(appContext, course.id, apiThreads, nowMs)
+                when (dbResult.status) {
+                  CourseSyncDbStatus.OK -> {
+                    syncedCount += 1
+                    totalUpserted += dbResult.upsertedCount
+                    for (t in dbResult.newThreads) {
+                      newlyDiscovered.add(
+                        PendingNotificationThread(
+                          id = t.id,
+                          courseId = course.id,
+                          number = t.number,
+                          title = t.title,
+                          createdAt = t.createdAt,
+                        ),
+                      )
+                    }
+                  }
+                  CourseSyncDbStatus.SCHEMA_NOT_READY -> {
+                    schemaNotReady = true
+                  }
+                  CourseSyncDbStatus.FAILED -> {
+                    dbWriteFailed = true
+                  }
+                }
+              }
+              is CourseFetchResult.AccessError -> {
+                // Non-retryable per-course permission error; skip quietly.
+              }
+              is CourseFetchResult.RetryableError -> {
+                hasRetryableFailure = true
+              }
+              is CourseFetchResult.FatalError -> {
+                // Non-retryable error (e.g. 401/400).
+              }
+            }
           }
         }
       } finally {
         executor.shutdownNow()
       }
 
-      val totalNewThreads = discoveries.sumOf { it.threads.size }
+      val totalNewThreads = newlyDiscovered.size
       var notified = false
-
-      if (totalNewThreads > 0) {
-        val notifConfig = WidgetPreferences.getNotificationConfig(appContext)
-        val lastNotified = WidgetPreferences.getLastNotifiedTimestamp(appContext)
-        val completedAt = System.currentTimeMillis()
-        if (NotificationPolicy.shouldSendNotification(notifConfig, lastNotified, completedAt)) {
-          val posted = WidgetNotificationHelper.postNewThreadsNotification(appContext, discoveries)
-          if (posted) {
-            WidgetPreferences.setLastNotifiedTimestamp(appContext, completedAt)
-            notified = true
+      val notifConfig = WidgetPreferences.getNotificationConfig(appContext)
+      if (notifConfig.enabled) {
+        if (newlyDiscovered.isNotEmpty()) {
+          WidgetPreferences.addPendingNotifications(appContext, newlyDiscovered)
+        }
+        val allPending = WidgetPreferences.getPendingNotifications(appContext)
+        if (allPending.isNotEmpty()) {
+          val seenOrHiddenIds = deps.findSeenOrHiddenThreadIds(appContext, allPending.map { it.id })
+          if (seenOrHiddenIds.isNotEmpty()) {
+            WidgetPreferences.removePendingNotifications(appContext, seenOrHiddenIds)
+          }
+          val eligiblePending = allPending.filterNot { seenOrHiddenIds.contains(it.id) }
+          if (eligiblePending.isNotEmpty()) {
+            val lastNotified = WidgetPreferences.getLastNotifiedTimestamp(appContext)
+            val completedAt = deps.nowMs()
+            if (NotificationPolicy.shouldSendNotification(notifConfig, lastNotified, completedAt)) {
+              val courseMap = courses.associateBy { it.id }
+              val grouped = eligiblePending
+                .groupBy { it.courseId }
+                .map { (courseId, threads) ->
+                  val course = courseMap[courseId] ?: WidgetCourse(courseId, "", "", "active")
+                  CourseNewThreads(course, threads)
+                }
+              val posted = deps.postNotification(appContext, grouped)
+              if (posted) {
+                WidgetPreferences.setLastNotifiedTimestamp(appContext, completedAt)
+                WidgetPreferences.removePendingNotifications(
+                  appContext,
+                  eligiblePending.map { it.id }.toSet(),
+                )
+                notified = true
+              }
+            }
           }
         }
+      } else {
+        WidgetPreferences.clearPendingNotifications(appContext)
       }
 
+      val needsRetry = timedOut || hasRetryableFailure || dbWriteFailed
       val statusLabel = when {
         syncedCount == 0 && timedOut -> "timeout"
+        syncedCount == 0 && schemaNotReady && !dbWriteFailed && !hasRetryableFailure -> "schema_not_ready"
+        syncedCount == 0 && dbWriteFailed -> "db_error"
         syncedCount == 0 -> "error"
         timedOut -> "partial_timeout"
+        hasRetryableFailure || dbWriteFailed || schemaNotReady -> "partial_error"
         else -> "ok"
       }
 
+      val completedAt = deps.nowMs()
+      val prevSyncAt = WidgetPreferences.getSyncStatus(appContext).lastSyncAt
+      val recordedSyncAt = if (syncedCount > 0) completedAt else prevSyncAt
+      val debounceTs = if (!needsRetry && !schemaNotReady) completedAt else null
+
       WidgetPreferences.recordSyncResult(
         context = appContext,
-        timestampMs = System.currentTimeMillis(),
+        timestampMs = recordedSyncAt,
         status = statusLabel,
         newThreadsCount = totalNewThreads,
+        debounceTimestampMs = debounceTs,
       )
 
-      WidgetUpdater.refreshAllWidgets(appContext)
-      EdGoWidgetsModule.notifyJsSyncCompleted(
-        status = statusLabel,
-        syncedCourses = syncedCount,
-        newThreadsCount = totalNewThreads,
-        notified = notified,
-      )
+      deps.refreshWidgets(appContext, false)
+      deps.notifyJs(statusLabel, syncedCount, totalNewThreads, notified)
 
       return WidgetSyncOutcome(
         executed = true,
@@ -233,7 +394,7 @@ internal object WidgetBackgroundSyncEngine {
         upsertedThreads = totalUpserted,
         newThreadsCount = totalNewThreads,
         notified = notified,
-        needsRetry = timedOut,
+        needsRetry = needsRetry,
       )
     } catch (err: Exception) {
       Log.e(TAG, "Background sync failed", err)
@@ -242,8 +403,9 @@ internal object WidgetBackgroundSyncEngine {
         WidgetPreferences.getSyncStatus(appContext).lastSyncAt,
         "error: ${err.message ?: err.javaClass.simpleName}",
         0,
+        debounceTimestampMs = null,
       )
-      WidgetUpdater.refreshAllWidgets(appContext)
+      deps.refreshWidgets(appContext, false)
       return WidgetSyncOutcome(
         executed = true,
         status = "error",
@@ -270,7 +432,7 @@ internal object WidgetBackgroundSyncEngine {
     return allCourses.take(MAX_FALLBACK_ARCHIVED_COURSES)
   }
 
-  private fun isNetworkConnected(context: Context): Boolean {
+  internal fun isNetworkConnected(context: Context): Boolean {
     return try {
       val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         ?: return true

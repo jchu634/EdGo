@@ -22,9 +22,16 @@ internal data class WidgetThreadRow(
   val updatedAt: String?,
 )
 
+internal enum class CourseSyncDbStatus {
+  OK,
+  SCHEMA_NOT_READY,
+  FAILED,
+}
+
 internal data class CourseSyncDbResult(
   val upsertedCount: Int,
   val newThreads: List<ApiThread>,
+  val status: CourseSyncDbStatus = CourseSyncDbStatus.OK,
 )
 
 /**
@@ -45,14 +52,29 @@ internal object ThreadsDatabaseHelper {
     context: Context,
     courseIdFilter: Int = WidgetPreferences.ALL_COURSES_ID,
     limit: Int = 25,
-  ): List<WidgetThreadRow> = queryRecentThreads(getDatabaseFile(context), courseIdFilter, limit)
+  ): List<WidgetThreadRow> {
+    val activeCourseIds = if (courseIdFilter <= 0) {
+      WidgetPreferences.getCourses(context)
+        .asSequence()
+        .filter { it.status != "archived" }
+        .map { it.id }
+        .toSet()
+    } else {
+      null
+    }
+    return queryRecentThreads(getDatabaseFile(context), courseIdFilter, limit, activeCourseIds)
+  }
 
   internal fun queryRecentThreads(
     dbFile: File,
     courseIdFilter: Int = WidgetPreferences.ALL_COURSES_ID,
     limit: Int = 25,
+    activeCourseIds: Set<Int>? = null,
   ): List<WidgetThreadRow> {
     if (!dbFile.exists() || !dbFile.isFile) return emptyList()
+    if (courseIdFilter <= 0 && activeCourseIds != null && activeCourseIds.isEmpty()) {
+      return emptyList()
+    }
     var db: SQLiteDatabase? = null
     return try {
       db = SQLiteDatabase.openDatabase(
@@ -79,6 +101,12 @@ internal object ThreadsDatabaseHelper {
       if (courseIdFilter > 0) {
         whereParts.add("course_id = ?")
         args.add(courseIdFilter.toString())
+      } else if (activeCourseIds != null) {
+        val placeholders = activeCourseIds.joinToString(",") { "?" }
+        whereParts.add("course_id IN ($placeholders)")
+        for (id in activeCourseIds) {
+          args.add(id.toString())
+        }
       }
       val whereClause = if (whereParts.isEmpty()) "" else "WHERE ${whereParts.joinToString(" AND ")}"
       val orderExpr = if (hasUpdatedAt) "COALESCE(updated_at, created_at)" else "created_at"
@@ -147,8 +175,19 @@ internal object ThreadsDatabaseHelper {
     apiThreads: List<ApiThread>,
     nowMs: Long = System.currentTimeMillis(),
   ): CourseSyncDbResult {
-    if (apiThreads.isEmpty() || !dbFile.exists() || !dbFile.isFile) {
-      return CourseSyncDbResult(upsertedCount = 0, newThreads = emptyList())
+    if (apiThreads.isEmpty()) {
+      return CourseSyncDbResult(
+        upsertedCount = 0,
+        newThreads = emptyList(),
+        status = CourseSyncDbStatus.OK,
+      )
+    }
+    if (!dbFile.exists() || !dbFile.isFile) {
+      return CourseSyncDbResult(
+        upsertedCount = 0,
+        newThreads = emptyList(),
+        status = CourseSyncDbStatus.SCHEMA_NOT_READY,
+      )
     }
 
     var db: SQLiteDatabase? = null
@@ -170,7 +209,11 @@ internal object ThreadsDatabaseHelper {
       )
       if (!columns.containsAll(requiredColumns)) {
         Log.w(TAG, "edgo.db threads table is not yet migrated to expected schema; skipping native write")
-        return CourseSyncDbResult(upsertedCount = 0, newThreads = emptyList())
+        return CourseSyncDbResult(
+          upsertedCount = 0,
+          newThreads = emptyList(),
+          status = CourseSyncDbStatus.SCHEMA_NOT_READY,
+        )
       }
 
       val courseAlreadySeeded = hasAnyRowsForCourse(db, courseId)
@@ -272,10 +315,92 @@ internal object ThreadsDatabaseHelper {
         db.endTransaction()
       }
 
-      CourseSyncDbResult(upsertedCount = apiThreads.size, newThreads = newThreads)
+      CourseSyncDbResult(
+        upsertedCount = apiThreads.size,
+        newThreads = newThreads,
+        status = CourseSyncDbStatus.OK,
+      )
     } catch (err: Exception) {
       Log.e(TAG, "Failed to sync threads for course $courseId into edgo.db", err)
-      CourseSyncDbResult(upsertedCount = 0, newThreads = emptyList())
+      CourseSyncDbResult(
+        upsertedCount = 0,
+        newThreads = emptyList(),
+        status = CourseSyncDbStatus.FAILED,
+      )
+    } finally {
+      try {
+        db?.close()
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  fun clearAllThreads(context: Context): Boolean = clearAllThreads(getDatabaseFile(context))
+
+  internal fun clearAllThreads(dbFile: File): Boolean {
+    if (!dbFile.exists() || !dbFile.isFile) return true
+    var db: SQLiteDatabase? = null
+    return try {
+      db = SQLiteDatabase.openDatabase(
+        dbFile.path,
+        null,
+        SQLiteDatabase.OPEN_READWRITE,
+      )
+      configureBusyTimeout(db)
+      if (getThreadsTableColumns(db).isNotEmpty()) {
+        db.delete("threads", null, null)
+      }
+      true
+    } catch (err: Exception) {
+      Log.w(TAG, "Failed to clear threads from edgo.db", err)
+      false
+    } finally {
+      try {
+        db?.close()
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  fun findSeenOrHiddenThreadIds(context: Context, ids: Collection<Int>): Set<Int> =
+    findSeenOrHiddenThreadIds(getDatabaseFile(context), ids)
+
+  internal fun findSeenOrHiddenThreadIds(dbFile: File, ids: Collection<Int>): Set<Int> {
+    if (ids.isEmpty() || !dbFile.exists() || !dbFile.isFile) return emptySet()
+    var db: SQLiteDatabase? = null
+    return try {
+      db = SQLiteDatabase.openDatabase(
+        dbFile.path,
+        null,
+        SQLiteDatabase.OPEN_READONLY,
+      )
+      configureBusyTimeout(db)
+      val columns = getThreadsTableColumns(db)
+      val predicates = mutableListOf<String>()
+      if (columns.contains("is_seen")) predicates.add("is_seen != 0")
+      if (columns.contains("is_hidden")) predicates.add("is_hidden != 0")
+      if (predicates.isEmpty() || !columns.contains("id")) return emptySet()
+
+      val condition = predicates.joinToString(" OR ")
+      val idList = ids.distinct()
+      val found = mutableSetOf<Int>()
+      val chunkSize = 500
+      var i = 0
+      while (i < idList.size) {
+        val chunk = idList.subList(i, minOf(i + chunkSize, idList.size))
+        val placeholders = chunk.joinToString(",") { "?" }
+        val args = chunk.map { it.toString() }.toTypedArray()
+        db.rawQuery("SELECT id FROM threads WHERE id IN ($placeholders) AND ($condition)", args).use { cursor ->
+          while (cursor.moveToNext()) {
+            found.add(cursor.getInt(0))
+          }
+        }
+        i += chunkSize
+      }
+      found
+    } catch (err: Exception) {
+      Log.w(TAG, "Failed to query seen/hidden thread IDs from edgo.db", err)
+      emptySet()
     } finally {
       try {
         db?.close()

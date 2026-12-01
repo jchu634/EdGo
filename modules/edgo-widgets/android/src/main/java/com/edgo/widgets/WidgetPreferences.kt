@@ -19,8 +19,17 @@ internal data class WidgetSyncStatus(
   val lastNotifiedTimestamp: Long,
 )
 
+internal data class PendingNotificationThread(
+  val id: Int,
+  val courseId: Int,
+  val number: Int,
+  val title: String,
+  val createdAt: String,
+)
+
 internal object WidgetPreferences {
   private const val PREFS_NAME = "edgo_widget_prefs"
+  private const val MAX_PENDING_NOTIFICATIONS = 100
 
   private const val KEY_COURSES_JSON = "courses_json"
   private const val KEY_NOTIF_ENABLED = "notif_enabled"
@@ -29,8 +38,10 @@ internal object WidgetPreferences {
   private const val KEY_NOTIF_SLEEP_START = "notif_sleep_start"
   private const val KEY_NOTIF_SLEEP_END = "notif_sleep_end"
   private const val KEY_NOTIF_LAST_NOTIFIED = "notif_last_notified"
+  private const val KEY_PENDING_NOTIFICATIONS = "pending_notifications_json"
   private const val KEY_THEME_PREFERENCE = "theme_preference"
   private const val KEY_LAST_SYNC_AT = "last_sync_at"
+  private const val KEY_LAST_DEBOUNCE_AT = "last_debounce_at"
   private const val KEY_LAST_SYNC_STATUS = "last_sync_status"
   private const val KEY_LAST_SYNC_NEW_THREADS = "last_sync_new_threads"
   private const val KEY_WIDGET_COURSE_PREFIX = "widget_course_"
@@ -122,18 +133,97 @@ internal object WidgetPreferences {
   fun getThemePreference(context: Context): String =
     prefs(context).getString(KEY_THEME_PREFERENCE, "system") ?: "system"
 
+  fun getPendingNotifications(context: Context): List<PendingNotificationThread> {
+    val raw = prefs(context).getString(KEY_PENDING_NOTIFICATIONS, null) ?: return emptyList()
+    return try {
+      val arr = JSONArray(raw)
+      buildList(arr.length()) {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val id = obj.optInt("id", -1)
+          val courseId = obj.optInt("courseId", -1)
+          if (id <= 0 || courseId <= 0) continue
+          add(
+            PendingNotificationThread(
+              id = id,
+              courseId = courseId,
+              number = obj.optInt("number", 0),
+              title = obj.optString("title", ""),
+              createdAt = obj.optString("createdAt", ""),
+            ),
+          )
+        }
+      }
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  private fun savePendingNotifications(context: Context, threads: List<PendingNotificationThread>) {
+    if (threads.isEmpty()) {
+      prefs(context).edit().remove(KEY_PENDING_NOTIFICATIONS).apply()
+      return
+    }
+    val arr = JSONArray()
+    for (t in threads) {
+      arr.put(
+        JSONObject()
+          .put("id", t.id)
+          .put("courseId", t.courseId)
+          .put("number", t.number)
+          .put("title", t.title)
+          .put("createdAt", t.createdAt),
+      )
+    }
+    prefs(context).edit().putString(KEY_PENDING_NOTIFICATIONS, arr.toString()).apply()
+  }
+
+  fun addPendingNotifications(context: Context, threads: List<PendingNotificationThread>) {
+    if (threads.isEmpty()) return
+    val merged = LinkedHashMap<Int, PendingNotificationThread>()
+    for (existing in getPendingNotifications(context)) {
+      merged[existing.id] = existing
+    }
+    for (incoming in threads) {
+      if (incoming.id > 0 && incoming.courseId > 0) {
+        merged[incoming.id] = incoming
+      }
+    }
+    val bounded = merged.values
+      .sortedByDescending { WidgetFormatting.parseIsoTimestampMs(it.createdAt) ?: 0L }
+      .take(MAX_PENDING_NOTIFICATIONS)
+    savePendingNotifications(context, bounded)
+  }
+
+  fun removePendingNotifications(context: Context, threadIds: Set<Int>) {
+    if (threadIds.isEmpty()) return
+    val remaining = getPendingNotifications(context).filterNot { threadIds.contains(it.id) }
+    savePendingNotifications(context, remaining)
+  }
+
+  fun clearPendingNotifications(context: Context) {
+    prefs(context).edit().remove(KEY_PENDING_NOTIFICATIONS).apply()
+  }
+
   fun recordSyncResult(
     context: Context,
     timestampMs: Long,
     status: String,
     newThreadsCount: Int,
+    debounceTimestampMs: Long? = timestampMs,
   ) {
-    prefs(context).edit()
+    val editor = prefs(context).edit()
       .putLong(KEY_LAST_SYNC_AT, timestampMs)
       .putString(KEY_LAST_SYNC_STATUS, status)
       .putInt(KEY_LAST_SYNC_NEW_THREADS, newThreadsCount)
-      .apply()
+    if (debounceTimestampMs != null) {
+      editor.putLong(KEY_LAST_DEBOUNCE_AT, debounceTimestampMs)
+    }
+    editor.apply()
   }
+
+  fun getLastDebounceAt(context: Context): Long =
+    prefs(context).getLong(KEY_LAST_DEBOUNCE_AT, 0L)
 
   fun getSyncStatus(context: Context): WidgetSyncStatus {
     val p = prefs(context)
@@ -170,9 +260,13 @@ internal object WidgetPreferences {
   fun clearUserSessionData(context: Context) {
     prefs(context).edit()
       .remove(KEY_COURSES_JSON)
+      .remove(KEY_PENDING_NOTIFICATIONS)
+      .remove(KEY_NOTIF_LAST_NOTIFIED)
       .putLong(KEY_LAST_SYNC_AT, 0L)
+      .putLong(KEY_LAST_DEBOUNCE_AT, 0L)
       .putString(KEY_LAST_SYNC_STATUS, "signed_out")
       .putInt(KEY_LAST_SYNC_NEW_THREADS, 0)
       .apply()
+    ThreadsDatabaseHelper.clearAllThreads(context)
   }
 }
