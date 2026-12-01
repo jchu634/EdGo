@@ -952,7 +952,61 @@ export type ReaderDocumentChunk =
   | { kind: "spoiler"; key: string; node: XmlElementNode }
   | { kind: "callout"; key: string; node: XmlElementNode }
   | { kind: "blockquote"; key: string; node: XmlElementNode }
-  | { kind: "indented"; key: string; node: XmlElementNode };
+  | { kind: "indented"; key: string; node: XmlElementNode }
+  | { kind: "web-snippet"; key: string; node: XmlElementNode };
+
+function isWebSnippetContainerTag(tag: string): boolean {
+  return tag === "figure" || tag === "paragraph" || tag === "p";
+}
+
+function hasEmbeddedWebSnippet(el: XmlElementNode): boolean {
+  if (!isWebSnippetContainerTag(el.tag)) return false;
+  return el.children.some(
+    (c) =>
+      c.type === "element" &&
+      (c.tag === "web-snippet" ||
+        (c.tag === "figure" && hasEmbeddedWebSnippet(c))),
+  );
+}
+
+function splitWrapperAroundWebSnippets(
+  el: XmlElementNode,
+): Array<{ kind: "node" | "web-snippet"; node: XmlElementNode }> {
+  const parts: Array<{ kind: "node" | "web-snippet"; node: XmlElementNode }> =
+    [];
+  let inlineBuf: XmlNode[] = [];
+
+  const flushInline = () => {
+    const hasMeaningful = inlineBuf.some(
+      (n) => n.type !== "text" || n.value.trim().length > 0,
+    );
+    if (hasMeaningful) {
+      parts.push({
+        kind: "node",
+        node: { ...el, children: inlineBuf },
+      });
+    }
+    inlineBuf = [];
+  };
+
+  for (const child of el.children) {
+    if (child.type === "element" && child.tag === "web-snippet") {
+      flushInline();
+      parts.push({ kind: "web-snippet", node: child });
+    } else if (
+      child.type === "element" &&
+      child.tag === "figure" &&
+      hasEmbeddedWebSnippet(child)
+    ) {
+      flushInline();
+      parts.push(...splitWrapperAroundWebSnippets(child));
+    } else {
+      inlineBuf.push(child);
+    }
+  }
+  flushInline();
+  return parts;
+}
 
 function flattenDocumentChildren(nodes: readonly XmlNode[]): XmlNode[] {
   const out: XmlNode[] = [];
@@ -1037,6 +1091,20 @@ export function splitDocumentAroundSpoilers(
   if (node.type === "element" && node.tag === "blockquote") {
     return [{ kind: "blockquote", key: "blockquote-root", node }];
   }
+  if (node.type === "element" && node.tag === "web-snippet") {
+    return [{ kind: "web-snippet", key: "web-snippet-root", node }];
+  }
+  if (node.type === "element" && hasEmbeddedWebSnippet(node)) {
+    return splitWrapperAroundWebSnippets(node).map((part, idx) =>
+      part.kind === "web-snippet"
+        ? {
+            kind: "web-snippet",
+            key: `web-snippet-${idx}`,
+            node: part.node,
+          }
+        : { kind: "markdown", key: `md-${idx}`, node: part.node },
+    );
+  }
   if (node.type === "element" && node.tag === "list") {
     const splitList = splitListWithLeadingIndentedItems(node);
     if (splitList) {
@@ -1062,6 +1130,8 @@ export function splitDocumentAroundSpoilers(
       (child.tag === "spoiler" ||
         child.tag === "callout" ||
         child.tag === "blockquote" ||
+        child.tag === "web-snippet" ||
+        hasEmbeddedWebSnippet(child) ||
         (child.tag === "list" &&
           splitListWithLeadingIndentedItems(child) !== null)),
   );
@@ -1110,6 +1180,26 @@ export function splitDocumentAroundSpoilers(
         key: `blockquote-${chunks.length}`,
         node: child,
       });
+    } else if (child.type === "element" && child.tag === "web-snippet") {
+      flush();
+      chunks.push({
+        kind: "web-snippet",
+        key: `web-snippet-${chunks.length}`,
+        node: child,
+      });
+    } else if (child.type === "element" && hasEmbeddedWebSnippet(child)) {
+      for (const part of splitWrapperAroundWebSnippets(child)) {
+        if (part.kind === "web-snippet") {
+          flush();
+          chunks.push({
+            kind: "web-snippet",
+            key: `web-snippet-${chunks.length}`,
+            node: part.node,
+          });
+        } else {
+          buffer.push(part.node);
+        }
+      }
     } else if (child.type === "element" && child.tag === "list") {
       const splitList = splitListWithLeadingIndentedItems(child);
       if (splitList) {

@@ -698,7 +698,7 @@ function PreservedAttachmentPreview({ rawXml }: { rawXml: string }) {
 
   const webSnippetNode = findFirstElementByTag(mediaNode, "web-snippet");
   if (webSnippetNode) {
-    return <WebSnippetComponent />;
+    return <WebSnippetComponent node={webSnippetNode} />;
   }
 
   return (

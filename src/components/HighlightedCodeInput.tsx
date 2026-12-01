@@ -36,10 +36,12 @@ export interface HighlightedCodeInputProps {
   initialCode: string;
   language: string;
   lineNumbers?: boolean;
+  /** Minimum digit width for the line-number gutter so sibling tabs stay aligned. */
+  minLineNumberDigits?: number;
   editable?: boolean;
   placeholder?: string;
   minHeight?: number;
-  onChangeCode: (nextCode: string) => void;
+  onChangeCode?: (nextCode: string) => void;
   onFocus?: () => void;
 }
 
@@ -48,6 +50,7 @@ export default function HighlightedCodeInput({
   initialCode,
   language,
   lineNumbers = false,
+  minLineNumberDigits = 2,
   editable = true,
   placeholder = "// Write code here...",
   minHeight = 64,
@@ -63,6 +66,7 @@ export default function HighlightedCodeInput({
 
   const highlighter = useOptionalHighlighter();
   const [localCode, setLocalCode] = useState(initialCode);
+  const displayCode = editable ? localCode : initialCode;
   const [grammarTick, setGrammarTick] = useState(0);
   const [asyncResult, setAsyncResult] = useState<{
     code: string;
@@ -84,17 +88,17 @@ export default function HighlightedCodeInput({
       !ready ||
       initError ||
       !tokenizeSync ||
-      localCode.length === 0 ||
-      localCode.length > SYNC_HIGHLIGHT_MAX_CHARS
+      displayCode.length === 0 ||
+      displayCode.length > SYNC_HIGHLIGHT_MAX_CHARS
     ) {
       return null;
     }
-    return tokenizeSync(localCode, resolvedLang, shikiTheme);
+    return tokenizeSync(displayCode, resolvedLang, shikiTheme);
   }, [
     ready,
     initError,
     tokenizeSync,
-    localCode,
+    displayCode,
     resolvedLang,
     shikiTheme,
     grammarTick,
@@ -102,16 +106,16 @@ export default function HighlightedCodeInput({
 
   // Async path for lazy-loading a grammar on first use or very large snippets.
   useEffect(() => {
-    if (!ready || initError || !tokenize || localCode.length === 0) return;
+    if (!ready || initError || !tokenize || displayCode.length === 0) return;
     if (syncTokens !== null) return;
 
     const program = Effect.gen(function* () {
       const tokenResult = yield* Effect.tryPromise({
-        try: () => tokenize(localCode, resolvedLang, shikiTheme),
+        try: () => tokenize(displayCode, resolvedLang, shikiTheme),
         catch: (err) => (err instanceof Error ? err : new Error(String(err))),
       });
       setAsyncResult({
-        code: localCode,
+        code: displayCode,
         lang: resolvedLang,
         theme: shikiTheme,
         tokens: tokenResult,
@@ -126,7 +130,7 @@ export default function HighlightedCodeInput({
     ready,
     initError,
     tokenize,
-    localCode,
+    displayCode,
     resolvedLang,
     shikiTheme,
     syncTokens,
@@ -135,15 +139,19 @@ export default function HighlightedCodeInput({
   const tokens =
     syncTokens ??
     (asyncResult &&
-    asyncResult.code === localCode &&
+    asyncResult.code === displayCode &&
     asyncResult.lang === resolvedLang &&
     asyncResult.theme === shikiTheme
       ? asyncResult.tokens
       : null);
 
-  const showHighlighted = Boolean(tokens && localCode.length > 0);
-  const lineCount = Math.max(1, localCode.split("\n").length);
-  const gutterDigits = Math.max(2, String(lineCount).length);
+  const showHighlighted = Boolean(tokens && displayCode.length > 0);
+  const lineCount = Math.max(1, displayCode.split("\n").length);
+  const gutterDigits = Math.max(
+    2,
+    minLineNumberDigits,
+    String(lineCount).length,
+  );
   const gutterMinWidth = gutterDigits * 9;
 
   return (
@@ -168,7 +176,7 @@ export default function HighlightedCodeInput({
               ]}
               className="text-gray-400 dark:text-gray-500"
             >
-              {idx + 1}
+              {String(idx + 1).padStart(gutterDigits, " ")}
             </Text>
           ))}
         </View>
@@ -182,9 +190,8 @@ export default function HighlightedCodeInput({
         className="flex-1"
       >
         <View style={{ minWidth: "100%", position: "relative" }}>
-          {showHighlighted && tokens && (
+          {!editable ? (
             <View
-              pointerEvents="none"
               style={{
                 paddingTop: CODE_PADDING,
                 paddingBottom: CODE_PADDING,
@@ -193,71 +200,122 @@ export default function HighlightedCodeInput({
                 minHeight,
               }}
             >
-              {tokens.map((line, lineIdx) => (
-                <Text key={lineIdx} style={BASE_CODE_STYLE}>
-                  {line.length === 0
-                    ? " "
-                    : line.map((token, tokenIdx) => (
-                        <Text
-                          key={tokenIdx}
-                          style={{
-                            color: token.color ?? defaultTextColor,
-                            ...decodeFontStyle(token.fontStyle),
-                          }}
-                        >
-                          {token.content}
-                        </Text>
-                      ))}
+              {showHighlighted && tokens ? (
+                tokens.map((line, lineIdx) => (
+                  <Text key={lineIdx} style={BASE_CODE_STYLE} selectable>
+                    {line.length === 0
+                      ? " "
+                      : line.map((token, tokenIdx) => (
+                          <Text
+                            key={tokenIdx}
+                            style={{
+                              color: token.color ?? defaultTextColor,
+                              ...decodeFontStyle(token.fontStyle),
+                            }}
+                          >
+                            {token.content}
+                          </Text>
+                        ))}
+                  </Text>
+                ))
+              ) : displayCode.length > 0 ? (
+                <Text
+                  style={[BASE_CODE_STYLE, { color: defaultTextColor }]}
+                  selectable
+                >
+                  {displayCode}
                 </Text>
-              ))}
+              ) : (
+                <Text
+                  style={[
+                    BASE_CODE_STYLE,
+                    { color: placeholderColor, fontStyle: "italic" },
+                  ]}
+                >
+                  {placeholder}
+                </Text>
+              )}
             </View>
-          )}
+          ) : (
+            <>
+              {showHighlighted && tokens && (
+                <View
+                  pointerEvents="none"
+                  style={{
+                    paddingTop: CODE_PADDING,
+                    paddingBottom: CODE_PADDING,
+                    paddingLeft: CODE_PADDING,
+                    paddingRight: CODE_PADDING + 24,
+                    minHeight,
+                  }}
+                >
+                  {tokens.map((line, lineIdx) => (
+                    <Text key={lineIdx} style={BASE_CODE_STYLE}>
+                      {line.length === 0
+                        ? " "
+                        : line.map((token, tokenIdx) => (
+                            <Text
+                              key={tokenIdx}
+                              style={{
+                                color: token.color ?? defaultTextColor,
+                                ...decodeFontStyle(token.fontStyle),
+                              }}
+                            >
+                              {token.content}
+                            </Text>
+                          ))}
+                    </Text>
+                  ))}
+                </View>
+              )}
 
-          <TextInput
-            ref={inputRef}
-            multiline
-            scrollEnabled={false}
-            editable={editable}
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            defaultValue={initialCode}
-            placeholder={placeholder}
-            placeholderTextColor={placeholderColor}
-            underlineColorAndroid="transparent"
-            cursorColor={isDark ? "#c084fc" : "#70069e"}
-            selectionColor={
-              isDark ? "rgba(192,132,252,0.3)" : "rgba(112,6,158,0.2)"
-            }
-            onFocus={onFocus}
-            onChangeText={(nextCode) => {
-              setLocalCode(nextCode);
-              onChangeCode(nextCode);
-            }}
-            style={[
-              BASE_CODE_STYLE,
-              {
-                paddingTop: CODE_PADDING,
-                paddingBottom: CODE_PADDING,
-                paddingLeft: CODE_PADDING,
-                paddingRight: CODE_PADDING,
-                minHeight,
-                color: showHighlighted
-                  ? INVISIBLE_TEXT_COLOR
-                  : defaultTextColor,
-                ...(showHighlighted
-                  ? {
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                    }
-                  : {}),
-              },
-            ]}
-            textAlignVertical="top"
-          />
+              <TextInput
+                ref={inputRef}
+                multiline
+                scrollEnabled={false}
+                editable={editable}
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                defaultValue={initialCode}
+                placeholder={placeholder}
+                placeholderTextColor={placeholderColor}
+                underlineColorAndroid="transparent"
+                cursorColor={isDark ? "#c084fc" : "#70069e"}
+                selectionColor={
+                  isDark ? "rgba(192,132,252,0.3)" : "rgba(112,6,158,0.2)"
+                }
+                onFocus={onFocus}
+                onChangeText={(nextCode) => {
+                  setLocalCode(nextCode);
+                  onChangeCode?.(nextCode);
+                }}
+                style={[
+                  BASE_CODE_STYLE,
+                  {
+                    paddingTop: CODE_PADDING,
+                    paddingBottom: CODE_PADDING,
+                    paddingLeft: CODE_PADDING,
+                    paddingRight: CODE_PADDING,
+                    minHeight,
+                    color: showHighlighted
+                      ? INVISIBLE_TEXT_COLOR
+                      : defaultTextColor,
+                    ...(showHighlighted
+                      ? {
+                          position: "absolute",
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                        }
+                      : {}),
+                  },
+                ]}
+                textAlignVertical="top"
+              />
+            </>
+          )}
         </View>
       </ScrollView>
     </View>

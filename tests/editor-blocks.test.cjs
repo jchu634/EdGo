@@ -52,6 +52,8 @@ function loadRichContentEditor({ windowWidth = 390 } = {}) {
   const makeIcon = (name) => (props) => React.createElement(name, props);
   const phosphor = {
     ArrowUUpLeftIcon: makeIcon("ArrowUUpLeftIcon"),
+    ArrowClockwiseIcon: makeIcon("ArrowClockwiseIcon"),
+    ArrowsOutSimpleIcon: makeIcon("ArrowsOutSimpleIcon"),
     ArrowUUpRightIcon: makeIcon("ArrowUUpRightIcon"),
     ArticleIcon: makeIcon("ArticleIcon"),
     BrowserIcon: makeIcon("BrowserIcon"),
@@ -124,14 +126,17 @@ function loadRichContentEditor({ windowWidth = 390 } = {}) {
       },
     },
   );
+  const webSnippetSandbox = loadTsModule("src/lib/webSnippetSandbox.ts", {});
   const webSnippetEditorBlock = loadTsModule(
     "src/components/WebSnippetEditorBlock.tsx",
     {
       cn: { cn: (...args) => args.filter(Boolean).join(" ") },
       "phosphor-react-native": phosphor,
       "react-native": reactNative,
+      "react-native-webview": { WebView: "WebView" },
       uniwind,
       "@/src/components/HighlightedCodeInput": highlightedCodeInput,
+      "@/src/lib/webSnippetSandbox": webSnippetSandbox,
     },
   );
   const codeEditorBlock = loadTsModule("src/components/CodeEditorBlock.tsx", {
@@ -443,7 +448,7 @@ test("RichContentEditor callout dropdown opens a menu, code block toggles runnab
   });
   assert.match(latestValue, /```py~rl\n/);
 
-  // 3. Web snippet: 3 section tabs (HTML, CSS, JS) and no preview
+  // 3. Web snippet: HTML, CSS, JS, and Preview section tabs
   const htmlTab = root.find(
     (n) => n.props && n.props.accessibilityLabel === "HTML section",
   );
@@ -453,7 +458,10 @@ test("RichContentEditor callout dropdown opens a menu, code block toggles runnab
   const jsTab = root.find(
     (n) => n.props && n.props.accessibilityLabel === "JS section",
   );
-  assert.ok(htmlTab && cssTab && jsTab);
+  const previewTab = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Preview section",
+  );
+  assert.ok(htmlTab && cssTab && jsTab && previewTab);
 
   // 4. Broken LaTeX block does not render EnrichedMarkdownText with $$ fallback
   const enrichedTexts = root.findAllByType("EnrichedMarkdownText");

@@ -344,6 +344,9 @@ function MarkdownContent({
             </View>
           );
         }
+        if (chunk.kind === "web-snippet") {
+          return <WebSnippetComponent key={chunk.key} node={chunk.node} />;
+        }
         return (
           <MemoizedMarkdownSegment
             key={chunk.key}
