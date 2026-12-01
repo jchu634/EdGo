@@ -82,6 +82,7 @@ import {
   settings,
 } from "@/src/lib/storage";
 import type { ThreadDetail } from "@/src/lib/thread-detail";
+import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useNetwork } from "@/src/providers/networkProvider";
 
 export type CommentComposerTarget =
@@ -117,6 +118,9 @@ export default function CommentComposerModal({
   const { theme } = useUniwind();
   const isDark = theme === "dark";
   const { isOnline } = useNetwork();
+  const { isWide } = useCourseLayout();
+  const isWideRef = useRef(isWide);
+  isWideRef.current = isWide;
   const keyboardHeight = useKeyboardHeight();
 
   const course = useMemo(() => getCachedCourse(courseId), [courseId]);
@@ -179,7 +183,7 @@ export default function CommentComposerModal({
   const [activeFormats, setActiveFormats] =
     useState<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
   const [editorViewMode, setEditorViewMode] = useState<EditorViewMode>(() =>
-    experimentalWysiwyg ? "preview" : "raw",
+    experimentalWysiwyg ? "preview" : isWide ? "both" : "raw",
   );
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
@@ -215,7 +219,9 @@ export default function CommentComposerModal({
     setErrorMessage(null);
     setOpenDropdown(null);
     setActiveFormats(EMPTY_ACTIVE_FORMATS);
-    setEditorViewMode(experimentalWysiwyg ? "preview" : "raw");
+    setEditorViewMode(
+      experimentalWysiwyg ? "preview" : isWideRef.current ? "both" : "raw",
+    );
 
     const saved = getDraft(draftKey);
 
@@ -699,15 +705,19 @@ export default function CommentComposerModal({
     <Modal
       visible={visible && target !== null}
       animationType="slide"
-      presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
+      presentationStyle={
+        Platform.OS === "ios" && !isWide ? "pageSheet" : "fullScreen"
+      }
       onRequestClose={flushDraftAndClose}
     >
       <KeyboardAvoidingView
         className="flex-1 bg-white dark:bg-black"
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{
-          paddingTop: Platform.OS === "android" ? insets.top : 0,
+          paddingTop: Platform.OS === "android" || isWide ? insets.top : 0,
           paddingBottom: insets.bottom,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
         }}
       >
         {/* Header */}
@@ -1058,6 +1068,7 @@ export default function CommentComposerModal({
               viewMode={editorViewMode}
               onChangeViewMode={setEditorViewMode}
               experimentalWysiwyg={experimentalWysiwyg}
+              allowSplitView={isWide}
               canUndo={canUndo}
               canRedo={canRedo}
               onUndo={handleUndo}
@@ -1078,6 +1089,7 @@ export default function CommentComposerModal({
               viewMode={editorViewMode}
               onChangeViewMode={setEditorViewMode}
               experimentalWysiwyg={experimentalWysiwyg}
+              allowSplitView={isWide}
               hideToolbar
               onChangeValue={handleBodyChange}
               onActiveFormatsChange={setActiveFormats}
@@ -1090,7 +1102,7 @@ export default function CommentComposerModal({
               }
               autoFocus={!isEdit}
               editable={!submitting}
-              minHeight={200}
+              minHeight={isWide ? 320 : 200}
             />
           </View>
         </ScrollView>

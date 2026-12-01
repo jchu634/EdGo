@@ -44,7 +44,7 @@ function loadMarkdownTheme() {
   return loadTsModule("src/lib/markdownTheme.ts");
 }
 
-function loadRichContentEditor() {
+function loadRichContentEditor({ windowWidth = 390 } = {}) {
   const edDocument = loadTsModule("src/lib/edDocument.ts");
   const editorBlocks = loadEditorBlocks();
   const markdownTheme = loadMarkdownTheme();
@@ -96,6 +96,12 @@ function loadRichContentEditor() {
     ScrollView: "ScrollView",
     Text: "Text",
     TextInput: "TextInput",
+    useWindowDimensions: () => ({
+      width: windowWidth,
+      height: 844,
+      scale: 3,
+      fontScale: 1,
+    }),
     View: "View",
   };
   const uniwind = {
@@ -763,4 +769,158 @@ test("RichContentToolbar places Edit / Preview toggle on Row 1 alongside Undo an
     row2.findAll((n) => n.props?.accessibilityLabel === "Preview mode").length,
     0,
   );
+  // Narrow screens omit the Both split-view toggle
+  assert.equal(
+    root.findAll((n) => n.props?.accessibilityLabel === "Both mode").length,
+    0,
+  );
+});
+
+test("RichContentEditor shows Edit / Both / Preview toggle on foldable/large screens and renders edit + preview panes side by side", () => {
+  const { default: RichContentEditor } = loadRichContentEditor({
+    windowWidth: 840,
+  });
+
+  function Harness({ allowSplitView }) {
+    const [val, setVal] = React.useState("Hello **foldable**");
+    return React.createElement(RichContentEditor, {
+      ref: editorRef,
+      value: val,
+      courseId: 77,
+      allowSplitView,
+      onChangeValue: setVal,
+    });
+  }
+
+  const editorRef = React.createRef();
+  let renderer;
+  act(() => {
+    renderer = create(React.createElement(Harness, { allowSplitView: true }));
+  });
+
+  const root = renderer.root;
+
+  // Wide screens expose Edit, Both, and Preview toggles and start in Both mode
+  const editBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Edit mode",
+  );
+  const bothBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Both mode",
+  );
+  const previewBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Preview mode",
+  );
+  assert.equal(editBtn.props.accessibilityState.selected, false);
+  assert.equal(bothBtn.props.accessibilityState.selected, true);
+  assert.equal(previewBtn.props.accessibilityState.selected, false);
+
+  // Side-by-side layout renders a flex-row body containing both raw TextInput and live MarkdownContent
+  const splitRow = root.find(
+    (n) =>
+      n.type === "View" &&
+      n.props.className === "flex-row" &&
+      n.findAllByType("MarkdownContent").length === 1 &&
+      n.findAll(
+        (c) =>
+          c.type === "TextInput" &&
+          c.props.defaultValue === "Hello **foldable**",
+      ).length === 1,
+  );
+  assert.ok(splitRow);
+  const previewNode = splitRow.findByType("MarkdownContent");
+  assert.equal(previewNode.props.node.tag, "document");
+  assert.equal(previewNode.props.context.courseId, 77);
+
+  // Formatting toolbar actions remain enabled and work in Both mode, updating live preview
+  const boldBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Bold",
+  );
+  assert.equal(boldBtn.props.disabled, false);
+  act(() => {
+    editorRef.current.applyToolbarAction("bold");
+  });
+  const updatedInput = root.find(
+    (n) =>
+      n.type === "TextInput" &&
+      n.props.defaultValue === "Hello **foldable****bold**",
+  );
+  assert.ok(updatedInput);
+  assert.equal(root.findAllByType("MarkdownContent").length, 1);
+
+  // Switching to Edit hides the preview pane; switching to Preview hides the editor and disables formatting
+  act(() => {
+    editBtn.props.onPress();
+  });
+  assert.equal(editBtn.props.accessibilityState.selected, true);
+  assert.equal(root.findAllByType("MarkdownContent").length, 0);
+  assert.equal(boldBtn.props.disabled, false);
+
+  act(() => {
+    previewBtn.props.onPress();
+  });
+  assert.equal(previewBtn.props.accessibilityState.selected, true);
+  assert.equal(root.findAllByType("MarkdownContent").length, 1);
+  assert.equal(boldBtn.props.disabled, true);
+
+  // Switch back to Both, then simulate folding the device (allowSplitView -> false)
+  act(() => {
+    bothBtn.props.onPress();
+  });
+  assert.equal(bothBtn.props.accessibilityState.selected, true);
+  assert.equal(root.findAllByType("MarkdownContent").length, 1);
+
+  act(() => {
+    renderer.update(React.createElement(Harness, { allowSplitView: false }));
+  });
+  // Folded: Both toggle disappears, Edit is selected, preview pane collapses, formatting stays enabled
+  assert.equal(
+    root.findAll((n) => n.props?.accessibilityLabel === "Both mode").length,
+    0,
+  );
+  assert.equal(
+    root.find((n) => n.props?.accessibilityLabel === "Edit mode").props
+      .accessibilityState.selected,
+    true,
+  );
+  assert.equal(root.findAllByType("MarkdownContent").length, 0);
+  assert.equal(
+    root.find((n) => n.props?.accessibilityLabel === "Bold").props.disabled,
+    false,
+  );
+
+  // Unfolding restores side-by-side Both mode automatically
+  act(() => {
+    renderer.update(React.createElement(Harness, { allowSplitView: true }));
+  });
+  assert.equal(
+    root.find((n) => n.props?.accessibilityLabel === "Both mode").props
+      .accessibilityState.selected,
+    true,
+  );
+  assert.equal(root.findAllByType("MarkdownContent").length, 1);
+});
+
+test("RichContentToolbar hides Both mode when experimentalWysiwyg is enabled even on wide screens", () => {
+  const { RichContentToolbar } = loadRichContentEditor({ windowWidth: 900 });
+
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(RichContentToolbar, {
+        viewMode: "preview",
+        onChangeViewMode: () => {},
+        experimentalWysiwyg: true,
+        allowSplitView: true,
+        onToolbarAction: () => {},
+      }),
+    );
+  });
+
+  const root = renderer.root;
+  assert.equal(
+    root.findAll((n) => n.props?.accessibilityLabel === "Both mode").length,
+    0,
+  );
+  assert.ok(root.find((n) => n.props?.accessibilityLabel === "Preview mode"));
+  assert.ok(root.find((n) => n.props?.accessibilityLabel === "Raw mode"));
 });

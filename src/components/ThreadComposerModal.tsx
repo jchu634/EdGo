@@ -86,6 +86,7 @@ import {
   settings,
 } from "@/src/lib/storage";
 import type { ThreadDetail } from "@/src/lib/thread-detail";
+import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useDb } from "@/src/providers/dbProvider";
 import { useNetwork } from "@/src/providers/networkProvider";
 
@@ -128,6 +129,9 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
   const isDark = theme === "dark";
   const db = useDb();
   const { isOnline } = useNetwork();
+  const { isWide } = useCourseLayout();
+  const isWideRef = useRef(isWide);
+  isWideRef.current = isWide;
   const keyboardHeight = useKeyboardHeight();
 
   const course = useMemo(() => getCachedCourse(courseId), [courseId]);
@@ -189,7 +193,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
   const [activeFormats, setActiveFormats] =
     useState<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
   const [editorViewMode, setEditorViewMode] = useState<EditorViewMode>(() =>
-    experimentalWysiwyg ? "preview" : "raw",
+    experimentalWysiwyg ? "preview" : isWide ? "both" : "raw",
   );
   const [isPrivate, setIsPrivate] = useState(privateThreadsOnly);
   const [isAnonymous, setIsAnonymous] = useState(false);
@@ -228,7 +232,9 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     setErrorMessage(null);
     setOpenDropdown(null);
     setActiveFormats(EMPTY_ACTIVE_FORMATS);
-    setEditorViewMode(experimentalWysiwyg ? "preview" : "raw");
+    setEditorViewMode(
+      experimentalWysiwyg ? "preview" : isWideRef.current ? "both" : "raw",
+    );
 
     if (mode === "create") {
       const nextDraftId = initialCreateDraft?.draftId ?? createDraftId();
@@ -815,15 +821,19 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     <Modal
       visible={visible}
       animationType="slide"
-      presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
+      presentationStyle={
+        Platform.OS === "ios" && !isWide ? "pageSheet" : "fullScreen"
+      }
       onRequestClose={flushDraftAndClose}
     >
       <KeyboardAvoidingView
         className="flex-1 bg-white dark:bg-black"
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{
-          paddingTop: Platform.OS === "android" ? insets.top : 0,
+          paddingTop: Platform.OS === "android" || isWide ? insets.top : 0,
           paddingBottom: insets.bottom,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
         }}
       >
         {/* Top bar */}
@@ -1244,6 +1254,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
               viewMode={editorViewMode}
               onChangeViewMode={setEditorViewMode}
               experimentalWysiwyg={experimentalWysiwyg}
+              allowSplitView={isWide}
               canUndo={canUndo}
               canRedo={canRedo}
               onUndo={handleUndo}
@@ -1264,11 +1275,12 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
               viewMode={editorViewMode}
               onChangeViewMode={setEditorViewMode}
               experimentalWysiwyg={experimentalWysiwyg}
+              allowSplitView={isWide}
               hideToolbar
               onChangeValue={handleBodyChange}
               onActiveFormatsChange={setActiveFormats}
               editable={!submitting}
-              minHeight={220}
+              minHeight={isWide ? 340 : 220}
             />
 
             {/* Staff moderation options */}
