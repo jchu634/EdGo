@@ -4,6 +4,7 @@ import type {
   MarkdownTextInputStyle,
   Md4cFlags,
 } from "react-native-enriched-markdown";
+import type { EdCalloutType } from "@/src/lib/edDocument";
 
 export const ED_FONTS = {
   display: "Rokkitt_400Regular",
@@ -109,65 +110,70 @@ export function getMarkdownPalette(isDark: boolean): MarkdownPalette {
   return isDark ? DARK_PALETTE : LIGHT_PALETTE;
 }
 
-function buildReaderStyle(p: MarkdownPalette): MarkdownStyle {
+function buildReaderStyle(
+  p: MarkdownPalette,
+  textColorOverride?: string,
+): MarkdownStyle {
+  const textColor = textColorOverride ?? p.text;
+  const markerColor = textColorOverride ?? p.marker;
   return {
     paragraph: {
       fontFamily: ED_FONTS.display,
       fontSize: 14,
-      lineHeight: 19,
-      color: p.text,
+      lineHeight: 16,
+      color: textColor,
       marginBottom: 8,
     },
     h1: {
       fontFamily: ED_FONTS.displayBold,
       fontSize: 24,
-      lineHeight: 32,
-      color: p.text,
+      lineHeight: 28,
+      color: textColor,
       marginTop: 8,
       marginBottom: 4,
     },
     h2: {
       fontFamily: ED_FONTS.displayBold,
       fontSize: 20,
-      lineHeight: 28,
-      color: p.text,
+      lineHeight: 24,
+      color: textColor,
       marginTop: 8,
       marginBottom: 4,
     },
     h3: {
       fontFamily: ED_FONTS.displayBold,
       fontSize: 18,
-      lineHeight: 26,
-      color: p.text,
+      lineHeight: 22,
+      color: textColor,
       marginTop: 6,
       marginBottom: 4,
     },
     h4: {
       fontFamily: ED_FONTS.displayBold,
       fontSize: 16,
-      lineHeight: 24,
-      color: p.text,
+      lineHeight: 19,
+      color: textColor,
       marginTop: 6,
       marginBottom: 4,
     },
+    // Leave fontFamily unset so StrongSpan and EmphasisSpan compose BOLD + ITALIC
+    // into BOLD_ITALIC on Rokkitt rather than overwriting each other's typeface.
     strong: {
-      fontFamily: ED_FONTS.displayBold,
-      fontWeight: "normal",
+      fontWeight: "bold",
     },
     em: {
-      fontFamily: ED_FONTS.displayItalic,
-      fontStyle: "normal",
+      fontStyle: "italic",
     },
     underline: {
-      color: p.text,
+      color: textColor,
     },
     strikethrough: {
-      color: p.text,
+      color: textColor,
     },
     code: {
       fontFamily: ED_FONTS.mono,
       fontSize: 13,
-      color: p.text,
+      color: textColor,
       backgroundColor: p.inlineCodeBg,
       borderColor: "transparent",
     },
@@ -178,8 +184,8 @@ function buildReaderStyle(p: MarkdownPalette): MarkdownStyle {
     blockquote: {
       fontFamily: ED_FONTS.display,
       fontSize: 14,
-      lineHeight: 19,
-      color: p.blockquoteText,
+      lineHeight: 16,
+      color: textColorOverride ?? p.blockquoteText,
       borderColor: p.blockquoteBorder,
       borderWidth: 4,
       gapWidth: 12,
@@ -199,14 +205,14 @@ function buildReaderStyle(p: MarkdownPalette): MarkdownStyle {
     list: {
       fontFamily: ED_FONTS.display,
       fontSize: 14,
-      lineHeight: 19,
-      color: p.text,
-      bulletColor: p.marker,
+      lineHeight: 16,
+      color: textColor,
+      bulletColor: markerColor,
       bulletSize: 4,
-      markerColor: p.marker,
+      markerColor,
       marginLeft: 16,
       gapWidth: 6,
-      itemSpacing: 4,
+      itemSpacing: 2,
       marginBottom: 8,
     },
     codeBlock: {
@@ -222,14 +228,14 @@ function buildReaderStyle(p: MarkdownPalette): MarkdownStyle {
     },
     math: {
       fontSize: 17,
-      color: p.text,
+      color: textColor,
       backgroundColor: "transparent",
       padding: 6,
       marginTop: 6,
       marginBottom: 6,
     },
     inlineMath: {
-      color: p.text,
+      color: textColor,
     },
     spoiler: {
       color: p.spoilerMask,
@@ -239,9 +245,9 @@ function buildReaderStyle(p: MarkdownPalette): MarkdownStyle {
       fontFamily: ED_FONTS.display,
       headerFontFamily: ED_FONTS.displayBold,
       fontSize: 14,
-      lineHeight: 20,
-      color: p.text,
-      headerTextColor: p.text,
+      lineHeight: 18,
+      color: textColor,
+      headerTextColor: textColor,
       headerBackgroundColor: p.tableHeaderBg,
       rowEvenBackgroundColor: p.tableEvenBg,
       rowOddBackgroundColor: p.tableOddBg,
@@ -277,7 +283,6 @@ function buildEditorTextStyle(p: MarkdownPalette): TextStyle {
   return {
     fontFamily: ED_FONTS.display,
     fontSize: 14,
-    lineHeight: 19,
     color: p.text,
   };
 }
@@ -287,6 +292,24 @@ function buildEditorTextStyle(p: MarkdownPalette): TextStyle {
 const LIGHT_READER_STYLE = buildReaderStyle(LIGHT_PALETTE);
 const DARK_READER_STYLE = buildReaderStyle(DARK_PALETTE);
 
+const CALLOUT_READER_STYLES: Record<
+  "light" | "dark",
+  Record<EdCalloutType, MarkdownStyle>
+> = {
+  light: {
+    info: buildReaderStyle(LIGHT_PALETTE, "#172554"),
+    warning: buildReaderStyle(LIGHT_PALETTE, "#451a03"),
+    success: buildReaderStyle(LIGHT_PALETTE, "#022c22"),
+    error: buildReaderStyle(LIGHT_PALETTE, "#450a0a"),
+  },
+  dark: {
+    info: buildReaderStyle(DARK_PALETTE, "#eff6ff"),
+    warning: buildReaderStyle(DARK_PALETTE, "#fffbeb"),
+    success: buildReaderStyle(DARK_PALETTE, "#ecfdf5"),
+    error: buildReaderStyle(DARK_PALETTE, "#fef2f2"),
+  },
+};
+
 const LIGHT_EDITOR_STYLE = buildEditorStyle(LIGHT_PALETTE);
 const DARK_EDITOR_STYLE = buildEditorStyle(DARK_PALETTE);
 
@@ -295,6 +318,13 @@ const DARK_EDITOR_TEXT_STYLE = buildEditorTextStyle(DARK_PALETTE);
 
 export function getReaderMarkdownStyle(isDark: boolean): MarkdownStyle {
   return isDark ? DARK_READER_STYLE : LIGHT_READER_STYLE;
+}
+
+export function getCalloutReaderMarkdownStyle(
+  isDark: boolean,
+  calloutType: EdCalloutType,
+): MarkdownStyle {
+  return CALLOUT_READER_STYLES[isDark ? "dark" : "light"][calloutType];
 }
 
 export function getEditorMarkdownStyle(
