@@ -1,6 +1,5 @@
 import "@/global.css";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import {
   CaretRightIcon,
@@ -21,6 +20,7 @@ import {
 import { useMMKVBoolean, useMMKVString } from "react-native-mmkv";
 import { Uniwind, useUniwind } from "uniwind";
 import RecentThreadCard from "@/src/components/RecentThreadCard";
+import UserAvatar from "@/src/components/UserAvatar";
 import {
   DEVELOPER_SETTINGS_KEY,
   getNotificationSettings,
@@ -62,14 +62,6 @@ function formatHour(hour: number): string {
   return `${hour - 12}:00 PM`;
 }
 
-function getInitials(name: string | undefined): string {
-  if (!name) return "?";
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 export default function SettingsScreen() {
   const router = useRouter();
   const { theme } = useUniwind();
@@ -85,7 +77,6 @@ export default function SettingsScreen() {
   );
   const [userName] = useMMKVString("user.name", settings ?? undefined);
   const [userEmail] = useMMKVString("user.email", settings ?? undefined);
-  const [userAvatar] = useMMKVString("user.avatar", settings ?? undefined);
   const [userRegion] = useMMKVString(
     "user.default_region",
     settings ?? undefined,
@@ -172,14 +163,11 @@ export default function SettingsScreen() {
   const iconColor = isDark ? "#e5e5e5" : "#262626";
   const mutedIconColor = isDark ? "#a3a3a3" : "#737373";
   const switchTrackOff = isDark ? "#3f3f46" : "#d4d4d8";
-  const avatarUri =
-    userAvatar && userRegion
-      ? `https://static.${userRegion}.edusercontent.com/avatars/${userAvatar}?s=128&fallback=1`
-      : null;
 
   return (
     <ScrollView
       className="flex-1 bg-white dark:bg-black"
+      style={{ backgroundColor: isDark ? "#000000" : "#ffffff" }}
       contentContainerClassName="px-5 py-5 pb-10"
     >
       <View className="w-full max-w-xl self-center gap-y-6">
@@ -190,19 +178,7 @@ export default function SettingsScreen() {
           </Text>
 
           <View className="flex-row items-center gap-x-3">
-            {avatarUri ? (
-              <Image
-                source={{ uri: avatarUri }}
-                contentFit="cover"
-                style={{ width: 48, height: 48, borderRadius: 24 }}
-              />
-            ) : (
-              <View className="size-12 shrink-0 items-center justify-center rounded-full bg-[#71059f]">
-                <Text className="font-display-bold text-lg text-white">
-                  {getInitials(userName)}
-                </Text>
-              </View>
-            )}
+            <UserAvatar size={48} />
 
             <View className="min-w-0 flex-1">
               <Text

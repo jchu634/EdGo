@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUniwind } from "uniwind";
 import CourseFrame from "@/src/components/CourseFrame";
 import OfflineBanner from "@/src/components/OfflineBanner";
+import UserAvatar from "@/src/components/UserAvatar";
 import { getCachedCourses } from "@/src/lib/storage";
 import {
   CourseLayoutProvider,
@@ -60,7 +61,7 @@ function HeaderRight() {
   const isInCourse = !isNaN(normalizedCourseId);
 
   return (
-    <>
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
       {isInCourse && (
         <Pressable
           accessibilityRole="button"
@@ -78,9 +79,9 @@ function HeaderRight() {
         accessibilityLabel="Settings"
         onPress={() => router.navigate("/settings")}
       >
-        <Ionicons name="person" size={24} color="white" />
+        <UserAvatar size={30} variant="header" />
       </Pressable>
-    </>
+    </View>
   );
 }
 
