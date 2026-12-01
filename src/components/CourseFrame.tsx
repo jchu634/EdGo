@@ -96,9 +96,11 @@ function CoursePaneDivider({
 export default function CourseFrame({
   children,
   header,
+  floatingAction,
 }: {
   children: React.ReactNode;
   header: React.ReactNode;
+  floatingAction?: React.ReactNode;
 }) {
   const { courseId, isWide, isFullscreen } = useCourseLayout();
   const insets = useSafeAreaInsets();
@@ -145,6 +147,7 @@ export default function CourseFrame({
           {children}
         </View>
       </View>
+      {showCourseLayout && floatingAction}
     </View>
   );
 }

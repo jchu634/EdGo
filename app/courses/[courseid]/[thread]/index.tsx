@@ -318,7 +318,10 @@ export default function ThreadPage() {
 
   return (
     <View className="flex-1 bg-white dark:bg-black">
-      <ScrollView className="flex h-full bg-white dark:bg-black">
+      <ScrollView
+        className="flex h-full bg-white dark:bg-black"
+        contentContainerStyle={isWide ? { paddingBottom: 88 } : undefined}
+      >
         <View className="p-4">
           <View className="mb-3 flex-row items-start justify-between">
             <Text className="font-display-bold mr-2 flex-1 text-xl dark:text-slate-100">

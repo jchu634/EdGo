@@ -193,7 +193,10 @@ export default function CommentThreadPage() {
 
   return (
     <View className="flex-1 bg-white dark:bg-black">
-      <ScrollView className="flex h-full bg-white dark:bg-black">
+      <ScrollView
+        className="flex h-full bg-white dark:bg-black"
+        contentContainerStyle={isWide ? { paddingBottom: 88 } : undefined}
+      >
         <View className="p-4">
           {isWide && (
             <View className="mb-3 flex-row items-start justify-between">

@@ -621,7 +621,10 @@ export default function CourseThreadList({
         }
         scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 88 }}
+        contentContainerStyle={{
+          paddingHorizontal: 8,
+          paddingBottom: sidebar ? 24 : 88,
+        }}
         ListEmptyComponent={
           <View className="flex-1 items-center justify-center py-10">
             <Text className="text-gray-500 dark:text-slate-100">
@@ -637,7 +640,7 @@ export default function CourseThreadList({
         }
       />
 
-      {!isCourseReadonly && (
+      {!sidebar && !isCourseReadonly && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="New thread"
