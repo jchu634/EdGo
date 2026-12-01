@@ -16,6 +16,7 @@ import {
   QuotesIcon,
   TextBIcon,
   TextHOneIcon,
+  TextHTwoIcon,
   TextItalicIcon,
   TextUnderlineIcon,
   TrashIcon,
@@ -186,8 +187,10 @@ interface ToolbarAction {
   icon: (color: string) => React.ReactNode;
 }
 
-// Minor (inline) formatting actions
-const MINOR_TOOLBAR_ACTIONS: ToolbarAction[] = [
+type ToolbarItem = ToolbarAction | { id: string; separator: true };
+
+// Row 1: Text & paragraph formatting actions
+const TOP_TOOLBAR_ACTIONS: ToolbarAction[] = [
   {
     id: "bold",
     label: "Bold",
@@ -207,48 +210,28 @@ const MINOR_TOOLBAR_ACTIONS: ToolbarAction[] = [
     icon: (color) => <TextUnderlineIcon size={17} color={color} />,
   },
   {
+    id: "spoiler",
+    label: "Spoiler",
+    isActive: (f) => f.spoiler,
+    icon: (color) => <EyeSlashIcon size={17} color={color} />,
+  },
+  {
     id: "code",
     label: "Inline code",
     isActive: (f) => f.code,
     icon: (color) => <CodeIcon size={17} color={color} />,
   },
   {
-    id: "spoiler",
-    label: "Spoiler",
-    isActive: (f) => f.spoiler,
-    icon: (color) => <EyeSlashIcon size={17} color={color} />,
-  },
-];
-
-// Major (block-sized) formatting actions
-const MAJOR_TOOLBAR_ACTIONS: ToolbarAction[] = [
-  {
-    id: "heading",
-    label: "Heading",
-    isActive: (f) => f.heading,
+    id: "heading1",
+    label: "Heading 1",
+    isActive: (f) => f.heading && f.headingLevel === 1,
     icon: (color) => <TextHOneIcon size={17} color={color} />,
   },
   {
-    id: "codeblock",
-    label: "Code block",
-    isActive: (f) => f.codeblock,
-    icon: (color) => <CodeBlockIcon size={17} color={color} />,
-  },
-  {
-    id: "websnippet",
-    label: "Web snippet",
-    isActive: (f) => f.websnippet,
-    icon: (color) => <BrowserIcon size={17} color={color} />,
-  },
-  {
-    id: "video",
-    label: "Insert video",
-    icon: (color) => <VideoCameraIcon size={17} color={color} />,
-  },
-  {
-    id: "math",
-    label: "LaTeX equation",
-    icon: (color) => <FunctionIcon size={17} color={color} />,
+    id: "heading2",
+    label: "Heading 2",
+    isActive: (f) => f.heading && f.headingLevel === 2,
+    icon: (color) => <TextHTwoIcon size={17} color={color} />,
   },
   {
     id: "bullet",
@@ -274,11 +257,41 @@ const MAJOR_TOOLBAR_ACTIONS: ToolbarAction[] = [
     isActive: (f) => f.callout,
     icon: (color) => <InfoIcon size={17} color={color} />,
   },
+];
+
+// Row 2: Block embeds, separator, and link/LaTeX/video insert actions
+const BOTTOM_TOOLBAR_ITEMS: ToolbarItem[] = [
+  {
+    id: "codeblock",
+    label: "Code block",
+    isActive: (f) => f.codeblock,
+    icon: (color) => <CodeBlockIcon size={17} color={color} />,
+  },
+  {
+    id: "websnippet",
+    label: "Web snippet",
+    isActive: (f) => f.websnippet,
+    icon: (color) => <BrowserIcon size={17} color={color} />,
+  },
+  {
+    id: "separator-blocks-inserts",
+    separator: true,
+  },
   {
     id: "link",
     label: "Insert link",
     isActive: (f) => f.link,
     icon: (color) => <LinkIcon size={17} color={color} />,
+  },
+  {
+    id: "math",
+    label: "LaTeX equation",
+    icon: (color) => <FunctionIcon size={17} color={color} />,
+  },
+  {
+    id: "video",
+    label: "Insert video",
+    icon: (color) => <VideoCameraIcon size={17} color={color} />,
   },
 ];
 
@@ -350,8 +363,46 @@ export function RichContentToolbar({
 
   return (
     <View className="border-y border-gray-200 bg-white/95 dark:border-neutral-800 dark:bg-neutral-950">
-      {/* Row 1: Inline formatting on left, Preview / Raw toggle + Undo/Redo pinned on right */}
-      <View className="flex-row items-center">
+      {/* Row 1: Text & paragraph formatting */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="always"
+        contentContainerStyle={{
+          paddingHorizontal: 12,
+          paddingTop: 6,
+          paddingBottom: 4,
+          gap: 6,
+        }}
+      >
+        {TOP_TOOLBAR_ACTIONS.map((action) => {
+          const active =
+            actionsEditable && Boolean(action.isActive?.(activeFormats));
+          return (
+            <Pressable
+              key={action.id}
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
+              accessibilityState={{
+                selected: active,
+                disabled: !actionsEditable,
+              }}
+              disabled={!actionsEditable}
+              onPress={() => onToolbarAction(action.id)}
+              className={`size-9 items-center justify-center rounded-lg border ${
+                active
+                  ? "border-[#70069e] bg-[#70069e]"
+                  : "border-gray-300 bg-white active:border-[#70069e] active:bg-purple-50 dark:border-neutral-600 dark:bg-neutral-900 dark:active:border-purple-400 dark:active:bg-purple-950"
+              } ${actionsEditable ? "" : "opacity-40"}`}
+            >
+              {action.icon(active ? "#ffffff" : iconColor)}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {/* Row 2: Block embeds, separator, and link/LaTeX/video on left; Edit / Preview toggle + Undo/Redo pinned on right */}
+      <View className="flex-row items-center border-t border-gray-100 dark:border-neutral-900">
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -359,39 +410,50 @@ export function RichContentToolbar({
           className="flex-1"
           contentContainerStyle={{
             paddingHorizontal: 12,
-            paddingTop: 6,
-            paddingBottom: 4,
+            paddingTop: 4,
+            paddingBottom: 6,
             gap: 6,
+            alignItems: "center",
           }}
         >
-          {MINOR_TOOLBAR_ACTIONS.map((action) => {
+          {BOTTOM_TOOLBAR_ITEMS.map((item) => {
+            if ("separator" in item) {
+              return (
+                <View
+                  key={item.id}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                  className="mx-0.5 h-6 w-px bg-gray-300 dark:bg-neutral-700"
+                />
+              );
+            }
             const active =
-              actionsEditable && Boolean(action.isActive?.(activeFormats));
+              actionsEditable && Boolean(item.isActive?.(activeFormats));
             return (
               <Pressable
-                key={action.id}
+                key={item.id}
                 accessibilityRole="button"
-                accessibilityLabel={action.label}
+                accessibilityLabel={item.label}
                 accessibilityState={{
                   selected: active,
                   disabled: !actionsEditable,
                 }}
                 disabled={!actionsEditable}
-                onPress={() => onToolbarAction(action.id)}
+                onPress={() => onToolbarAction(item.id)}
                 className={`size-9 items-center justify-center rounded-lg border ${
                   active
                     ? "border-[#70069e] bg-[#70069e]"
                     : "border-gray-300 bg-white active:border-[#70069e] active:bg-purple-50 dark:border-neutral-600 dark:bg-neutral-900 dark:active:border-purple-400 dark:active:bg-purple-950"
                 } ${actionsEditable ? "" : "opacity-40"}`}
               >
-                {action.icon(active ? "#ffffff" : iconColor)}
+                {item.icon(active ? "#ffffff" : iconColor)}
               </Pressable>
             );
           })}
         </ScrollView>
 
         {(onChangeViewMode || onUndo || onRedo) && (
-          <View className="flex-row items-center gap-x-1.5 border-l border-gray-200 py-1 pr-3 pl-2 dark:border-neutral-800">
+          <View className="flex-row items-center gap-x-1.5 border-l border-gray-200 pt-1 pr-3 pb-1.5 pl-2 dark:border-neutral-800">
             {onChangeViewMode && (
               <View className="h-9 flex-row items-center rounded-lg border border-gray-300 bg-gray-100 p-0.5 dark:border-neutral-700 dark:bg-neutral-900">
                 {modeOptions.map(({ mode, label, a11yLabel }) => {
@@ -456,45 +518,6 @@ export function RichContentToolbar({
           </View>
         )}
       </View>
-
-      {/* Row 2: Major block formatting */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="always"
-        className="border-t border-gray-100 dark:border-neutral-900"
-        contentContainerStyle={{
-          paddingHorizontal: 12,
-          paddingTop: 4,
-          paddingBottom: 6,
-          gap: 6,
-        }}
-      >
-        {MAJOR_TOOLBAR_ACTIONS.map((action) => {
-          const active =
-            actionsEditable && Boolean(action.isActive?.(activeFormats));
-          return (
-            <Pressable
-              key={action.id}
-              accessibilityRole="button"
-              accessibilityLabel={action.label}
-              accessibilityState={{
-                selected: active,
-                disabled: !actionsEditable,
-              }}
-              disabled={!actionsEditable}
-              onPress={() => onToolbarAction(action.id)}
-              className={`size-9 items-center justify-center rounded-lg border ${
-                active
-                  ? "border-[#70069e] bg-[#70069e]"
-                  : "border-gray-300 bg-white active:border-[#70069e] active:bg-purple-50 dark:border-neutral-600 dark:bg-neutral-900 dark:active:border-purple-400 dark:active:bg-purple-950"
-              } ${actionsEditable ? "" : "opacity-40"}`}
-            >
-              {action.icon(active ? "#ffffff" : iconColor)}
-            </Pressable>
-          );
-        })}
-      </ScrollView>
     </View>
   );
 }
@@ -1412,6 +1435,11 @@ export default function RichContentEditor({
           else richInst?.toggleSpoiler();
           break;
         case "heading":
+        case "heading1":
+          if (isRawTextBlock) prefixRawLine("# ", "Heading");
+          else richInst?.toggleHeading(1);
+          break;
+        case "heading2":
           if (isRawTextBlock) prefixRawLine("## ", "Heading");
           else richInst?.toggleHeading(2);
           break;

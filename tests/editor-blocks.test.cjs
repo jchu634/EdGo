@@ -81,6 +81,7 @@ function loadRichContentEditor({ windowWidth = 390 } = {}) {
     QuotesIcon: makeIcon("QuotesIcon"),
     TextBIcon: makeIcon("TextBIcon"),
     TextHOneIcon: makeIcon("TextHOneIcon"),
+    TextHTwoIcon: makeIcon("TextHTwoIcon"),
     TextItalicIcon: makeIcon("TextItalicIcon"),
     TextUnderlineIcon: makeIcon("TextUnderlineIcon"),
     TrashIcon: makeIcon("TrashIcon"),
@@ -760,13 +761,18 @@ test("RichContentEditor experimentalWysiwyg mode switches between editable WYSIW
   assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 1);
 });
 
-test("RichContentToolbar places Edit / Preview toggle on Row 1 alongside Undo and Redo", () => {
-  const { RichContentToolbar } = loadRichContentEditor();
+test("RichContentToolbar arranges Row 1 formatting actions and Row 2 embeds, separator, inserts, Edit / Preview toggle, and Undo / Redo", () => {
+  const { RichContentToolbar, EMPTY_ACTIVE_FORMATS } = loadRichContentEditor();
 
   let renderer;
   act(() => {
     renderer = create(
       React.createElement(RichContentToolbar, {
+        activeFormats: {
+          ...EMPTY_ACTIVE_FORMATS,
+          heading: true,
+          headingLevel: 1,
+        },
         viewMode: "raw",
         onChangeViewMode: () => {},
         onUndo: () => {},
@@ -780,25 +786,89 @@ test("RichContentToolbar places Edit / Preview toggle on Row 1 alongside Undo an
   const toolbarContainer = root.findByType("View");
   const [row1, row2] = toolbarContainer.children;
 
-  // Row 1 contains Bold, Spoiler, Edit mode, Preview mode, Undo, and Redo
-  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Bold"));
-  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Spoiler"));
-  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Edit mode"));
-  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Preview mode"));
-  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Undo"));
-  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Redo"));
-
-  // Row 2 has the major block actions (including Insert link) and no Preview/Edit toggle
-  assert.ok(row2.find((n) => n.props?.accessibilityLabel === "Insert link"));
+  // Row 1 has all 11 text/paragraph formatting buttons (including Callout) in exact order and no Edit/Preview toggle
+  const row1Labels = row1
+    .findAll((n) => n.type === "Pressable" && n.props?.accessibilityLabel)
+    .map((n) => n.props.accessibilityLabel);
+  assert.deepEqual(row1Labels, [
+    "Bold",
+    "Italic",
+    "Underline",
+    "Spoiler",
+    "Inline code",
+    "Heading 1",
+    "Heading 2",
+    "Bullet list",
+    "Numbered list",
+    "Blockquote",
+    "Callout",
+  ]);
   assert.equal(
-    row2.findAll((n) => n.props?.accessibilityLabel === "Preview mode").length,
+    row1.findAll((n) => n.props?.accessibilityLabel === "Preview mode").length,
     0,
   );
+
+  // Heading 1 / Heading 2 active states track headingLevel independently
+  const h1Btn = row1.find((n) => n.props?.accessibilityLabel === "Heading 1");
+  const h2Btn = row1.find((n) => n.props?.accessibilityLabel === "Heading 2");
+  assert.equal(h1Btn.props.accessibilityState.selected, true);
+  assert.equal(h2Btn.props.accessibilityState.selected, false);
+
+  // Row 2 has Code block, Web snippet, visual separator, Insert link, LaTeX equation, Insert video, plus Edit / Preview + Undo / Redo
+  const row2Scroll = row2.findByType("ScrollView");
+  const row2ScrollChildren = row2Scroll.children;
+  assert.equal(row2ScrollChildren.length, 6);
+  assert.equal(row2ScrollChildren[2].type, "View");
+  assert.equal(row2ScrollChildren[2].props.accessibilityElementsHidden, true);
+
+  const row2Labels = row2
+    .findAll((n) => n.type === "Pressable" && n.props?.accessibilityLabel)
+    .map((n) => n.props.accessibilityLabel);
+  assert.deepEqual(row2Labels, [
+    "Code block",
+    "Web snippet",
+    "Insert link",
+    "LaTeX equation",
+    "Insert video",
+    "Edit mode",
+    "Preview mode",
+    "Undo",
+    "Redo",
+  ]);
+
   // Narrow screens omit the Both split-view toggle
   assert.equal(
     root.findAll((n) => n.props?.accessibilityLabel === "Both mode").length,
     0,
   );
+});
+
+test("RichContentEditor heading1 inserts # Heading and heading2 inserts ## Heading in raw mode", () => {
+  const { default: RichContentEditor } = loadRichContentEditor();
+
+  let latestValue = "";
+  const editorRef = React.createRef();
+  act(() => {
+    create(
+      React.createElement(RichContentEditor, {
+        ref: editorRef,
+        value: "",
+        onChangeValue: (next) => {
+          latestValue = next;
+        },
+      }),
+    );
+  });
+
+  act(() => {
+    editorRef.current.applyToolbarAction("heading1");
+  });
+  assert.equal(latestValue, "# Heading");
+
+  act(() => {
+    editorRef.current.applyToolbarAction("heading2");
+  });
+  assert.equal(latestValue, "# Heading\n## Heading");
 });
 
 test("RichContentEditor shows Edit / Both / Preview toggle on foldable/large screens and renders edit + preview panes side by side", () => {
