@@ -780,15 +780,16 @@ test("RichContentToolbar places Edit / Preview toggle on Row 1 alongside Undo an
   const toolbarContainer = root.findByType("View");
   const [row1, row2] = toolbarContainer.children;
 
-  // Row 1 contains Bold, Edit mode, Preview mode, Undo, and Redo
+  // Row 1 contains Bold, Spoiler, Edit mode, Preview mode, Undo, and Redo
   assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Bold"));
+  assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Spoiler"));
   assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Edit mode"));
   assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Preview mode"));
   assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Undo"));
   assert.ok(row1.find((n) => n.props?.accessibilityLabel === "Redo"));
 
-  // Row 2 has the major block actions and no Preview/Edit toggle
-  assert.ok(row2.find((n) => n.props?.accessibilityLabel === "Spoiler"));
+  // Row 2 has the major block actions (including Insert link) and no Preview/Edit toggle
+  assert.ok(row2.find((n) => n.props?.accessibilityLabel === "Insert link"));
   assert.equal(
     row2.findAll((n) => n.props?.accessibilityLabel === "Preview mode").length,
     0,

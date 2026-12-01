@@ -213,10 +213,10 @@ const MINOR_TOOLBAR_ACTIONS: ToolbarAction[] = [
     icon: (color) => <CodeIcon size={17} color={color} />,
   },
   {
-    id: "link",
-    label: "Insert link",
-    isActive: (f) => f.link,
-    icon: (color) => <LinkIcon size={17} color={color} />,
+    id: "spoiler",
+    label: "Spoiler",
+    isActive: (f) => f.spoiler,
+    icon: (color) => <EyeSlashIcon size={17} color={color} />,
   },
 ];
 
@@ -275,10 +275,10 @@ const MAJOR_TOOLBAR_ACTIONS: ToolbarAction[] = [
     icon: (color) => <InfoIcon size={17} color={color} />,
   },
   {
-    id: "spoiler",
-    label: "Spoiler",
-    isActive: (f) => f.spoiler,
-    icon: (color) => <EyeSlashIcon size={17} color={color} />,
+    id: "link",
+    label: "Insert link",
+    isActive: (f) => f.link,
+    icon: (color) => <LinkIcon size={17} color={color} />,
   },
 ];
 
