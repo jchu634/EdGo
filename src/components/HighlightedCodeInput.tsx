@@ -185,7 +185,7 @@ export default function HighlightedCodeInput({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="always"
         contentContainerStyle={{ flexGrow: 1 }}
         className="flex-1"
       >

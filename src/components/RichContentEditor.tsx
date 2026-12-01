@@ -725,6 +725,23 @@ function mergeAdjacentRichBlocks(blocks: EditorBlock[]): EditorBlock[] {
   return merged;
 }
 
+function scheduleNextFrame(cb: () => void): () => void {
+  const raf = globalThis.requestAnimationFrame;
+  if (typeof raf === "function") {
+    const id = raf(cb);
+    return () => {
+      globalThis.cancelAnimationFrame?.(id);
+    };
+  }
+  const st = globalThis.setTimeout;
+  if (typeof st === "function") {
+    const timer = st(cb, 0);
+    return () => globalThis.clearTimeout?.(timer);
+  }
+  cb();
+  return () => {};
+}
+
 function ensureTrailingRichBlock(blocks: EditorBlock[]): EditorBlock[] {
   const last = blocks[blocks.length - 1];
   if (last?.kind !== "rich") {
@@ -734,6 +751,31 @@ function ensureTrailingRichBlock(blocks: EditorBlock[]): EditorBlock[] {
     ];
   }
   return blocks;
+}
+
+function insertBlockAtActive(
+  current: EditorBlock[],
+  idx: number,
+  newBlock: EditorBlock,
+): EditorBlock[] {
+  const active = current[idx];
+  let nextBlocks: EditorBlock[];
+  if (active?.kind === "rich" && active.markdown.trim().length === 0) {
+    if (idx === current.length - 1) {
+      // Keep the trailing empty rich block mounted so unmounting the focused
+      // TextInput doesn't dismiss the keyboard or jump the scroll position.
+      nextBlocks = [...current.slice(0, idx), newBlock, current[idx]];
+    } else {
+      nextBlocks = current.map((b, i) => (i === idx ? newBlock : b));
+    }
+  } else {
+    nextBlocks = [
+      ...current.slice(0, idx + 1),
+      newBlock,
+      ...current.slice(idx + 1),
+    ];
+  }
+  return ensureTrailingRichBlock(nextBlocks);
 }
 
 function styleStateToActiveFormats(
@@ -860,7 +902,9 @@ export default function RichContentEditor({
   blocksRef.current = blocks;
   const prevViewModeRef = useRef<EditorViewMode>(activeViewMode);
 
-  const focusedBlockIdRef = useRef<string | null>(blocks[0]?.id ?? null);
+  const focusedBlockIdRef = useRef<string | null>(
+    blocks[blocks.length - 1]?.id ?? null,
+  );
   const activeFormatsRef = useRef<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
   const richRefs = useRef(
     new Map<
@@ -877,7 +921,14 @@ export default function RichContentEditor({
   const codeRefs = useRef(
     new Map<string, React.ComponentRef<typeof TextInput> | null>(),
   );
+  const laidOutBlockIdsRef = useRef(new Set<string>());
   const pendingFocusBlockIdRef = useRef<string | null>(null);
+  const cancelPendingFocusRef = useRef<(() => void) | null>(null);
+  const pendingSelectionRef = useRef<{
+    blockId: string;
+    start: number;
+    end: number;
+  } | null>(null);
 
   const getRichRefObject = useCallback(
     (
@@ -915,8 +966,9 @@ export default function RichContentEditor({
     const nextBlocks = ensureTrailingRichBlock(
       parseMarkdownToEditorBlocks(value),
     );
+    laidOutBlockIdsRef.current.clear();
     setBlocks(nextBlocks);
-    focusedBlockIdRef.current = nextBlocks[0]?.id ?? null;
+    focusedBlockIdRef.current = nextBlocks[nextBlocks.length - 1]?.id ?? null;
     setSyncVersion((v) => v + 1);
   }, [value]);
 
@@ -940,9 +992,10 @@ export default function RichContentEditor({
     const nextBlocks = ensureTrailingRichBlock(
       parseMarkdownToEditorBlocks(currentMd),
     );
+    laidOutBlockIdsRef.current.clear();
     blocksRef.current = nextBlocks;
     setBlocks(nextBlocks);
-    focusedBlockIdRef.current = nextBlocks[0]?.id ?? null;
+    focusedBlockIdRef.current = nextBlocks[nextBlocks.length - 1]?.id ?? null;
     setOpenCalloutDropdownId(null);
     reportFormats(EMPTY_ACTIVE_FORMATS);
     setSyncVersion((v) => v + 1);
@@ -959,25 +1012,84 @@ export default function RichContentEditor({
     return parseEdXmlToAst(xml);
   }, [showPreviewPane, previewMarkdown]);
 
-  // Focus newly inserted block after commit
+  const focusBlockById = useCallback(
+    (targetId: string) => {
+      const richInst = getRichInstance(targetId);
+      if (richInst) {
+        richInst.focus();
+        return true;
+      }
+      const rawInst = rawRefs.current.get(targetId);
+      if (rawInst) {
+        if (!rawInst.isFocused?.()) {
+          rawInst.focus();
+        }
+        return true;
+      }
+      const codeInst = codeRefs.current.get(targetId);
+      if (codeInst) {
+        if (!codeInst.isFocused?.()) {
+          codeInst.focus();
+        }
+        return true;
+      }
+      return false;
+    },
+    [getRichInstance],
+  );
+
+  const scheduleFocusAfterLayout = useCallback(
+    (targetId: string) => {
+      cancelPendingFocusRef.current?.();
+      cancelPendingFocusRef.current = scheduleNextFrame(() => {
+        cancelPendingFocusRef.current = null;
+        focusBlockById(targetId);
+      });
+    },
+    [focusBlockById],
+  );
+
+  const handleBlockLayout = useCallback(
+    (blockId: string) => {
+      laidOutBlockIdsRef.current.add(blockId);
+      if (pendingFocusBlockIdRef.current === blockId) {
+        pendingFocusBlockIdRef.current = null;
+        scheduleFocusAfterLayout(blockId);
+      }
+    },
+    [scheduleFocusAfterLayout],
+  );
+
+  useEffect(() => {
+    return () => {
+      cancelPendingFocusRef.current?.();
+      cancelPendingFocusRef.current = null;
+    };
+  }, []);
+
+  // Focus an already-laid-out block if requested; freshly mounted blocks wait
+  // for onLayout so Android doesn't scroll to (0, 0) before native layout.
   useEffect(() => {
     const targetId = pendingFocusBlockIdRef.current;
     if (!targetId) return;
+    if (!laidOutBlockIdsRef.current.has(targetId)) return;
     pendingFocusBlockIdRef.current = null;
-    const richInst = getRichInstance(targetId);
-    if (richInst) {
-      richInst.focus();
-      return;
-    }
-    const rawInst = rawRefs.current.get(targetId);
-    if (rawInst) {
-      rawInst.focus();
-      return;
-    }
-    const codeInst = codeRefs.current.get(targetId);
-    if (codeInst) {
-      codeInst.focus();
-    }
+    scheduleFocusAfterLayout(targetId);
+  });
+
+  // Restore cursor position in-place after controlled raw formatting edits
+  useEffect(() => {
+    const pendingSel = pendingSelectionRef.current;
+    if (!pendingSel) return;
+    pendingSelectionRef.current = null;
+    return scheduleNextFrame(() => {
+      const rawInst = rawRefs.current.get(pendingSel.blockId);
+      if (!rawInst) return;
+      if (!rawInst.isFocused?.()) {
+        rawInst.focus();
+      }
+      rawInst.setSelection?.(pendingSel.start, pendingSel.end);
+    });
   });
 
   const commitBlocks = useCallback(
@@ -1004,27 +1116,29 @@ export default function RichContentEditor({
         return b;
       });
       blocksRef.current = nextBlocks;
-      // Avoid unnecessary React state update if only text inside an uncontrolled native input changed,
-      // while still syncing the serialized Markdown up to the composer!
+      if (isRawInputMode) {
+        setBlocks(nextBlocks);
+      }
       const nextMd = serializeEditorBlocksToMarkdown(nextBlocks);
       if (nextMd !== lastSyncedMarkdownRef.current) {
         lastSyncedMarkdownRef.current = nextMd;
         onChangeValue(nextMd, { forceCheckpoint });
       }
     },
-    [onChangeValue],
+    [isRawInputMode, onChangeValue],
   );
 
   const getActiveBlock = useCallback((): EditorBlock => {
     const currentBlocks = blocksRef.current;
     const found = currentBlocks.find((b) => b.id === focusedBlockIdRef.current);
-    return found ?? currentBlocks[0];
+    return found ?? currentBlocks[currentBlocks.length - 1];
   }, []);
 
   const unwrapSpecialBlock = useCallback(
     (blockId: string) => {
       const current = blocksRef.current;
-      const target = current.find((b) => b.id === blockId);
+      const targetIdx = current.findIndex((b) => b.id === blockId);
+      const target = targetIdx >= 0 ? current[targetIdx] : undefined;
       if (!target) return;
 
       let replacement: EditorBlock;
@@ -1047,28 +1161,44 @@ export default function RichContentEditor({
       const nextBlocks = current.map((b) =>
         b.id === blockId ? replacement : b,
       );
-      focusedBlockIdRef.current = replacement.id;
-      pendingFocusBlockIdRef.current = replacement.id;
+      laidOutBlockIdsRef.current.delete(blockId);
       commitBlocks(nextBlocks, true);
-      setSyncVersion((v) => v + 1);
+      const committed = blocksRef.current;
+      const focusTarget =
+        committed.find((b) => b.id === replacement.id) ??
+        committed[Math.min(targetIdx, committed.length - 1)];
+      focusedBlockIdRef.current = focusTarget?.id ?? null;
+      pendingFocusBlockIdRef.current = focusTarget?.id ?? null;
+      if (!isRawInputMode) {
+        setSyncVersion((v) => v + 1);
+      }
       reportFormats({
         ...EMPTY_ACTIVE_FORMATS,
       });
     },
-    [commitBlocks, reportFormats],
+    [commitBlocks, isRawInputMode, reportFormats],
   );
 
   const removeBlock = useCallback(
     (blockId: string) => {
       setOpenCalloutDropdownId((prev) => (prev === blockId ? null : prev));
-      const nextBlocks = blocksRef.current.filter((b) => b.id !== blockId);
-      const merged = mergeAdjacentRichBlocks(nextBlocks);
-      focusedBlockIdRef.current = merged[0]?.id ?? null;
-      commitBlocks(merged, true);
-      setSyncVersion((v) => v + 1);
+      const current = blocksRef.current;
+      const removedIdx = current.findIndex((b) => b.id === blockId);
+      laidOutBlockIdsRef.current.delete(blockId);
+      const nextBlocks = current.filter((b) => b.id !== blockId);
+      commitBlocks(nextBlocks, true);
+      const committed = blocksRef.current;
+      const fallbackIdx =
+        removedIdx >= 0
+          ? Math.min(removedIdx, committed.length - 1)
+          : committed.length - 1;
+      focusedBlockIdRef.current = committed[fallbackIdx]?.id ?? null;
+      if (!isRawInputMode) {
+        setSyncVersion((v) => v + 1);
+      }
       reportFormats(EMPTY_ACTIVE_FORMATS);
     },
-    [commitBlocks, reportFormats],
+    [commitBlocks, isRawInputMode, reportFormats],
   );
 
   const insertOrToggleBlock = useCallback(
@@ -1108,19 +1238,11 @@ export default function RichContentEditor({
                   lineNumbers: false,
                 };
 
-      const idx = current.findIndex((b) => b.id === active.id);
-      let nextBlocks: EditorBlock[];
-      if (active.kind === "rich" && active.markdown.trim().length === 0) {
-        nextBlocks = current.map((b, i) => (i === idx ? newBlock : b));
-      } else {
-        nextBlocks = [
-          ...current.slice(0, idx + 1),
-          newBlock,
-          ...current.slice(idx + 1),
-        ];
-      }
-
-      nextBlocks = ensureTrailingRichBlock(nextBlocks);
+      const idx = Math.max(
+        0,
+        current.findIndex((b) => b.id === active.id),
+      );
+      const nextBlocks = insertBlockAtActive(current, idx, newBlock);
       focusedBlockIdRef.current = newBlock.id;
       pendingFocusBlockIdRef.current = newBlock.id;
       commitBlocks(nextBlocks, true);
@@ -1173,6 +1295,11 @@ export default function RichContentEditor({
         start: nextCursor,
         end: nextCursor,
       });
+      pendingSelectionRef.current = {
+        blockId,
+        start: nextCursor,
+        end: nextCursor,
+      };
       const nextBlocks = blocksRef.current.map((b) =>
         b.id === blockId &&
         (b.kind === "rich" || b.kind === "quote" || b.kind === "callout")
@@ -1180,7 +1307,6 @@ export default function RichContentEditor({
           : b,
       );
       commitBlocks(nextBlocks, true);
-      setSyncVersion((v) => v + 1);
     },
     [commitBlocks],
   );
@@ -1408,29 +1534,23 @@ export default function RichContentEditor({
     }
 
     const current = blocksRef.current;
-    const idx = Math.max(
-      0,
-      current.findIndex((b) => b.id === videoModal.targetBlockId),
+    const foundIdx = current.findIndex(
+      (b) => b.id === videoModal.targetBlockId,
     );
-    const active = current[idx];
+    const idx = foundIdx >= 0 ? foundIdx : current.length - 1;
     const videoBlock: EditorBlock = {
       id: createBlockId("video"),
       kind: "video",
       src: safe,
     };
 
-    let nextBlocks: EditorBlock[];
-    if (active?.kind === "rich" && active.markdown.trim().length === 0) {
-      nextBlocks = current.map((b, i) => (i === idx ? videoBlock : b));
-    } else {
-      nextBlocks = [
-        ...current.slice(0, idx + 1),
-        videoBlock,
-        ...current.slice(idx + 1),
-      ];
-    }
-    nextBlocks = ensureTrailingRichBlock(nextBlocks);
+    const nextBlocks = insertBlockAtActive(current, idx, videoBlock);
     commitBlocks(nextBlocks, true);
+    const committed = blocksRef.current;
+    const videoIdx = committed.findIndex((b) => b.id === videoBlock.id);
+    const afterBlock =
+      committed[videoIdx + 1] ?? committed[committed.length - 1];
+    focusedBlockIdRef.current = afterBlock?.id ?? null;
     setVideoModal(null);
   };
 
@@ -1458,29 +1578,21 @@ export default function RichContentEditor({
 
     // Insert new math block
     const current = blocksRef.current;
-    const idx = Math.max(
-      0,
-      current.findIndex((b) => b.id === mathModal.targetBlockId),
-    );
-    const active = current[idx];
+    const foundIdx = current.findIndex((b) => b.id === mathModal.targetBlockId);
+    const idx = foundIdx >= 0 ? foundIdx : current.length - 1;
     const mathBlock: EditorBlock = {
       id: createBlockId("math"),
       kind: "math",
       latex: trimmed,
     };
 
-    let nextBlocks: EditorBlock[];
-    if (active?.kind === "rich" && active.markdown.trim().length === 0) {
-      nextBlocks = current.map((b, i) => (i === idx ? mathBlock : b));
-    } else {
-      nextBlocks = [
-        ...current.slice(0, idx + 1),
-        mathBlock,
-        ...current.slice(idx + 1),
-      ];
-    }
-    nextBlocks = ensureTrailingRichBlock(nextBlocks);
+    const nextBlocks = insertBlockAtActive(current, idx, mathBlock);
     commitBlocks(nextBlocks, true);
+    const committed = blocksRef.current;
+    const mathIdx = committed.findIndex((b) => b.id === mathBlock.id);
+    const afterBlock =
+      committed[mathIdx + 1] ?? committed[committed.length - 1];
+    focusedBlockIdRef.current = afterBlock?.id ?? null;
     setMathModal(null);
   };
 
@@ -1548,12 +1660,12 @@ export default function RichContentEditor({
                   if (isRawInputMode) {
                     return (
                       <TextInput
-                        key={`${block.id}-raw-${syncVersion}`}
+                        key={`${block.id}-raw`}
                         ref={(inst) => {
                           if (inst) rawRefs.current.set(block.id, inst);
                           else rawRefs.current.delete(block.id);
                         }}
-                        defaultValue={block.markdown}
+                        value={block.markdown}
                         placeholder={index === 0 ? placeholder : ""}
                         placeholderTextColor={palette.muted}
                         editable={editable}
@@ -1577,6 +1689,7 @@ export default function RichContentEditor({
                           paddingVertical: 2,
                         }}
                         textAlignVertical="top"
+                        onLayout={() => handleBlockLayout(block.id)}
                         onFocus={() => {
                           focusedBlockIdRef.current = block.id;
                           setOpenCalloutDropdownId(null);
@@ -1620,6 +1733,7 @@ export default function RichContentEditor({
                           paddingVertical: 2,
                         },
                       ]}
+                      onLayout={() => handleBlockLayout(block.id)}
                       onFocus={() => {
                         focusedBlockIdRef.current = block.id;
                         setOpenCalloutDropdownId(null);
@@ -1646,7 +1760,8 @@ export default function RichContentEditor({
                 if (block.kind === "quote") {
                   return (
                     <View
-                      key={`${block.id}-${inputVariant}-${syncVersion}`}
+                      key={`${block.id}-${inputVariant}`}
+                      onLayout={() => handleBlockLayout(block.id)}
                       className="flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-slate-50/70 dark:bg-slate-800/50"
                     >
                       <View className="w-1 shrink-0 bg-slate-300 dark:bg-slate-600" />
@@ -1676,7 +1791,7 @@ export default function RichContentEditor({
                               if (inst) rawRefs.current.set(block.id, inst);
                               else rawRefs.current.delete(block.id);
                             }}
-                            defaultValue={block.markdown}
+                            value={block.markdown}
                             placeholder="Quoted text..."
                             placeholderTextColor={palette.muted}
                             editable={editable}
@@ -1709,6 +1824,7 @@ export default function RichContentEditor({
                           />
                         ) : (
                           <EnrichedMarkdownTextInput
+                            key={`${block.id}-preview-${syncVersion}`}
                             ref={getRichRefObject(block.id)}
                             defaultValue={toInputMarkdown(block.markdown)}
                             placeholder="Quoted text..."
@@ -1751,7 +1867,8 @@ export default function RichContentEditor({
                   const isDropdownOpen = openCalloutDropdownId === block.id;
                   return (
                     <View
-                      key={`${block.id}-${inputVariant}-${syncVersion}`}
+                      key={`${block.id}-${inputVariant}`}
+                      onLayout={() => handleBlockLayout(block.id)}
                       className={`flex-row overflow-hidden rounded-lg ${visuals.containerClass}`}
                     >
                       <View
@@ -1834,7 +1951,7 @@ export default function RichContentEditor({
                               if (inst) rawRefs.current.set(block.id, inst);
                               else rawRefs.current.delete(block.id);
                             }}
-                            defaultValue={block.markdown}
+                            value={block.markdown}
                             placeholder="Callout message..."
                             placeholderTextColor={palette.muted}
                             editable={editable}
@@ -1869,6 +1986,7 @@ export default function RichContentEditor({
                           />
                         ) : (
                           <EnrichedMarkdownTextInput
+                            key={`${block.id}-preview-${syncVersion}`}
                             ref={getRichRefObject(block.id)}
                             defaultValue={toInputMarkdown(block.markdown)}
                             placeholder="Callout message..."
@@ -1906,117 +2024,125 @@ export default function RichContentEditor({
 
                 if (block.kind === "codeblock") {
                   return (
-                    <CodeEditorBlock
+                    <View
                       key={`${block.id}-${syncVersion}`}
-                      inputRef={(inst) => {
-                        if (inst) {
-                          codeRefs.current.set(block.id, inst);
-                        } else {
-                          codeRefs.current.delete(block.id);
+                      onLayout={() => handleBlockLayout(block.id)}
+                    >
+                      <CodeEditorBlock
+                        inputRef={(inst) => {
+                          if (inst) {
+                            codeRefs.current.set(block.id, inst);
+                          } else {
+                            codeRefs.current.delete(block.id);
+                          }
+                        }}
+                        initialCode={block.code}
+                        language={block.language}
+                        runnable={block.runnable}
+                        lineNumbers={block.lineNumbers}
+                        courseId={courseId}
+                        editable={editable}
+                        onPressLanguage={() =>
+                          setLangModal({
+                            blockId: block.id,
+                            currentLang: normalizeCodeLanguage(block.language),
+                            query: "",
+                          })
                         }
-                      }}
-                      initialCode={block.code}
-                      language={block.language}
-                      runnable={block.runnable}
-                      lineNumbers={block.lineNumbers}
-                      courseId={courseId}
-                      editable={editable}
-                      onPressLanguage={() =>
-                        setLangModal({
-                          blockId: block.id,
-                          currentLang: normalizeCodeLanguage(block.language),
-                          query: "",
-                        })
-                      }
-                      onToggleRunnable={(nextRunnable) => {
-                        const nextBlocks = blocksRef.current.map((b) =>
-                          b.id === block.id && b.kind === "codeblock"
-                            ? { ...b, runnable: nextRunnable }
-                            : b,
-                        );
-                        commitBlocks(nextBlocks, true);
-                      }}
-                      onToggleLineNumbers={(nextLineNumbers) => {
-                        const nextBlocks = blocksRef.current.map((b) =>
-                          b.id === block.id && b.kind === "codeblock"
-                            ? { ...b, lineNumbers: nextLineNumbers }
-                            : b,
-                        );
-                        commitBlocks(nextBlocks, true);
-                      }}
-                      onRemove={() => removeBlock(block.id)}
-                      onFocus={() => {
-                        focusedBlockIdRef.current = block.id;
-                        setOpenCalloutDropdownId(null);
-                        reportFormats({
-                          ...EMPTY_ACTIVE_FORMATS,
-                          codeblock: true,
-                        });
-                      }}
-                      onChangeCode={(nextCode) => {
-                        const nextBlocks = blocksRef.current.map((b) =>
-                          b.id === block.id && b.kind === "codeblock"
-                            ? { ...b, code: nextCode }
-                            : b,
-                        );
-                        blocksRef.current = nextBlocks;
-                        const nextMd =
-                          serializeEditorBlocksToMarkdown(nextBlocks);
-                        if (nextMd !== lastSyncedMarkdownRef.current) {
-                          lastSyncedMarkdownRef.current = nextMd;
-                          onChangeValue(nextMd);
-                        }
-                      }}
-                    />
+                        onToggleRunnable={(nextRunnable) => {
+                          const nextBlocks = blocksRef.current.map((b) =>
+                            b.id === block.id && b.kind === "codeblock"
+                              ? { ...b, runnable: nextRunnable }
+                              : b,
+                          );
+                          commitBlocks(nextBlocks, true);
+                        }}
+                        onToggleLineNumbers={(nextLineNumbers) => {
+                          const nextBlocks = blocksRef.current.map((b) =>
+                            b.id === block.id && b.kind === "codeblock"
+                              ? { ...b, lineNumbers: nextLineNumbers }
+                              : b,
+                          );
+                          commitBlocks(nextBlocks, true);
+                        }}
+                        onRemove={() => removeBlock(block.id)}
+                        onFocus={() => {
+                          focusedBlockIdRef.current = block.id;
+                          setOpenCalloutDropdownId(null);
+                          reportFormats({
+                            ...EMPTY_ACTIVE_FORMATS,
+                            codeblock: true,
+                          });
+                        }}
+                        onChangeCode={(nextCode) => {
+                          const nextBlocks = blocksRef.current.map((b) =>
+                            b.id === block.id && b.kind === "codeblock"
+                              ? { ...b, code: nextCode }
+                              : b,
+                          );
+                          blocksRef.current = nextBlocks;
+                          const nextMd =
+                            serializeEditorBlocksToMarkdown(nextBlocks);
+                          if (nextMd !== lastSyncedMarkdownRef.current) {
+                            lastSyncedMarkdownRef.current = nextMd;
+                            onChangeValue(nextMd);
+                          }
+                        }}
+                      />
+                    </View>
                   );
                 }
 
                 if (block.kind === "websnippet") {
                   return (
-                    <WebSnippetEditorBlock
+                    <View
                       key={`${block.id}-${syncVersion}`}
-                      inputRef={(inst) => {
-                        if (inst) {
-                          codeRefs.current.set(block.id, inst);
-                        } else {
-                          codeRefs.current.delete(block.id);
-                        }
-                      }}
-                      initialHtml={block.html}
-                      initialCss={block.css}
-                      initialJs={block.js}
-                      editable={editable}
-                      onRemove={() => removeBlock(block.id)}
-                      onFocus={() => {
-                        focusedBlockIdRef.current = block.id;
-                        setOpenCalloutDropdownId(null);
-                        reportFormats({
-                          ...EMPTY_ACTIVE_FORMATS,
-                          websnippet: true,
-                        });
-                      }}
-                      onChangeFiles={({ html, css, js }) => {
-                        const nextBlocks = blocksRef.current.map((b) =>
-                          b.id === block.id && b.kind === "websnippet"
-                            ? { ...b, html, css, js }
-                            : b,
-                        );
-                        blocksRef.current = nextBlocks;
-                        const nextMd =
-                          serializeEditorBlocksToMarkdown(nextBlocks);
-                        if (nextMd !== lastSyncedMarkdownRef.current) {
-                          lastSyncedMarkdownRef.current = nextMd;
-                          onChangeValue(nextMd);
-                        }
-                      }}
-                    />
+                      onLayout={() => handleBlockLayout(block.id)}
+                    >
+                      <WebSnippetEditorBlock
+                        inputRef={(inst) => {
+                          if (inst) {
+                            codeRefs.current.set(block.id, inst);
+                          } else {
+                            codeRefs.current.delete(block.id);
+                          }
+                        }}
+                        initialHtml={block.html}
+                        initialCss={block.css}
+                        initialJs={block.js}
+                        editable={editable}
+                        onRemove={() => removeBlock(block.id)}
+                        onFocus={() => {
+                          focusedBlockIdRef.current = block.id;
+                          setOpenCalloutDropdownId(null);
+                          reportFormats({
+                            ...EMPTY_ACTIVE_FORMATS,
+                            websnippet: true,
+                          });
+                        }}
+                        onChangeFiles={({ html, css, js }) => {
+                          const nextBlocks = blocksRef.current.map((b) =>
+                            b.id === block.id && b.kind === "websnippet"
+                              ? { ...b, html, css, js }
+                              : b,
+                          );
+                          blocksRef.current = nextBlocks;
+                          const nextMd =
+                            serializeEditorBlocksToMarkdown(nextBlocks);
+                          if (nextMd !== lastSyncedMarkdownRef.current) {
+                            lastSyncedMarkdownRef.current = nextMd;
+                            onChangeValue(nextMd);
+                          }
+                        }}
+                      />
+                    </View>
                   );
                 }
 
                 if (block.kind === "math") {
                   return (
                     <Pressable
-                      key={`${block.id}-${syncVersion}`}
+                      key={block.id}
                       disabled={!editable}
                       onPress={() =>
                         setMathModal({
@@ -2054,7 +2180,7 @@ export default function RichContentEditor({
                 if (block.kind === "video") {
                   return (
                     <View
-                      key={`${block.id}-${syncVersion}`}
+                      key={block.id}
                       className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 dark:border-neutral-800 dark:bg-neutral-950"
                     >
                       <View className="mb-1.5 flex-row items-center justify-between">
@@ -2128,7 +2254,7 @@ export default function RichContentEditor({
                       : 1;
                   return (
                     <View
-                      key={`${block.id}-${syncVersion}`}
+                      key={block.id}
                       className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 dark:border-neutral-800 dark:bg-neutral-950"
                     >
                       <View className="mb-1 flex-row items-center justify-between">
@@ -2158,7 +2284,7 @@ export default function RichContentEditor({
                 // Preserved attachment block (file/iframe/table)
                 return (
                   <View
-                    key={`${block.id}-${syncVersion}`}
+                    key={block.id}
                     className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 dark:border-neutral-800 dark:bg-neutral-950"
                   >
                     <View className="mb-1 flex-row items-center justify-between">

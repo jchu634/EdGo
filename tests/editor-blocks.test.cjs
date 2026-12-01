@@ -665,7 +665,7 @@ test("RichContentEditor defaults to read-only rendered Preview and Edit mode unl
     root.find(
       (n) =>
         n.type === "TextInput" &&
-        n.props.defaultValue === "Hello **world** and `code`",
+        n.props.value === "Hello **world** and `code`",
     ),
   );
 
@@ -678,7 +678,7 @@ test("RichContentEditor defaults to read-only rendered Preview and Edit mode unl
     root.findAll(
       (n) =>
         n.type === "TextInput" &&
-        n.props.defaultValue === "Hello **world** and `code`",
+        n.props.value === "Hello **world** and `code`",
     ).length,
     0,
   );
@@ -742,7 +742,7 @@ test("RichContentEditor experimentalWysiwyg mode switches between editable WYSIW
   assert.equal(rawBtn.props.accessibilityState.selected, true);
   assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 0);
   const rawInput = root.find(
-    (n) => n.type === "TextInput" && n.props.defaultValue === "Hello **world**",
+    (n) => n.type === "TextInput" && n.props.value === "Hello **world**",
   );
   assert.ok(rawInput);
 
@@ -845,9 +845,7 @@ test("RichContentEditor shows Edit / Both / Preview toggle on foldable/large scr
       n.props.className === "flex-row" &&
       n.findAllByType("MarkdownContent").length === 1 &&
       n.findAll(
-        (c) =>
-          c.type === "TextInput" &&
-          c.props.defaultValue === "Hello **foldable**",
+        (c) => c.type === "TextInput" && c.props.value === "Hello **foldable**",
       ).length === 1,
   );
   assert.ok(splitRow);
@@ -865,8 +863,7 @@ test("RichContentEditor shows Edit / Both / Preview toggle on foldable/large scr
   });
   const updatedInput = root.find(
     (n) =>
-      n.type === "TextInput" &&
-      n.props.defaultValue === "Hello **foldable****bold**",
+      n.type === "TextInput" && n.props.value === "Hello **foldable****bold**",
   );
   assert.ok(updatedInput);
   assert.equal(root.findAllByType("MarkdownContent").length, 1);
@@ -947,4 +944,106 @@ test("RichContentToolbar hides Both mode when experimentalWysiwyg is enabled eve
   );
   assert.ok(root.find((n) => n.props?.accessibilityLabel === "Preview mode"));
   assert.ok(root.find((n) => n.props?.accessibilityLabel === "Raw mode"));
+});
+
+test("RichContentEditor inline formatting updates raw TextInput in-place without unmounting and defers new block focus until onLayout", () => {
+  const { default: RichContentEditor } = loadRichContentEditor();
+
+  const editorRef = React.createRef();
+  let latestValue = "Hello";
+  const focusedCalls = [];
+  const selectionCalls = [];
+  const mocksByPlaceholder = new Map();
+
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(RichContentEditor, {
+        ref: editorRef,
+        value: latestValue,
+        onChangeValue: (next) => {
+          latestValue = next;
+        },
+      }),
+      {
+        createNodeMock: (element) => {
+          if (element.type === "TextInput") {
+            const key = element.props.placeholder ?? "__default__";
+            let mock = mocksByPlaceholder.get(key);
+            if (!mock) {
+              mock = {
+                key,
+                _focused: true,
+                isFocused: () => mock._focused,
+                focus: () => {
+                  mock._focused = true;
+                  focusedCalls.push(mock);
+                },
+                setSelection: (start, end) => {
+                  selectionCalls.push({ mock, start, end });
+                },
+              };
+              mocksByPlaceholder.set(key, mock);
+            }
+            return mock;
+          }
+          return null;
+        },
+      },
+    );
+  });
+
+  const root = renderer.root;
+  const initialInput = root.find(
+    (n) => n.type === "TextInput" && n.props.value === "Hello",
+  );
+
+  // Inline formatting actions must NOT unmount/remount the TextInput (which would dismiss the keyboard)
+  act(() => {
+    editorRef.current.applyToolbarAction("bold");
+    editorRef.current.applyToolbarAction("italic");
+    editorRef.current.applyToolbarAction("underline");
+  });
+
+  const afterFormatInput = root.find(
+    (n) =>
+      n.type === "TextInput" &&
+      n.props.value === "Hello**bold***italic*_underlined_",
+  );
+  assert.strictEqual(
+    afterFormatInput,
+    initialInput,
+    "inline formatting must reuse the same mounted TextInput fiber without remounting",
+  );
+  assert.ok(selectionCalls.length > 0);
+
+  // Adding a quote block at the end must NOT synchronously focus before onLayout
+  focusedCalls.length = 0;
+  act(() => {
+    editorRef.current.applyToolbarAction("quote");
+  });
+  assert.equal(
+    focusedCalls.length,
+    0,
+    "newly inserted block must not focus before onLayout",
+  );
+
+  // Trigger onLayout on the new quote block wrapper -> now focuses the laid-out quote input
+  const quoteWrapper = root.find(
+    (n) =>
+      n.type === "View" &&
+      typeof n.props.onLayout === "function" &&
+      n.findAll(
+        (c) =>
+          c.type === "TextInput" && c.props.placeholder === "Quoted text...",
+      ).length === 1,
+  );
+  const quoteMock = mocksByPlaceholder.get("Quoted text...");
+  assert.ok(quoteMock);
+  quoteMock._focused = false;
+  act(() => {
+    quoteWrapper.props.onLayout();
+  });
+  assert.equal(focusedCalls.length, 1);
+  assert.strictEqual(focusedCalls[0], quoteMock);
 });

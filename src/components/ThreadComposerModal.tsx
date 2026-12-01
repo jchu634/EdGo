@@ -962,7 +962,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
           contentContainerStyle={{
             paddingBottom: Math.max(320, Math.round(windowHeight * 0.45)),
           }}
-          keyboardShouldPersistTaps="handled"
+          keyboardShouldPersistTaps="always"
         >
           {/* Child 0: Fields above Content */}
           <View className="gap-y-4 px-4 pt-4 pb-2">

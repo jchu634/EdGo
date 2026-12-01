@@ -700,7 +700,10 @@ export function markdownToEdXml(markdown: string): string {
         spoilerLines.push(m[1]);
         i += 1;
       }
-      pushBlock(blocks, `<spoiler>${paragraphLinesToXml(spoilerLines)}</spoiler>`);
+      pushBlock(
+        blocks,
+        `<spoiler>${paragraphLinesToXml(spoilerLines)}</spoiler>`,
+      );
       continue;
     }
 
@@ -711,7 +714,10 @@ export function markdownToEdXml(markdown: string): string {
         spoilerLines.push(lines[i].trim().replace(/^>!\s?/, ""));
         i += 1;
       }
-      pushBlock(blocks, `<spoiler>${paragraphLinesToXml(spoilerLines)}</spoiler>`);
+      pushBlock(
+        blocks,
+        `<spoiler>${paragraphLinesToXml(spoilerLines)}</spoiler>`,
+      );
       continue;
     }
 
