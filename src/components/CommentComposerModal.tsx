@@ -1017,17 +1017,6 @@ export default function CommentComposerModal({
                       }
                       open={openDropdown === "type"}
                       disabled={submitting}
-                      leadingIcon={renderCommentTypeIcon(
-                        commentType,
-                        commentType === "answer"
-                          ? isDark
-                            ? "#4ade80"
-                            : "#15803d"
-                          : isDark
-                            ? "#c084fc"
-                            : "#70069e",
-                        13,
-                      )}
                       onPress={() =>
                         setOpenDropdown((prev) =>
                           prev === "type" ? null : "type",
@@ -1041,15 +1030,6 @@ export default function CommentComposerModal({
                       valueLabel={formatVisibilityShortLabel(currentVisibility)}
                       open={openDropdown === "visibility"}
                       disabled={submitting}
-                      leadingIcon={renderVisibilityIcon(
-                        currentVisibility,
-                        currentVisibility === "private"
-                          ? "#b45309"
-                          : isDark
-                            ? "#c084fc"
-                            : "#70069e",
-                        13,
-                      )}
                       onPress={() =>
                         setOpenDropdown((prev) =>
                           prev === "visibility" ? null : "visibility",

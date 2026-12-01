@@ -1074,11 +1074,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
                     valueLabel={formatThreadTypeLabel(threadType)}
                     open={openDropdown === "type"}
                     disabled={submitting}
-                    leadingIcon={renderThreadTypeIcon(
-                      threadType,
-                      isDark ? "#c084fc" : "#70069e",
-                      13,
-                    )}
                     onPress={() =>
                       setOpenDropdown((prev) =>
                         prev === "type" ? null : "type",
@@ -1091,15 +1086,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
                       valueLabel={formatVisibilityShortLabel(currentVisibility)}
                       open={openDropdown === "visibility"}
                       disabled={submitting || visibilityOptions.length <= 1}
-                      leadingIcon={renderVisibilityIcon(
-                        currentVisibility,
-                        currentVisibility === "private"
-                          ? "#b45309"
-                          : isDark
-                            ? "#c084fc"
-                            : "#70069e",
-                        13,
-                      )}
                       onPress={() =>
                         setOpenDropdown((prev) =>
                           prev === "visibility" ? null : "visibility",
