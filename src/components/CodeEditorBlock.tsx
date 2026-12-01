@@ -139,7 +139,7 @@ export default function CodeEditorBlock({
     <View className="gap-y-2">
       <View className="overflow-hidden rounded-xl border border-gray-200 bg-gray-50 dark:border-neutral-800 dark:bg-neutral-950">
         {/* Header bar matching Attachment / block chrome */}
-        <View className="flex-row items-center justify-between border-b border-gray-200 bg-gray-50 px-3 py-2 dark:border-neutral-800 dark:bg-neutral-950">
+        <View className="flex-row items-center justify-between bg-gray-50 px-3 pt-2 pb-1 dark:bg-neutral-950">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Choose code language"
@@ -182,7 +182,7 @@ export default function CodeEditorBlock({
         </View>
 
         {/* Snippet options bar: Runnable + Lines */}
-        <View className="flex-row items-center gap-x-2 border-b border-gray-200 bg-gray-50 px-3 py-1.5 dark:border-neutral-800 dark:bg-neutral-950">
+        <View className="flex-row items-center gap-x-2 bg-gray-50 px-3 pt-1 pb-2 dark:bg-neutral-950">
           <Pressable
             accessibilityRole="switch"
             accessibilityLabel="Runnable"

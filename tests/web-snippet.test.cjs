@@ -553,12 +553,12 @@ test("WebSnippetEditorBlock aligns line-number gutter width across HTML, CSS, an
 
   const root = renderer.root;
   const getFirstLineGutter = () => {
-    const gutterText = root.find(
+    const gutterText = root.findAll(
       (n) =>
         n.type === "Text" &&
         Array.isArray(n.props.style) &&
         n.props.style.some((s) => s && s.textAlign === "right"),
-    );
+    )[0];
     const widthStyle = gutterText.props.style.find(
       (s) => s && typeof s.minWidth === "number",
     );

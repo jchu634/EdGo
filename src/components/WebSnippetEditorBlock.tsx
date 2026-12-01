@@ -450,7 +450,7 @@ export default function WebSnippetEditorBlock({
         {/* Header bar */}
         <View
           className={cn(
-            "flex-row items-center justify-between border-b px-3 py-2",
+            "flex-row items-center justify-between px-3 pt-2 pb-1",
             chromeSurfaceClass,
           )}
         >
@@ -459,26 +459,29 @@ export default function WebSnippetEditorBlock({
           </Text>
           <View className="flex-row items-center gap-x-2">
             {activeTab === "preview" && (
-              <>
+              <View className="flex-row items-stretch gap-x-2">
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Reload web snippet preview"
-                  hitSlop={8}
+                  hitSlop={4}
                   onPress={handleReloadPreview}
-                  className="rounded p-0.5 active:bg-gray-200 dark:active:bg-gray-800"
+                  className="flex-row items-center gap-x-1 rounded-lg bg-[#70069f] px-2.5 py-1 active:bg-purple-900"
                 >
-                  <ArrowClockwiseIcon size={15} color={mutedIconColor} />
+                  <Text className="text-xs font-semibold text-white">
+                    Retry
+                  </Text>
+                  <ArrowClockwiseIcon size={12} color="white" weight="bold" />
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Expand web snippet preview"
-                  hitSlop={8}
+                  hitSlop={4}
                   onPress={() => handleSetExpanded(true)}
-                  className="rounded p-0.5 active:bg-gray-200 dark:active:bg-gray-800"
+                  className="items-center justify-center rounded-lg bg-[#70069f] px-2 active:bg-purple-900"
                 >
-                  <ArrowsOutSimpleIcon size={15} color={mutedIconColor} />
+                  <ArrowsOutSimpleIcon size={14} color="white" weight="bold" />
                 </Pressable>
-              </>
+              </View>
             )}
             {!readOnly && onRemove && (
               <Pressable
@@ -496,9 +499,7 @@ export default function WebSnippetEditorBlock({
         </View>
 
         {/* Preview / HTML / CSS / JS tabs */}
-        <View
-          className={cn("flex-row border-b px-2 pt-1.5", chromeSurfaceClass)}
-        >
+        <View className={cn("flex-row border-b px-2 pt-1", chromeSurfaceClass)}>
           {tabs.map((tab) => {
             const selected = activeTab === tab;
             const label = TAB_LABELS[tab];
@@ -610,7 +611,7 @@ export default function WebSnippetEditorBlock({
         >
           <View
             className={cn(
-              "flex-row items-center justify-between border-b px-4 py-3",
+              "flex-row items-center justify-between px-4 py-3",
               chromeSurfaceClass,
             )}
           >
@@ -621,11 +622,12 @@ export default function WebSnippetEditorBlock({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Reload fullscreen web snippet preview"
-                hitSlop={8}
+                hitSlop={4}
                 onPress={handleReloadPreview}
-                className="rounded p-1 active:bg-gray-200 dark:active:bg-gray-800"
+                className="flex-row items-center gap-x-1 rounded-lg bg-[#70069f] px-2.5 py-1 active:bg-purple-900"
               >
-                <ArrowClockwiseIcon size={18} color={mutedIconColor} />
+                <Text className="text-xs font-semibold text-white">Retry</Text>
+                <ArrowClockwiseIcon size={12} color="white" weight="bold" />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
