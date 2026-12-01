@@ -96,6 +96,15 @@ function loadRichContentEditor({ windowWidth = 390 } = {}) {
     Platform: { OS: "ios" },
     Pressable: "Pressable",
     ScrollView: "ScrollView",
+    StyleSheet: {
+      absoluteFill: {
+        position: "absolute",
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+      },
+    },
     Text: "Text",
     TextInput: "TextInput",
     useWindowDimensions: () => ({
@@ -109,6 +118,12 @@ function loadRichContentEditor({ windowWidth = 390 } = {}) {
   const uniwind = {
     useUniwind: () => ({ theme: "light" }),
   };
+  const dialog = loadTsModule("src/components/Dialog.tsx", {
+    cn: { cn: (...args) => args.filter(Boolean).join(" ") },
+    "phosphor-react-native": phosphor,
+    "react-native": reactNative,
+    uniwind,
+  });
   const inlineDropdown = loadTsModule("src/components/InlineDropdown.tsx", {
     "phosphor-react-native": phosphor,
     "react-native": reactNative,
@@ -158,6 +173,7 @@ function loadRichContentEditor({ windowWidth = 390 } = {}) {
 
   return loadTsModule("src/components/RichContentEditor.tsx", {
     "@/src/components/CodeEditorBlock": codeEditorBlock,
+    "@/src/components/Dialog": dialog,
     "@/src/components/ContentImage": {
       __esModule: true,
       default: "ContentImage",

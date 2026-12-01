@@ -1,22 +1,44 @@
-import { Ionicons } from "@expo/vector-icons";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { useLiveQuery } from "drizzle-orm/expo-sqlite/async";
 import { Effect, Fiber } from "effect";
 import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
+import {
+  ArrowRightIcon,
+  ArrowSquareOutIcon,
+  CheckIcon,
+  CopyIcon,
+} from "phosphor-react-native";
 import type React from "react";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   FlatList,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
+  StyleSheet,
   Text,
   TextInput,
-  useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useUniwind } from "uniwind";
+import {
+  ConfirmDialog,
+  type ConfirmDialogConfig,
+  Dialog,
+  DialogButton,
+} from "@/src/components/Dialog";
 import ImageViewer, { type ViewedImage } from "@/src/components/ImageViewer";
 import { type ThreadUser, threadsTable } from "@/src/db/schema";
 import { searchAndSyncThreads } from "@/src/lib/threads";
@@ -83,6 +105,20 @@ export function useSearchQuery() {
   return useContext(SearchQueryContext);
 }
 
+interface DialogContextValue {
+  showDialog: (config: ConfirmDialogConfig) => void;
+  dismissDialog: () => void;
+}
+
+const DialogContext = createContext<DialogContextValue>({
+  showDialog: () => {},
+  dismissDialog: () => {},
+});
+
+export function useDialog() {
+  return useContext(DialogContext);
+}
+
 function SearchModal({
   courseId,
   onClose,
@@ -92,6 +128,9 @@ function SearchModal({
 }) {
   const router = useRouter();
   const db = useDb();
+  const insets = useSafeAreaInsets();
+  const { theme } = useUniwind();
+  const isDark = theme === "dark";
   const {
     searchQuery: contextQuery,
     searchCourseId: contextCourseId,
@@ -200,15 +239,15 @@ function SearchModal({
     return (
       <Pressable
         onPress={() => handlePressThread(item)}
-        className="border-b border-gray-100 px-4 py-3 active:bg-gray-50 dark:border-neutral-700 dark:active:bg-neutral-800"
+        className="border-b border-neutral-100 px-4 py-3 active:bg-neutral-50 dark:border-neutral-800 dark:active:bg-neutral-800"
       >
         <Text
-          className="font-display text-sm text-gray-800 dark:text-slate-100"
+          className="font-display text-sm text-neutral-800 dark:text-slate-100"
           numberOfLines={1}
         >
           {item.title}
         </Text>
-        <Text className="font-display text-xs text-gray-500">
+        <Text className="font-mono text-xs text-neutral-500 dark:text-neutral-400">
           #{item.number}
         </Text>
       </Pressable>
@@ -220,35 +259,31 @@ function SearchModal({
       visible
       transparent
       animationType="slide"
-      statusBarTranslucent={true}
+      statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable
-        onPress={onClose}
-        style={{
-          flex: 1,
-          backgroundColor: "rgba(0,0,0,0.4)",
-          justifyContent: "flex-end",
-        }}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        className="flex-1 justify-end bg-black/50"
       >
         <Pressable
-          onPress={(e) => e.stopPropagation()}
-          className="w-full bg-white dark:bg-slate-950"
+          accessible={false}
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+        />
+        <View
+          className="w-full rounded-t-2xl border-t border-neutral-200 bg-white pt-2 dark:border-neutral-800 dark:bg-neutral-900"
           style={{
             maxHeight: "85%",
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            paddingTop: 8,
+            paddingBottom: insets.bottom,
           }}
         >
           {/* Drag handle */}
-          <View className="mb-2 h-1 w-10 self-center rounded-sm bg-gray-300 dark:bg-neutral-600" />
+          <View className="mb-2.5 h-1 w-10 self-center rounded-full bg-neutral-300 dark:bg-neutral-700" />
 
           {/* Search input */}
-          <View
-            style={{ paddingHorizontal: 16, paddingBottom: 8 }}
-            className="flex-row items-center gap-x-2"
-          >
+          <View className="flex-row items-center gap-x-2 px-4 pb-2.5">
             <TextInput
               value={query}
               onChangeText={(text) => {
@@ -256,46 +291,64 @@ function SearchModal({
                 triggerApiSearch(text);
               }}
               placeholder="Search threads..."
-              placeholderTextColor="#9ca3af"
-              className="font-display flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 dark:border-neutral-700 dark:bg-neutral-800 dark:text-slate-100"
+              placeholderTextColor={isDark ? "#737373" : "#9ca3af"}
+              className="font-display flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
               autoFocus
               returnKeyType="search"
               clearButtonMode="while-editing"
               onSubmitEditing={handlePersistSearch}
             />
             {isSearchingApi ? (
-              <ActivityIndicator size="small" color="#70069e" />
+              <ActivityIndicator
+                size="small"
+                color={isDark ? "#c084fc" : "#70069e"}
+              />
             ) : query.trim().length > 0 ? (
-              <Pressable onPress={handlePersistSearch}>
-                <Ionicons name="arrow-forward" size={22} color="#70069e" />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Submit search"
+                onPress={handlePersistSearch}
+                className="size-10 items-center justify-center rounded-xl bg-[#70069e] active:bg-purple-900"
+              >
+                <ArrowRightIcon size={18} color="#ffffff" weight="bold" />
               </Pressable>
             ) : null}
           </View>
-          <View
-            style={{ paddingHorizontal: 16, paddingBottom: 8 }}
-            className="flex-row items-center gap-x-2"
-          >
-            <Text className="font-display-bold dark:text-slate-100">
-              Sort By:{" "}
+
+          <View className="flex-row items-center gap-x-2 border-b border-neutral-100 px-4 pb-3 dark:border-neutral-800">
+            <Text className="font-display-semibold text-xs uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+              Sort By
             </Text>
-            {sortTypes.map((s) => (
-              <Pressable
-                key={s}
-                className={`rounded-lg px-2 ${
-                  sort === s
-                    ? "border border-black dark:border-neutral-50"
-                    : "bg-gray-200 dark:bg-neutral-700"
-                }`}
-                onPress={() => {
-                  setSort(s);
-                  if (query.trim().length > 0) triggerApiSearch(query, s);
-                }}
-              >
-                <Text className="font-display dark:text-slate-100">
-                  {s.charAt(0).toUpperCase() + s.slice(1)}
-                </Text>
-              </Pressable>
-            ))}
+            {sortTypes.map((s) => {
+              const selected = sort === s;
+              return (
+                <Pressable
+                  key={s}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  className={`rounded-lg px-2.5 py-1 ${
+                    selected
+                      ? "bg-[#70069e]"
+                      : "border border-neutral-200 bg-neutral-100 active:bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-800 dark:active:bg-neutral-700"
+                  }`}
+                  onPress={() => {
+                    setSort(s);
+                    if (query.trim().length > 0) triggerApiSearch(query, s);
+                  }}
+                >
+                  <Text
+                    className={`font-display-semibold text-xs leading-4 ${
+                      selected
+                        ? "text-white"
+                        : "text-neutral-700 dark:text-neutral-300"
+                    }`}
+                    style={{ includeFontPadding: false }}
+                  >
+                    {s.charAt(0).toUpperCase() + s.slice(1)}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
           {/* Results list */}
@@ -308,8 +361,8 @@ function SearchModal({
               contentContainerStyle={{ paddingBottom: 24 }}
             />
           ) : (
-            <View style={{ paddingVertical: 32, alignItems: "center" }}>
-              <Text className="font-display text-sm text-gray-400 dark:text-neutral-500">
+            <View className="items-center py-8">
+              <Text className="font-display text-sm text-neutral-400 dark:text-neutral-500">
                 {query.trim().length > 0
                   ? isSearchingApi
                     ? "Searching..."
@@ -318,22 +371,27 @@ function SearchModal({
               </Text>
             </View>
           )}
-        </Pressable>
-      </Pressable>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 // ---------------------------------------------------------------------------
-// ModalProvider — single provider for both link-text modal & search modal
+// ModalProvider — single provider for dialogs, link-text modal & search modal
 // ---------------------------------------------------------------------------
 
 export function ModalProvider({ children }: { children: React.ReactNode }) {
-  const { width, height } = useWindowDimensions();
+  const { theme } = useUniwind();
+  const isDark = theme === "dark";
 
   const [activeHref, setActiveHref] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [dialogConfig, setDialogConfig] = useState<ConfirmDialogConfig | null>(
+    null,
+  );
 
   const [searchCourseId, setSearchCourseId] = useState<number | null>(null);
   const [viewedImage, setViewedImage] = useState<ViewedImage | null>(null);
@@ -377,7 +435,16 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  function showMenu(url: string) {
+  const dismissMenu = useCallback(() => {
+    if (copyTimeoutRef.current) {
+      clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = null;
+    }
+    setActiveHref(null);
+    setCopied(false);
+  }, []);
+
+  const showMenu = useCallback((url: string) => {
     if (copyTimeoutRef.current) {
       clearTimeout(copyTimeoutRef.current);
       copyTimeoutRef.current = null;
@@ -386,21 +453,30 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
     setCopied(false);
     setSearchCourseId(null);
     setViewedImage(null);
-  }
+    setDialogConfig(null);
+  }, []);
 
-  function dismissMenu() {
-    if (copyTimeoutRef.current) {
-      clearTimeout(copyTimeoutRef.current);
-      copyTimeoutRef.current = null;
-    }
-    setActiveHref(null);
-    setCopied(false);
-  }
+  const showDialog = useCallback(
+    (config: ConfirmDialogConfig) => {
+      dismissMenu();
+      setSearchCourseId(null);
+      setViewedImage(null);
+      setDialogConfig(config);
+    },
+    [dismissMenu],
+  );
+
+  const dismissDialog = useCallback(() => {
+    setDialogConfig(null);
+  }, []);
 
   async function handleCopy() {
     if (!activeHref) return;
     await Clipboard.setStringAsync(activeHref);
     setCopied(true);
+    if (copyTimeoutRef.current) {
+      clearTimeout(copyTimeoutRef.current);
+    }
     copyTimeoutRef.current = setTimeout(() => {
       setActiveHref(null);
       setCopied(false);
@@ -411,7 +487,7 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
   function handleOpen() {
     if (!activeHref) return;
     const url = activeHref;
-    setActiveHref(null);
+    dismissMenu();
     openExternalUrl(url);
   }
 
@@ -424,6 +500,7 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
   function openSearch(courseId: number) {
     dismissMenu();
     setViewedImage(null);
+    setDialogConfig(null);
     setSearchCourseId(courseId);
   }
 
@@ -434,6 +511,7 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
   function openImage(image: ViewedImage) {
     dismissMenu();
     setSearchCourseId(null);
+    setDialogConfig(null);
     setViewedImage(image);
   }
 
@@ -441,93 +519,121 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
     setViewedImage(null);
   }
 
-  return (
-    <LinkTextContext.Provider value={{ openLink: openExternalUrl, showMenu }}>
-      <SearchModalContext.Provider value={{ openSearch }}>
-        <ImageViewerContext.Provider value={{ openImage, closeImage }}>
-          <SearchQueryContext.Provider
-            value={{
-              searchQuery,
-              searchCourseId: searchQueryCourseId,
-              searchSort,
-              setSearchQuery,
-              clearSearch,
-            }}
-          >
-            {children}
+  const handleDialogConfirm = () => {
+    const config = dialogConfig;
+    setDialogConfig(null);
+    config?.onConfirm?.();
+  };
 
-            {/* Link-text context menu modal */}
-            <Modal
-              visible={activeHref !== null}
-              transparent
-              animationType="fade"
-              statusBarTranslucent={true}
-              onRequestClose={dismissMenu}
+  const handleDialogCancel = () => {
+    const config = dialogConfig;
+    setDialogConfig(null);
+    if (config?.onCancel) {
+      config.onCancel();
+    } else if (config?.cancelLabel === null) {
+      config.onConfirm?.();
+    }
+  };
+
+  return (
+    <DialogContext.Provider value={{ showDialog, dismissDialog }}>
+      <LinkTextContext.Provider value={{ openLink: openExternalUrl, showMenu }}>
+        <SearchModalContext.Provider value={{ openSearch }}>
+          <ImageViewerContext.Provider value={{ openImage, closeImage }}>
+            <SearchQueryContext.Provider
+              value={{
+                searchQuery,
+                searchCourseId: searchQueryCourseId,
+                searchSort,
+                setSearchQuery,
+                clearSearch,
+              }}
             >
-              <Pressable
-                onPress={dismissMenu}
-                style={{
-                  width,
-                  height,
-                  backgroundColor: "rgba(0,0,0,0.4)",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
+              {children}
+
+              {/* Link-text context menu dialog */}
+              <Dialog
+                visible={activeHref !== null}
+                onClose={dismissMenu}
+                title="Link Options"
+                closeLabel="Close link options"
+                size="sm"
+                footer={
+                  <View className="flex-row items-center gap-x-2">
+                    <DialogButton
+                      label={copied ? "Copied!" : "Copy Link"}
+                      variant={copied ? "success" : "secondary"}
+                      fullWidth
+                      onPress={handleCopy}
+                      icon={
+                        copied ? (
+                          <CheckIcon
+                            size={15}
+                            color={isDark ? "#34d399" : "#047857"}
+                            weight="bold"
+                          />
+                        ) : (
+                          <CopyIcon
+                            size={15}
+                            color={isDark ? "#e2e8f0" : "#374151"}
+                            weight="bold"
+                          />
+                        )
+                      }
+                    />
+                    <DialogButton
+                      label="Open Link"
+                      variant="primary"
+                      fullWidth
+                      onPress={handleOpen}
+                      icon={
+                        <ArrowSquareOutIcon
+                          size={15}
+                          color="#ffffff"
+                          weight="bold"
+                        />
+                      }
+                    />
+                  </View>
+                }
               >
-                <Pressable className="w-[90%] self-center rounded-xl bg-white p-4 dark:bg-slate-800">
+                <View className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 dark:border-neutral-800 dark:bg-neutral-950">
                   <Text
-                    className="font-display mb-3 text-sm text-wrap text-gray-500 dark:text-neutral-100"
-                    numberOfLines={2}
+                    className="font-mono text-xs leading-4 text-neutral-700 dark:text-neutral-300"
+                    numberOfLines={3}
                     ellipsizeMode="middle"
+                    selectable
                   >
                     {activeHref}
                   </Text>
+                </View>
+              </Dialog>
 
-                  {copied ? (
-                    <Text className="font-display text-center text-sm text-green-600 dark:text-green-400">
-                      Copied!
-                    </Text>
-                  ) : (
-                    <View className="flex w-full flex-row justify-between">
-                      <Pressable
-                        onPress={handleCopy}
-                        className="w-44 items-center self-center rounded-lg bg-gray-300 py-3 active:bg-gray-200 dark:bg-neutral-700 dark:active:bg-neutral-600"
-                        style={{
-                          alignSelf: "center",
-                        }}
-                      >
-                        <Text className="font-display text-md text-center text-gray-800 dark:text-neutral-100">
-                          Copy Link
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={handleOpen}
-                        className="w-44 items-center self-center rounded-lg bg-gray-300 py-3 active:bg-gray-200 dark:bg-neutral-700 dark:active:bg-neutral-600"
-                        style={{
-                          alignSelf: "center",
-                        }}
-                      >
-                        <Text className="font-display text-md text-center text-gray-800 dark:text-neutral-100">
-                          Open Link
-                        </Text>
-                      </Pressable>
-                    </View>
-                  )}
-                </Pressable>
-              </Pressable>
-            </Modal>
+              {/* Global confirmation / alert dialog */}
+              <ConfirmDialog
+                visible={dialogConfig !== null}
+                title={dialogConfig?.title ?? ""}
+                message={dialogConfig?.message}
+                variant={dialogConfig?.variant}
+                confirmLabel={dialogConfig?.confirmLabel}
+                cancelLabel={dialogConfig?.cancelLabel}
+                dismissOnBackdropPress={dialogConfig?.dismissOnBackdropPress}
+                onConfirm={handleDialogConfirm}
+                onCancel={handleDialogCancel}
+              />
 
-            {/* Search modal — only mounted when active */}
-            {searchCourseId !== null && (
-              <SearchModal courseId={searchCourseId} onClose={closeSearch} />
-            )}
+              {/* Search modal — only mounted when active */}
+              {searchCourseId !== null && (
+                <SearchModal courseId={searchCourseId} onClose={closeSearch} />
+              )}
 
-            {viewedImage !== null && (
-              <ImageViewer image={viewedImage} onClose={closeImage} />
-            )}
-          </SearchQueryContext.Provider>
-        </ImageViewerContext.Provider>
-      </SearchModalContext.Provider>
-    </LinkTextContext.Provider>
+              {viewedImage !== null && (
+                <ImageViewer image={viewedImage} onClose={closeImage} />
+              )}
+            </SearchQueryContext.Provider>
+          </ImageViewerContext.Provider>
+        </SearchModalContext.Provider>
+      </LinkTextContext.Provider>
+    </DialogContext.Provider>
   );
 }

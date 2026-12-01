@@ -9,7 +9,6 @@ import {
 } from "phosphor-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -32,6 +31,7 @@ import {
   type ThemePreference,
 } from "@/src/lib/storage";
 import { useApiKey } from "@/src/providers/keyProvider";
+import { useDialog } from "@/src/providers/modalProvider";
 import { useNotificationSync } from "@/src/providers/notificationProvider";
 
 const DEV_UNLOCK_TAPS = 15;
@@ -83,6 +83,7 @@ export default function SettingsScreen() {
   );
 
   const { clearApiKey } = useApiKey();
+  const { showDialog } = useDialog();
   const { updateSyncSettings } = useNotificationSync();
 
   const [notifSettings, setNotifSettings] = useState(getNotificationSettings);
@@ -140,25 +141,21 @@ export default function SettingsScreen() {
   );
 
   const handleLogoutPress = useCallback(() => {
-    Alert.alert(
-      "Log out?",
-      "You will need to re-enter your EdSTEM API key to sign back in.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Log out",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await clearApiKey();
-            } catch (e) {
-              console.error("Error clearing API key:", e);
-            }
-          },
-        },
-      ],
-    );
-  }, [clearApiKey]);
+    showDialog({
+      title: "Log out?",
+      message: "You will need to re-enter your EdSTEM API key to sign back in.",
+      variant: "destructive",
+      confirmLabel: "Log out",
+      cancelLabel: "Cancel",
+      onConfirm: async () => {
+        try {
+          await clearApiKey();
+        } catch (e) {
+          console.error("Error clearing API key:", e);
+        }
+      },
+    });
+  }, [clearApiKey, showDialog]);
 
   const iconColor = isDark ? "#e5e5e5" : "#262626";
   const mutedIconColor = isDark ? "#a3a3a3" : "#737373";

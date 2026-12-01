@@ -9,7 +9,6 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -21,6 +20,10 @@ import {
 import { useMMKVBoolean } from "react-native-mmkv";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUniwind } from "uniwind";
+import {
+  ConfirmDialog,
+  type ConfirmDialogConfig,
+} from "@/src/components/Dialog";
 import {
   buildVisibilityOptions,
   formatVisibilityShortLabel,
@@ -83,6 +86,7 @@ import {
 } from "@/src/lib/storage";
 import type { ThreadDetail } from "@/src/lib/thread-detail";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
+import { useDialog } from "@/src/providers/modalProvider";
 import { useNetwork } from "@/src/providers/networkProvider";
 
 export type CommentComposerTarget =
@@ -118,6 +122,7 @@ export default function CommentComposerModal({
   const { theme } = useUniwind();
   const isDark = theme === "dark";
   const { isOnline } = useNetwork();
+  const { showDialog } = useDialog();
   const { isWide } = useCourseLayout();
   const isWideRef = useRef(isWide);
   isWideRef.current = isWide;
@@ -196,6 +201,8 @@ export default function CommentComposerModal({
   const [openDropdown, setOpenDropdown] = useState<
     "type" | "visibility" | null
   >(null);
+  const [confirmDialog, setConfirmDialog] =
+    useState<ConfirmDialogConfig | null>(null);
   const submittedRef = useRef(false);
   const initializedRef = useRef(false);
   const mountedRef = useRef(true);
@@ -218,6 +225,7 @@ export default function CommentComposerModal({
     submittedRef.current = false;
     setErrorMessage(null);
     setOpenDropdown(null);
+    setConfirmDialog(null);
     setActiveFormats(EMPTY_ACTIVE_FORMATS);
     setEditorViewMode(
       experimentalWysiwyg ? "preview" : isWideRef.current ? "both" : "raw",
@@ -412,22 +420,18 @@ export default function CommentComposerModal({
       onClose();
       return;
     }
-    Alert.alert(
-      "Discard draft?",
-      "Your unsaved changes will be permanently deleted.",
-      [
-        { text: "Keep editing", style: "cancel" },
-        {
-          text: "Discard",
-          style: "destructive",
-          onPress: () => {
-            submittedRef.current = true;
-            deleteDraft(draftKey);
-            onClose();
-          },
-        },
-      ],
-    );
+    setConfirmDialog({
+      title: "Discard draft?",
+      message: "Your unsaved changes will be permanently deleted.",
+      variant: "destructive",
+      confirmLabel: "Discard",
+      cancelLabel: "Keep editing",
+      onConfirm: () => {
+        submittedRef.current = true;
+        deleteDraft(draftKey);
+        onClose();
+      },
+    });
   };
 
   const handleBodyChange = (
@@ -587,10 +591,30 @@ export default function CommentComposerModal({
               draftKey,
             });
             if (!notified) {
-              Alert.alert(
-                `Failed to send ${actionLabel}`,
-                "Network failed after 3 retries. Your message has been returned to drafts.",
-              );
+              const failureTitle = `Failed to send ${actionLabel}`;
+              const failureMessage =
+                "Network failed after 3 retries. Your message has been returned to drafts.";
+              if (mountedRef.current) {
+                await new Promise<void>((resolve) => {
+                  setConfirmDialog({
+                    title: failureTitle,
+                    message: failureMessage,
+                    variant: "destructive",
+                    confirmLabel: "OK",
+                    cancelLabel: null,
+                    onConfirm: resolve,
+                    onCancel: resolve,
+                  });
+                });
+              } else {
+                showDialog({
+                  title: failureTitle,
+                  message: failureMessage,
+                  variant: "destructive",
+                  confirmLabel: "OK",
+                  cancelLabel: null,
+                });
+              }
             }
           },
         },
@@ -641,19 +665,16 @@ export default function CommentComposerModal({
     if (target.mode === "edit") {
       const kindLabel =
         target.existingComment.type === "answer" ? "answer" : "comment";
-      Alert.alert(
-        `Send ${kindLabel} edit?`,
-        `Update your ${kindLabel} with these changes?`,
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Send",
-            onPress: () => {
-              void executeSubmit();
-            },
-          },
-        ],
-      );
+      setConfirmDialog({
+        title: `Update ${kindLabel}?`,
+        message: `Update your ${kindLabel} with these changes?`,
+        variant: "default",
+        confirmLabel: "Update",
+        cancelLabel: "Cancel",
+        onConfirm: () => {
+          void executeSubmit();
+        },
+      });
       return;
     }
 
@@ -667,36 +688,46 @@ export default function CommentComposerModal({
       const author = parentComment.is_anonymous
         ? "Anonymous"
         : (parentAuthorName ?? "this comment");
-      Alert.alert(
-        "Send reply?",
-        `Send your reply to ${author}${visibilityNote}?`,
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Reply",
-            onPress: () => {
-              void executeSubmit();
-            },
-          },
-        ],
-      );
+      setConfirmDialog({
+        title: "Send reply?",
+        message: `Send your reply to ${author}${visibilityNote}?`,
+        variant: "default",
+        confirmLabel: "Reply",
+        cancelLabel: "Cancel",
+        onConfirm: () => {
+          void executeSubmit();
+        },
+      });
       return;
     }
 
     const isAnswer = commentType === "answer";
-    Alert.alert(
-      isAnswer ? "Post answer?" : "Post comment?",
-      `Post your ${isAnswer ? "answer" : "comment"} on #${thread.number}${visibilityNote}?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: isAnswer ? "Answer" : "Comment",
-          onPress: () => {
-            void executeSubmit();
-          },
-        },
-      ],
-    );
+    setConfirmDialog({
+      title: isAnswer ? "Post answer?" : "Post comment?",
+      message: `Post your ${isAnswer ? "answer" : "comment"} on #${thread.number}${visibilityNote}?`,
+      variant: "default",
+      confirmLabel: isAnswer ? "Answer" : "Comment",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        void executeSubmit();
+      },
+    });
+  };
+
+  const handleDialogConfirm = () => {
+    const current = confirmDialog;
+    setConfirmDialog(null);
+    current?.onConfirm?.();
+  };
+
+  const handleDialogCancel = () => {
+    const current = confirmDialog;
+    setConfirmDialog(null);
+    if (current?.onCancel) {
+      current.onCancel();
+    } else if (current?.cancelLabel === null) {
+      current.onConfirm?.();
+    }
   };
 
   const iconColor = isDark ? "#f1f5f9" : "#111827";
@@ -1106,6 +1137,18 @@ export default function CommentComposerModal({
             />
           </View>
         </ScrollView>
+
+        <ConfirmDialog
+          visible={confirmDialog !== null}
+          title={confirmDialog?.title ?? ""}
+          message={confirmDialog?.message}
+          variant={confirmDialog?.variant}
+          confirmLabel={confirmDialog?.confirmLabel}
+          cancelLabel={confirmDialog?.cancelLabel}
+          dismissOnBackdropPress={confirmDialog?.dismissOnBackdropPress}
+          onConfirm={handleDialogConfirm}
+          onCancel={handleDialogCancel}
+        />
       </KeyboardAvoidingView>
     </Modal>
   );

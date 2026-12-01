@@ -4,22 +4,18 @@ import {
   TrashIcon,
   XIcon,
 } from "phosphor-react-native";
-import { useRef } from "react";
-import {
-  Alert,
-  FlatList,
-  Modal,
-  Platform,
-  Pressable,
-  Text,
-  View,
-} from "react-native";
+import { useRef, useState } from "react";
+import { FlatList, Modal, Platform, Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUniwind } from "uniwind";
+import {
+  ConfirmDialog,
+  type ConfirmDialogConfig,
+} from "@/src/components/Dialog";
 import { clearCourseDrafts, type Draft, deleteDraft } from "@/src/lib/drafts";
 import { edXmlToPlaintext } from "@/src/lib/edDocument";
 
@@ -115,9 +111,11 @@ function getDraftMeta(draft: Draft): {
 function SwipeableDraftRow({
   draft,
   onSelect,
+  onRequestDelete,
 }: {
   draft: Draft;
   onSelect: (draft: Draft) => void;
+  onRequestDelete: (draft: Draft, onReset: () => void) => void;
 }) {
   const swipeableRef = useRef<SwipeableMethods>(null);
   const confirmingRef = useRef(false);
@@ -126,24 +124,10 @@ function SwipeableDraftRow({
   const confirmDelete = () => {
     if (confirmingRef.current) return;
     confirmingRef.current = true;
-    Alert.alert("Delete draft?", "This draft will be permanently removed.", [
-      {
-        text: "Cancel",
-        style: "cancel",
-        onPress: () => {
-          confirmingRef.current = false;
-          swipeableRef.current?.close();
-        },
-      },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          confirmingRef.current = false;
-          deleteDraft(draft.key);
-        },
-      },
-    ]);
+    onRequestDelete(draft, () => {
+      confirmingRef.current = false;
+      swipeableRef.current?.close();
+    });
   };
 
   return (
@@ -214,20 +198,45 @@ export default function DraftsModal({
   const { theme } = useUniwind();
   const isDark = theme === "dark";
   const iconColor = isDark ? "#f1f5f9" : "#111827";
+  const [confirmDialog, setConfirmDialog] =
+    useState<ConfirmDialogConfig | null>(null);
+
+  const handleRequestDeleteDraft = (draft: Draft, onReset: () => void) => {
+    setConfirmDialog({
+      title: "Delete draft?",
+      message: "This draft will be permanently removed.",
+      variant: "destructive",
+      confirmLabel: "Delete",
+      cancelLabel: "Cancel",
+      onCancel: onReset,
+      onConfirm: () => {
+        onReset();
+        deleteDraft(draft.key);
+      },
+    });
+  };
 
   const handleClearAll = () => {
-    Alert.alert(
-      "Clear all drafts?",
-      `Delete all ${drafts.length} saved drafts in this course?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Clear All",
-          style: "destructive",
-          onPress: () => clearCourseDrafts(courseId),
-        },
-      ],
-    );
+    setConfirmDialog({
+      title: "Clear all drafts?",
+      message: `Delete all ${drafts.length} saved drafts in this course?`,
+      variant: "destructive",
+      confirmLabel: "Clear All",
+      cancelLabel: "Cancel",
+      onConfirm: () => clearCourseDrafts(courseId),
+    });
+  };
+
+  const handleDialogConfirm = () => {
+    const current = confirmDialog;
+    setConfirmDialog(null);
+    current?.onConfirm?.();
+  };
+
+  const handleDialogCancel = () => {
+    const current = confirmDialog;
+    setConfirmDialog(null);
+    current?.onCancel?.();
   };
 
   return (
@@ -305,7 +314,11 @@ export default function DraftsModal({
               keyExtractor={(item) => item.key}
               contentContainerStyle={{ padding: 12, gap: 10 }}
               renderItem={({ item }) => (
-                <SwipeableDraftRow draft={item} onSelect={onSelectDraft} />
+                <SwipeableDraftRow
+                  draft={item}
+                  onSelect={onSelectDraft}
+                  onRequestDelete={handleRequestDeleteDraft}
+                />
               )}
               ListFooterComponent={
                 <Text className="font-display pt-2 text-center text-xs text-gray-400 dark:text-neutral-500">
@@ -314,6 +327,17 @@ export default function DraftsModal({
               }
             />
           )}
+
+          <ConfirmDialog
+            visible={confirmDialog !== null}
+            title={confirmDialog?.title ?? ""}
+            message={confirmDialog?.message}
+            variant={confirmDialog?.variant}
+            confirmLabel={confirmDialog?.confirmLabel}
+            cancelLabel={confirmDialog?.cancelLabel}
+            onConfirm={handleDialogConfirm}
+            onCancel={handleDialogCancel}
+          />
         </View>
       </GestureHandlerRootView>
     </Modal>

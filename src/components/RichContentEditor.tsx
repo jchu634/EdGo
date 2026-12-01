@@ -36,9 +36,6 @@ import {
 } from "react";
 import {
   Keyboard,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -57,6 +54,7 @@ import {
 import { useUniwind } from "uniwind";
 import CodeEditorBlock from "@/src/components/CodeEditorBlock";
 import ContentImage from "@/src/components/ContentImage";
+import { Dialog, DialogButton } from "@/src/components/Dialog";
 import FileComponent from "@/src/components/FileComponent";
 import {
   InlineDropdownMenu,
@@ -1491,7 +1489,6 @@ export default function RichContentEditor({
     );
   }, [langModal]);
 
-  const iconColor = isDark ? "#f1f5f9" : "#111827";
   const removeIconColor = isDark ? "#cbd5e1" : "#475569";
 
   return (
@@ -2224,417 +2221,298 @@ export default function RichContentEditor({
         )}
       </View>
 
-      {/* Link editor modal */}
-      <Modal
+      {/* Link editor dialog */}
+      <Dialog
         visible={linkModal !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setLinkModal(null)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          className="flex-1 items-center justify-center bg-black/50 px-5"
-        >
-          <View className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-900">
-            <View className="mb-3 flex-row items-center justify-between">
-              <Text className="font-display-bold text-base text-gray-900 dark:text-slate-100">
-                {linkModal?.isEdit ? "Edit Link" : "Insert Link"}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close link dialog"
-                onPress={() => setLinkModal(null)}
-                className="rounded-lg p-1 active:bg-gray-100 dark:active:bg-neutral-800"
-              >
-                <XIcon size={18} color={iconColor} />
-              </Pressable>
-            </View>
-
-            <View className="gap-y-3">
-              {!linkModal?.isEdit && (
-                <View className="gap-y-1">
-                  <Text className="font-display-semibold text-xs text-gray-500 uppercase dark:text-neutral-400">
-                    Link Text
-                  </Text>
-                  <TextInput
-                    value={linkModal?.text ?? ""}
-                    onChangeText={(text) =>
-                      setLinkModal((prev) =>
-                        prev ? { ...prev, text, error: null } : prev,
-                      )
-                    }
-                    placeholder="Optional display text"
-                    placeholderTextColor={palette.muted}
-                    className="font-display rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
-                  />
-                </View>
-              )}
-
-              <View className="gap-y-1">
-                <Text className="font-display-semibold text-xs text-gray-500 uppercase dark:text-neutral-400">
-                  URL
-                </Text>
-                <TextInput
-                  value={linkModal?.href ?? ""}
-                  onChangeText={(href) =>
-                    setLinkModal((prev) =>
-                      prev ? { ...prev, href, error: null } : prev,
-                    )
-                  }
-                  placeholder="https://example.com"
-                  placeholderTextColor={palette.muted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  autoFocus
-                  className="font-mono rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
-                />
-              </View>
-
-              {linkModal?.error && (
-                <Text className="font-display text-xs text-red-600 dark:text-red-400">
-                  {linkModal.error}
-                </Text>
-              )}
-
-              <View className="mt-1 flex-row items-center justify-between">
-                {linkModal?.isEdit ? (
-                  <Pressable
-                    onPress={handleRemoveLink}
-                    className="flex-row items-center justify-center gap-x-1 rounded-lg px-2.5 py-2 active:bg-red-50 dark:active:bg-red-950"
-                  >
-                    <TrashIcon size={15} color="#ef4444" />
-                    <Text
-                      className="font-display-semibold text-center text-xs leading-4 text-red-600 dark:text-red-400"
-                      style={{ includeFontPadding: false }}
-                    >
-                      Remove
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <View />
-                )}
-
-                <View className="flex-row items-center gap-x-2">
-                  <Pressable
-                    onPress={() => setLinkModal(null)}
-                    className="items-center justify-center rounded-xl border border-gray-300 px-3.5 py-2 active:bg-gray-100 dark:border-neutral-700 dark:active:bg-neutral-800"
-                  >
-                    <Text
-                      className="font-display-semibold text-center text-xs leading-4 text-gray-700 dark:text-slate-300"
-                      style={{ includeFontPadding: false }}
-                    >
-                      Cancel
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={handleSaveLink}
-                    className="items-center justify-center rounded-xl bg-[#70069e] px-4 py-2 active:bg-purple-900"
-                  >
-                    <Text
-                      className="font-display-semibold text-center text-xs leading-4 text-white"
-                      style={{ includeFontPadding: false }}
-                    >
-                      {linkModal?.isEdit ? "Save" : "Insert"}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Video editor modal */}
-      <Modal
-        visible={videoModal !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setVideoModal(null)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          className="flex-1 items-center justify-center bg-black/50 px-5"
-        >
-          <View className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-900">
-            <View className="mb-3 flex-row items-center justify-between">
-              <Text className="font-display-bold text-base text-gray-900 dark:text-slate-100">
-                {videoModal?.editVideoBlockId ? "Edit Video" : "Insert Video"}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close video dialog"
-                onPress={() => setVideoModal(null)}
-                className="rounded-lg p-1 active:bg-gray-100 dark:active:bg-neutral-800"
-              >
-                <XIcon size={18} color={iconColor} />
-              </Pressable>
-            </View>
-
-            <View className="gap-y-3">
-              <View className="gap-y-1">
-                <Text className="font-display-semibold text-xs text-gray-500 uppercase dark:text-neutral-400">
-                  Video URL
-                </Text>
-                <TextInput
-                  value={videoModal?.src ?? ""}
-                  onChangeText={(src) =>
-                    setVideoModal((prev) =>
-                      prev ? { ...prev, src, error: null } : prev,
-                    )
-                  }
-                  placeholder="https://www.youtube.com/watch?v=..."
-                  placeholderTextColor={palette.muted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  autoFocus
-                  className="font-mono rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
-                />
-              </View>
-
-              {videoModal?.error && (
-                <Text className="font-display text-xs text-red-600 dark:text-red-400">
-                  {videoModal.error}
-                </Text>
-              )}
-
-              <View className="mt-1 flex-row items-center justify-end gap-x-2">
-                <Pressable
-                  onPress={() => setVideoModal(null)}
-                  className="items-center justify-center rounded-xl border border-gray-300 px-3.5 py-2 active:bg-gray-100 dark:border-neutral-700 dark:active:bg-neutral-800"
-                >
-                  <Text
-                    className="font-display-semibold text-center text-xs leading-4 text-gray-700 dark:text-slate-300"
-                    style={{ includeFontPadding: false }}
-                  >
-                    Cancel
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={handleSaveVideo}
-                  className="items-center justify-center rounded-xl bg-[#70069e] px-4 py-2 active:bg-purple-900"
-                >
-                  <Text
-                    className="font-display-semibold text-center text-xs leading-4 text-white"
-                    style={{ includeFontPadding: false }}
-                  >
-                    {videoModal?.editVideoBlockId ? "Save" : "Insert"}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* LaTeX equation modal with live native EnrichedMarkdownText RaTeX preview */}
-      <Modal
-        visible={mathModal !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setMathModal(null)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          className="flex-1 items-center justify-center bg-black/50 px-5"
-        >
-          <View className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-900">
-            <View className="mb-3 flex-row items-center justify-between">
-              <Text className="font-display-bold text-base text-gray-900 dark:text-slate-100">
-                {mathModal?.editMathBlockId
-                  ? "Edit LaTeX Equation"
-                  : "Insert LaTeX Equation"}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close equation dialog"
-                onPress={() => setMathModal(null)}
-                className="rounded-lg p-1 active:bg-gray-100 dark:active:bg-neutral-800"
-              >
-                <XIcon size={18} color={iconColor} />
-              </Pressable>
-            </View>
-
-            <View className="gap-y-3">
-              {/* Live native RaTeX preview via EnrichedMarkdownText */}
-              <View className="min-h-16 items-center justify-center rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-3 dark:border-purple-900 dark:bg-purple-950/30">
-                <LatexPreview
-                  latex={mathModal?.latex ?? ""}
-                  markdownStyle={readerMarkdownStyle}
-                  showHint
-                  fullWidth
-                />
-              </View>
-
-              {/* Quick symbol chips */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                keyboardShouldPersistTaps="always"
-                contentContainerStyle={{ gap: 6 }}
-              >
-                {QUICK_MATH_SNIPPETS.map((chip) => (
-                  <Pressable
-                    key={chip.label}
-                    onPress={() =>
-                      setMathModal((prev) =>
-                        prev
-                          ? { ...prev, latex: `${prev.latex}${chip.insert}` }
-                          : prev,
-                      )
-                    }
-                    className="rounded-lg border border-gray-300 bg-gray-50 px-2.5 py-1 active:bg-purple-100 dark:border-neutral-700 dark:bg-neutral-800 dark:active:bg-purple-950"
-                  >
-                    <Text className="font-mono text-xs text-gray-800 dark:text-slate-200">
-                      {chip.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-
-              <TextInput
-                value={mathModal?.latex ?? ""}
-                onChangeText={(latex) =>
-                  setMathModal((prev) => (prev ? { ...prev, latex } : prev))
-                }
-                placeholder="e.g. x^2 + y^2 = r^2"
-                placeholderTextColor={palette.muted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                multiline
-                autoFocus
-                className="font-mono min-h-16 rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
-                textAlignVertical="top"
+        onClose={() => setLinkModal(null)}
+        title={linkModal?.isEdit ? "Edit Link" : "Insert Link"}
+        closeLabel="Close link dialog"
+        footer={
+          <View className="flex-row items-center justify-between">
+            {linkModal?.isEdit ? (
+              <DialogButton
+                label="Remove"
+                variant="destructive-ghost"
+                onPress={handleRemoveLink}
+                icon={<TrashIcon size={15} color="#ef4444" />}
               />
+            ) : (
+              <View />
+            )}
 
-              <View className="mt-1 flex-row items-center justify-end gap-x-2">
-                <Pressable
-                  onPress={() => setMathModal(null)}
-                  className="items-center justify-center rounded-xl border border-gray-300 px-3.5 py-2 active:bg-gray-100 dark:border-neutral-700 dark:active:bg-neutral-800"
-                >
-                  <Text
-                    className="font-display-semibold text-center text-xs leading-4 text-gray-700 dark:text-slate-300"
-                    style={{ includeFontPadding: false }}
-                  >
-                    Cancel
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={handleSaveMath}
-                  className="items-center justify-center rounded-xl bg-[#70069e] px-4 py-2 active:bg-purple-900"
-                >
-                  <Text
-                    className="font-display-semibold text-center text-xs leading-4 text-white"
-                    style={{ includeFontPadding: false }}
-                  >
-                    {mathModal?.editMathBlockId ? "Update" : "Insert"}
-                  </Text>
-                </Pressable>
-              </View>
+            <View className="flex-row items-center gap-x-2">
+              <DialogButton
+                label="Cancel"
+                variant="secondary"
+                onPress={() => setLinkModal(null)}
+              />
+              <DialogButton
+                label={linkModal?.isEdit ? "Save" : "Insert"}
+                variant="primary"
+                onPress={handleSaveLink}
+              />
             </View>
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Code block language picker modal */}
-      <Modal
-        visible={langModal !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setLangModal(null)}
+        }
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          className="flex-1 items-center justify-center bg-black/50 px-5"
-        >
-          <View className="max-h-[70%] w-full max-w-sm rounded-2xl border border-gray-200 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-900">
-            <View className="mb-3 flex-row items-center justify-between">
-              <Text className="font-display-bold text-base text-gray-900 dark:text-slate-100">
-                Code Language
+        <View className="gap-y-3">
+          {!linkModal?.isEdit && (
+            <View className="gap-y-1">
+              <Text className="font-display-semibold text-xs uppercase text-neutral-500 dark:text-neutral-400">
+                Link Text
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close language picker"
-                onPress={() => setLangModal(null)}
-                className="rounded-lg p-1 active:bg-gray-100 dark:active:bg-neutral-800"
-              >
-                <XIcon size={18} color={iconColor} />
-              </Pressable>
+              <TextInput
+                value={linkModal?.text ?? ""}
+                onChangeText={(text) =>
+                  setLinkModal((prev) =>
+                    prev ? { ...prev, text, error: null } : prev,
+                  )
+                }
+                placeholder="Optional display text"
+                placeholderTextColor={palette.muted}
+                className="font-display rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
+              />
             </View>
+          )}
 
+          <View className="gap-y-1">
+            <Text className="font-display-semibold text-xs uppercase text-neutral-500 dark:text-neutral-400">
+              URL
+            </Text>
             <TextInput
-              value={langModal?.query ?? ""}
-              onChangeText={(query) =>
-                setLangModal((prev) => (prev ? { ...prev, query } : prev))
+              value={linkModal?.href ?? ""}
+              onChangeText={(href) =>
+                setLinkModal((prev) =>
+                  prev ? { ...prev, href, error: null } : prev,
+                )
               }
-              placeholder="Search languages..."
+              placeholder="https://example.com"
               placeholderTextColor={palette.muted}
               autoCapitalize="none"
               autoCorrect={false}
-              className="font-display mb-2.5 rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
+              keyboardType="url"
+              autoFocus
+              className="font-mono rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
             />
+          </View>
 
-            <ScrollView
-              showsVerticalScrollIndicator
-              keyboardShouldPersistTaps="handled"
-            >
-              {filteredLanguages.map((opt) => {
-                const selected = (langModal?.currentLang || "txt") === opt.code;
-                return (
-                  <Pressable
-                    key={opt.code}
-                    onPress={() => {
-                      if (!langModal) return;
-                      const nextLang = opt.code === "txt" ? "" : opt.code;
-                      const nextBlocks = blocksRef.current.map((b) =>
-                        b.id === langModal.blockId && b.kind === "codeblock"
-                          ? {
-                              ...b,
-                              language: nextLang,
-                              runnable: isLangRunnable(nextLang)
-                                ? b.runnable
-                                : false,
-                            }
-                          : b,
-                      );
-                      commitBlocks(nextBlocks, true);
-                      setLangModal(null);
-                    }}
-                    className={`flex-row items-center justify-between rounded-xl px-3 py-2.5 ${
+          {linkModal?.error && (
+            <Text className="font-display text-xs text-red-600 dark:text-red-400">
+              {linkModal.error}
+            </Text>
+          )}
+        </View>
+      </Dialog>
+
+      {/* Video editor dialog */}
+      <Dialog
+        visible={videoModal !== null}
+        onClose={() => setVideoModal(null)}
+        title={videoModal?.editVideoBlockId ? "Edit Video" : "Insert Video"}
+        closeLabel="Close video dialog"
+        footer={
+          <View className="flex-row items-center justify-end gap-x-2">
+            <DialogButton
+              label="Cancel"
+              variant="secondary"
+              onPress={() => setVideoModal(null)}
+            />
+            <DialogButton
+              label={videoModal?.editVideoBlockId ? "Save" : "Insert"}
+              variant="primary"
+              onPress={handleSaveVideo}
+            />
+          </View>
+        }
+      >
+        <View className="gap-y-3">
+          <View className="gap-y-1">
+            <Text className="font-display-semibold text-xs uppercase text-neutral-500 dark:text-neutral-400">
+              Video URL
+            </Text>
+            <TextInput
+              value={videoModal?.src ?? ""}
+              onChangeText={(src) =>
+                setVideoModal((prev) =>
+                  prev ? { ...prev, src, error: null } : prev,
+                )
+              }
+              placeholder="https://www.youtube.com/watch?v=..."
+              placeholderTextColor={palette.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              autoFocus
+              className="font-mono rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
+            />
+          </View>
+
+          {videoModal?.error && (
+            <Text className="font-display text-xs text-red-600 dark:text-red-400">
+              {videoModal.error}
+            </Text>
+          )}
+        </View>
+      </Dialog>
+
+      {/* LaTeX equation dialog with live native EnrichedMarkdownText RaTeX preview */}
+      <Dialog
+        visible={mathModal !== null}
+        onClose={() => setMathModal(null)}
+        title={
+          mathModal?.editMathBlockId
+            ? "Edit LaTeX Equation"
+            : "Insert LaTeX Equation"
+        }
+        closeLabel="Close equation dialog"
+        footer={
+          <View className="flex-row items-center justify-end gap-x-2">
+            <DialogButton
+              label="Cancel"
+              variant="secondary"
+              onPress={() => setMathModal(null)}
+            />
+            <DialogButton
+              label={mathModal?.editMathBlockId ? "Update" : "Insert"}
+              variant="primary"
+              onPress={handleSaveMath}
+            />
+          </View>
+        }
+      >
+        <View className="gap-y-3">
+          {/* Live native RaTeX preview via EnrichedMarkdownText */}
+          <View className="min-h-16 items-center justify-center rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-3 dark:border-purple-900 dark:bg-purple-950/30">
+            <LatexPreview
+              latex={mathModal?.latex ?? ""}
+              markdownStyle={readerMarkdownStyle}
+              showHint
+              fullWidth
+            />
+          </View>
+
+          {/* Quick symbol chips */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="always"
+            contentContainerStyle={{ gap: 6 }}
+          >
+            {QUICK_MATH_SNIPPETS.map((chip) => (
+              <Pressable
+                key={chip.label}
+                onPress={() =>
+                  setMathModal((prev) =>
+                    prev
+                      ? { ...prev, latex: `${prev.latex}${chip.insert}` }
+                      : prev,
+                  )
+                }
+                className="rounded-lg border border-neutral-300 bg-neutral-50 px-2.5 py-1 active:bg-purple-100 dark:border-neutral-700 dark:bg-neutral-800 dark:active:bg-purple-950"
+              >
+                <Text className="font-mono text-xs text-neutral-800 dark:text-slate-200">
+                  {chip.label}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+
+          <TextInput
+            value={mathModal?.latex ?? ""}
+            onChangeText={(latex) =>
+              setMathModal((prev) => (prev ? { ...prev, latex } : prev))
+            }
+            placeholder="e.g. x^2 + y^2 = r^2"
+            placeholderTextColor={palette.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            multiline
+            autoFocus
+            className="font-mono min-h-16 rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
+            textAlignVertical="top"
+          />
+        </View>
+      </Dialog>
+
+      {/* Code block language picker dialog */}
+      <Dialog
+        visible={langModal !== null}
+        onClose={() => setLangModal(null)}
+        title="Code Language"
+        closeLabel="Close language picker"
+        size="sm"
+        cardClassName="max-h-[70%]"
+      >
+        <TextInput
+          value={langModal?.query ?? ""}
+          onChangeText={(query) =>
+            setLangModal((prev) => (prev ? { ...prev, query } : prev))
+          }
+          placeholder="Search languages..."
+          placeholderTextColor={palette.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          className="font-display mb-2.5 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
+        />
+
+        <ScrollView
+          showsVerticalScrollIndicator
+          keyboardShouldPersistTaps="handled"
+        >
+          {filteredLanguages.map((opt) => {
+            const selected = (langModal?.currentLang || "txt") === opt.code;
+            return (
+              <Pressable
+                key={opt.code}
+                onPress={() => {
+                  if (!langModal) return;
+                  const nextLang = opt.code === "txt" ? "" : opt.code;
+                  const nextBlocks = blocksRef.current.map((b) =>
+                    b.id === langModal.blockId && b.kind === "codeblock"
+                      ? {
+                          ...b,
+                          language: nextLang,
+                          runnable: isLangRunnable(nextLang)
+                            ? b.runnable
+                            : false,
+                        }
+                      : b,
+                  );
+                  commitBlocks(nextBlocks, true);
+                  setLangModal(null);
+                }}
+                className={`flex-row items-center justify-between rounded-xl px-3 py-2.5 ${
+                  selected
+                    ? "bg-purple-50 dark:bg-purple-950/60"
+                    : "active:bg-neutral-100 dark:active:bg-neutral-800"
+                }`}
+              >
+                <View className="flex-row items-center gap-x-2">
+                  <Text
+                    className={`font-display-semibold text-sm ${
                       selected
-                        ? "bg-purple-50 dark:bg-purple-950/60"
-                        : "active:bg-gray-100 dark:active:bg-neutral-800"
+                        ? "text-[#70069e] dark:text-purple-300"
+                        : "text-neutral-900 dark:text-slate-100"
                     }`}
                   >
-                    <View className="flex-row items-center gap-x-2">
-                      <Text
-                        className={`font-display-semibold text-sm ${
-                          selected
-                            ? "text-[#70069e] dark:text-purple-300"
-                            : "text-gray-900 dark:text-slate-100"
-                        }`}
-                      >
-                        {opt.label}
-                      </Text>
-                      <Text className="font-mono text-xs text-gray-400 dark:text-neutral-500">
-                        {opt.code}
-                      </Text>
-                    </View>
-                    {selected && (
-                      <CheckIcon
-                        size={16}
-                        color={isDark ? "#c084fc" : "#70069e"}
-                        weight="bold"
-                      />
-                    )}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+                    {opt.label}
+                  </Text>
+                  <Text className="font-mono text-xs text-neutral-400 dark:text-neutral-500">
+                    {opt.code}
+                  </Text>
+                </View>
+                {selected && (
+                  <CheckIcon
+                    size={16}
+                    color={isDark ? "#c084fc" : "#70069e"}
+                    weight="bold"
+                  />
+                )}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </Dialog>
     </View>
   );
 }

@@ -2,7 +2,6 @@ import "@/global.css";
 import { useRouter } from "expo-router";
 import { useCallback } from "react";
 import {
-  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -21,11 +20,13 @@ import {
   EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
   settings,
 } from "@/src/lib/storage";
+import { useDialog } from "@/src/providers/modalProvider";
 
 export default function DeveloperSettingsScreen() {
   const router = useRouter();
   const { theme } = useUniwind();
   const isDark = theme === "dark";
+  const { showDialog } = useDialog();
 
   const [developerSettings = false, setDeveloperSettings] = useMMKVBoolean(
     DEVELOPER_SETTINGS_KEY,
@@ -53,12 +54,16 @@ export default function DeveloperSettingsScreen() {
       confirmLabel: string,
       onConfirm: () => void,
     ) => {
-      Alert.alert(title, message, [
-        { text: "Cancel", style: "cancel" },
-        { text: confirmLabel, style: "destructive", onPress: onConfirm },
-      ]);
+      showDialog({
+        title,
+        message,
+        variant: "destructive",
+        confirmLabel,
+        cancelLabel: "Cancel",
+        onConfirm,
+      });
     },
-    [],
+    [showDialog],
   );
 
   const switchTrackOff = isDark ? "#3f3f46" : "#d4d4d8";
