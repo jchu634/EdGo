@@ -17,6 +17,7 @@ import {
   Switch,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useMMKVBoolean } from "react-native-mmkv";
@@ -44,7 +45,6 @@ import RichContentEditor, {
   type RichContentEditorHandle,
   RichContentToolbar,
 } from "@/src/components/RichContentEditor";
-import { useKeyboardHeight } from "@/src/hooks/useKeyboardHeight";
 import {
   createDraftId,
   deleteDraft,
@@ -129,6 +129,7 @@ function formatThreadTypeLabel(type: ThreadPostType): string {
 export default function ThreadComposerModal(props: ThreadComposerProps) {
   const { visible, mode, courseId, onClose, onSuccess } = props;
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { theme } = useUniwind();
   const isDark = theme === "dark";
   const db = useDb();
@@ -137,7 +138,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
   const { isWide } = useCourseLayout();
   const isWideRef = useRef(isWide);
   isWideRef.current = isWide;
-  const keyboardHeight = useKeyboardHeight();
 
   const course = useMemo(() => getCachedCourse(courseId), [courseId]);
   const courseRole = useMemo(() => getCachedCourseRole(courseId), [courseId]);
@@ -960,7 +960,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
           className="flex-1"
           stickyHeaderIndices={[1]}
           contentContainerStyle={{
-            paddingBottom: Math.max(160, keyboardHeight + 140),
+            paddingBottom: Math.max(320, Math.round(windowHeight * 0.45)),
           }}
           keyboardShouldPersistTaps="handled"
         >

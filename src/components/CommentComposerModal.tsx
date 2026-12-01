@@ -15,6 +15,7 @@ import {
   Pressable,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useMMKVBoolean } from "react-native-mmkv";
@@ -43,7 +44,6 @@ import RichContentEditor, {
   RichContentToolbar,
 } from "@/src/components/RichContentEditor";
 import type { CommentType } from "@/src/components/ThreadComments";
-import { useKeyboardHeight } from "@/src/hooks/useKeyboardHeight";
 import {
   type CommentPostType,
   deleteDraft,
@@ -119,6 +119,7 @@ export default function CommentComposerModal({
   onSuccess,
 }: CommentComposerModalProps) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { theme } = useUniwind();
   const isDark = theme === "dark";
   const { isOnline } = useNetwork();
@@ -126,7 +127,6 @@ export default function CommentComposerModal({
   const { isWide } = useCourseLayout();
   const isWideRef = useRef(isWide);
   isWideRef.current = isWide;
-  const keyboardHeight = useKeyboardHeight();
 
   const course = useMemo(() => getCachedCourse(courseId), [courseId]);
   const courseRole = useMemo(() => getCachedCourseRole(courseId), [courseId]);
@@ -858,7 +858,7 @@ export default function CommentComposerModal({
           className="flex-1"
           stickyHeaderIndices={[1]}
           contentContainerStyle={{
-            paddingBottom: Math.max(160, keyboardHeight + 140),
+            paddingBottom: Math.max(320, Math.round(windowHeight * 0.45)),
           }}
           keyboardShouldPersistTaps="handled"
         >
