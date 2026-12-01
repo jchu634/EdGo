@@ -76,8 +76,12 @@ function defineBackgroundTask() {
         // Fall back to cached courses
       }
 
-      if (!courses || courses.length === 0)
+      if (!courses || courses.length === 0) {
+        syncWidgetConfig(courses ? { courses: [] } : undefined, {
+          refresh: true,
+        });
         return BackgroundTask.BackgroundTaskResult.Success;
+      }
 
       let canNotify = shouldSendNotification() && !isInSleepHours();
 

@@ -41,7 +41,9 @@ import {
 } from "react";
 import { Uniwind } from "uniwind";
 import {
+  clearCourseCache,
   clearApiKey as clearStoredApiKey,
+  clearThreadCache,
   getApiKey as getStoredApiKey,
   getThemePreference,
   initStorage,
@@ -150,6 +152,12 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
 
   const handleClearApiKey = useCallback(async () => {
     await clearStoredApiKey();
+    try {
+      clearCourseCache();
+      clearThreadCache();
+    } catch {
+      // Storage may not be initialized yet
+    }
     setApiKeyState(null);
     clearAndroidWidgetSession();
   }, []);

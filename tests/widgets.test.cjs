@@ -195,3 +195,14 @@ test("no-ops cleanly on non-Android platforms", async () => {
   assert.equal(calls.refreshWidgets, 0);
   assert.equal(calls.clearSession, 0);
 });
+
+test("syncWidgetConfig forwards an explicit empty courses array to clear native courses", () => {
+  const { widgets, calls, setCachedCourses } = loadWidgetsModule();
+  setCachedCourses([]);
+
+  widgets.syncWidgetConfig({ courses: [] }, { refresh: true });
+
+  assert.equal(calls.syncConfig.length, 1);
+  assert.deepEqual(structuredClone(calls.syncConfig[0].courses), []);
+  assert.equal(calls.refreshWidgets, 1);
+});
