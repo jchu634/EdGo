@@ -282,7 +282,7 @@ export default function WebSnippetEditorBlock({
 }: WebSnippetEditorBlockProps) {
   const { theme } = useUniwind();
   const isDark = theme === "dark";
-  const mutedIconColor = isDark ? "#9ca3af" : "#6b7280";
+  const removeIconColor = isDark ? "#cbd5e1" : "#475569";
 
   const canEdit = !readOnly && editable;
   const tabs = readOnly ? READONLY_TABS : EDITOR_TABS;
@@ -490,9 +490,9 @@ export default function WebSnippetEditorBlock({
                 hitSlop={8}
                 disabled={!editable}
                 onPress={onRemove}
-                className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
+                className="rounded-md p-1 active:bg-gray-200 dark:active:bg-neutral-800"
               >
-                <XIcon size={15} color={mutedIconColor} />
+                <XIcon size={15} color={removeIconColor} weight="bold" />
               </Pressable>
             )}
           </View>
@@ -634,9 +634,9 @@ export default function WebSnippetEditorBlock({
                 accessibilityLabel="Close fullscreen web snippet preview"
                 hitSlop={8}
                 onPress={() => handleSetExpanded(false)}
-                className="rounded p-1 active:bg-gray-200 dark:active:bg-gray-800"
+                className="rounded-md p-1 active:bg-gray-200 dark:active:bg-gray-800"
               >
-                <XIcon size={18} color={mutedIconColor} />
+                <XIcon size={18} color={removeIconColor} weight="bold" />
               </Pressable>
             </View>
           </View>

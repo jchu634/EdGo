@@ -1492,6 +1492,7 @@ export default function RichContentEditor({
   }, [langModal]);
 
   const iconColor = isDark ? "#f1f5f9" : "#111827";
+  const removeIconColor = isDark ? "#cbd5e1" : "#475569";
 
   return (
     <View className="overflow-hidden rounded-xl border border-gray-300 bg-white dark:border-neutral-700 dark:bg-neutral-900">
@@ -1661,9 +1662,13 @@ export default function RichContentEditor({
                             hitSlop={8}
                             disabled={!editable}
                             onPress={() => unwrapSpecialBlock(block.id)}
-                            className="rounded p-0.5 active:bg-slate-200 dark:active:bg-slate-700"
+                            className="rounded-md p-1 active:bg-slate-200 dark:active:bg-slate-700"
                           >
-                            <XIcon size={14} color={palette.muted} />
+                            <XIcon
+                              size={15}
+                              color={removeIconColor}
+                              weight="bold"
+                            />
                           </Pressable>
                         </View>
                         {isRawInputMode ? (
@@ -1788,9 +1793,13 @@ export default function RichContentEditor({
                               );
                               unwrapSpecialBlock(block.id);
                             }}
-                            className="rounded p-0.5"
+                            className="rounded-md p-1 active:bg-black/10 dark:active:bg-white/10"
                           >
-                            <XIcon size={14} color={palette.muted} />
+                            <XIcon
+                              size={15}
+                              color={removeIconColor}
+                              weight="bold"
+                            />
                           </Pressable>
                         </View>
 
@@ -2031,9 +2040,13 @@ export default function RichContentEditor({
                         hitSlop={8}
                         disabled={!editable}
                         onPress={() => removeBlock(block.id)}
-                        className="rounded p-1"
+                        className="rounded-md p-1 active:bg-purple-200/70 dark:active:bg-purple-900/50"
                       >
-                        <XIcon size={15} color={palette.muted} />
+                        <XIcon
+                          size={15}
+                          color={removeIconColor}
+                          weight="bold"
+                        />
                       </Pressable>
                     </Pressable>
                   );
@@ -2045,15 +2058,15 @@ export default function RichContentEditor({
                       key={`${block.id}-${syncVersion}`}
                       className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 dark:border-neutral-800 dark:bg-neutral-950"
                     >
-                      <View className="mb-1 flex-row items-center justify-between">
+                      <View className="mb-1.5 flex-row items-center justify-between">
                         <Text className="font-display-semibold text-[11px] tracking-wide text-gray-500 uppercase dark:text-neutral-400">
                           Video
                         </Text>
-                        <View className="flex-row items-center gap-x-1.5">
+                        <View className="flex-row items-center gap-x-2">
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="Edit video"
-                            hitSlop={8}
+                            hitSlop={4}
                             disabled={!editable}
                             onPress={() =>
                               setVideoModal({
@@ -2063,9 +2076,16 @@ export default function RichContentEditor({
                                 error: null,
                               })
                             }
-                            className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
+                            className="flex-row items-center gap-x-1 rounded-lg bg-[#70069f] px-2.5 py-1 active:bg-purple-900"
                           >
-                            <PencilSimpleIcon size={14} color={palette.muted} />
+                            <Text className="text-xs font-semibold text-white">
+                              Edit
+                            </Text>
+                            <PencilSimpleIcon
+                              size={12}
+                              color="white"
+                              weight="bold"
+                            />
                           </Pressable>
                           <Pressable
                             accessibilityRole="button"
@@ -2073,9 +2093,13 @@ export default function RichContentEditor({
                             hitSlop={8}
                             disabled={!editable}
                             onPress={() => removeBlock(block.id)}
-                            className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
+                            className="rounded-md p-1 active:bg-gray-200 dark:active:bg-neutral-800"
                           >
-                            <XIcon size={15} color={palette.muted} />
+                            <XIcon
+                              size={15}
+                              color={removeIconColor}
+                              weight="bold"
+                            />
                           </Pressable>
                         </View>
                       </View>
@@ -2118,9 +2142,13 @@ export default function RichContentEditor({
                           hitSlop={8}
                           disabled={!editable}
                           onPress={() => removeBlock(block.id)}
-                          className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
+                          className="rounded-md p-1 active:bg-gray-200 dark:active:bg-neutral-800"
                         >
-                          <XIcon size={15} color={palette.muted} />
+                          <XIcon
+                            size={15}
+                            color={removeIconColor}
+                            weight="bold"
+                          />
                         </Pressable>
                       </View>
                       <ContentImage uri={block.src} aspectRatio={ratio} />
@@ -2144,9 +2172,13 @@ export default function RichContentEditor({
                         hitSlop={8}
                         disabled={!editable}
                         onPress={() => removeBlock(block.id)}
-                        className="rounded p-0.5"
+                        className="rounded-md p-1 active:bg-gray-200 dark:active:bg-neutral-800"
                       >
-                        <XIcon size={15} color={palette.muted} />
+                        <XIcon
+                          size={15}
+                          color={removeIconColor}
+                          weight="bold"
+                        />
                       </Pressable>
                     </View>
                     <PreservedAttachmentPreview rawXml={block.rawXml} />
