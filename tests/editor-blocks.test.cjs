@@ -1047,3 +1047,82 @@ test("RichContentEditor inline formatting updates raw TextInput in-place without
   assert.equal(focusedCalls.length, 1);
   assert.strictEqual(focusedCalls[0], quoteMock);
 });
+
+test("RichContentEditor ignores stale in-flight value echoes during rapid bulk delete without restoring chars or unmounting TextInput, while still honoring genuine Undo", () => {
+  const { default: RichContentEditor } = loadRichContentEditor();
+
+  const emitted = [];
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(RichContentEditor, {
+        value: "Hello **bold** world",
+        onChangeValue: (next) => {
+          emitted.push(next);
+        },
+      }),
+    );
+  });
+
+  const root = renderer.root;
+  const input = root.find(
+    (n) => n.type === "TextInput" && n.props.value === "Hello **bold** world",
+  );
+
+  // Rapid bulk delete emits two changes before parent commits the first value
+  act(() => {
+    input.props.onChangeText("Hello **bold** worl");
+    input.props.onChangeText("Hello **bold**");
+  });
+  assert.deepEqual(emitted, ["Hello **bold** worl", "Hello **bold**"]);
+
+  // Parent echoes the first (now-stale) value: must NOT restore chars or remount TextInput
+  act(() => {
+    renderer.update(
+      React.createElement(RichContentEditor, {
+        value: "Hello **bold** worl",
+        onChangeValue: (next) => {
+          emitted.push(next);
+        },
+      }),
+    );
+  });
+  const afterStaleEcho = root.find(
+    (n) => n.type === "TextInput" && n.props.value === "Hello **bold**",
+  );
+  assert.strictEqual(
+    afterStaleEcho,
+    input,
+    "stale in-flight echo must not unmount TextInput or restore deleted chars",
+  );
+
+  // Parent catches up to latest emitted value
+  act(() => {
+    renderer.update(
+      React.createElement(RichContentEditor, {
+        value: "Hello **bold**",
+        onChangeValue: (next) => {
+          emitted.push(next);
+        },
+      }),
+    );
+  });
+  assert.equal(afterStaleEcho.props.value, "Hello **bold**");
+
+  // Subsequent genuine external Undo MUST sync back to the editor
+  act(() => {
+    renderer.update(
+      React.createElement(RichContentEditor, {
+        value: "Hello **bold** world",
+        onChangeValue: (next) => {
+          emitted.push(next);
+        },
+      }),
+    );
+  });
+  assert.ok(
+    root.find(
+      (n) => n.type === "TextInput" && n.props.value === "Hello **bold** world",
+    ),
+  );
+});

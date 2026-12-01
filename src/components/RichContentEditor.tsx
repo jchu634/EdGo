@@ -153,6 +153,27 @@ export const EMPTY_ACTIVE_FORMATS: ActiveFormats = {
   spoiler: false,
 };
 
+function areActiveFormatsEqual(a: ActiveFormats, b: ActiveFormats): boolean {
+  return (
+    a.bold === b.bold &&
+    a.italic === b.italic &&
+    a.underline === b.underline &&
+    a.code === b.code &&
+    a.link === b.link &&
+    a.linkDestination === b.linkDestination &&
+    a.heading === b.heading &&
+    a.headingLevel === b.headingLevel &&
+    a.bullet === b.bullet &&
+    a.numbered === b.numbered &&
+    a.quote === b.quote &&
+    a.codeblock === b.codeblock &&
+    a.websnippet === b.websnippet &&
+    a.callout === b.callout &&
+    a.calloutType === b.calloutType &&
+    a.spoiler === b.spoiler
+  );
+}
+
 export interface RichContentEditorHandle {
   applyToolbarAction: (actionId: string) => void;
   focus: () => void;
@@ -898,6 +919,7 @@ export default function RichContentEditor({
   >(null);
 
   const lastSyncedMarkdownRef = useRef(value);
+  const emittedMarkdownQueueRef = useRef<string[]>([]);
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
   const prevViewModeRef = useRef<EditorViewMode>(activeViewMode);
@@ -952,6 +974,7 @@ export default function RichContentEditor({
 
   const reportFormats = useCallback(
     (next: ActiveFormats) => {
+      if (areActiveFormatsEqual(activeFormatsRef.current, next)) return;
       activeFormatsRef.current = next;
       setActiveFormats(next);
       onActiveFormatsChange?.(next);
@@ -959,9 +982,34 @@ export default function RichContentEditor({
     [onActiveFormatsChange],
   );
 
+  const emitMarkdown = useCallback(
+    (nextMd: string, options?: { forceCheckpoint?: boolean }) => {
+      if (nextMd === lastSyncedMarkdownRef.current) return;
+      lastSyncedMarkdownRef.current = nextMd;
+      emittedMarkdownQueueRef.current.push(nextMd);
+      if (emittedMarkdownQueueRef.current.length > 64) {
+        emittedMarkdownQueueRef.current.shift();
+      }
+      onChangeValue(nextMd, options);
+    },
+    [onChangeValue],
+  );
+
   // Sync external value changes (Undo/Redo, category template, draft restore)
   useEffect(() => {
-    if (value === lastSyncedMarkdownRef.current) return;
+    const queue = emittedMarkdownQueueRef.current;
+    if (queue.length > 0) {
+      const matchIdx = queue.indexOf(value);
+      if (matchIdx !== -1) {
+        queue.splice(0, matchIdx + 1);
+        return;
+      }
+    }
+    if (value === lastSyncedMarkdownRef.current) {
+      queue.length = 0;
+      return;
+    }
+    queue.length = 0;
     lastSyncedMarkdownRef.current = value;
     const nextBlocks = ensureTrailingRichBlock(
       parseMarkdownToEditorBlocks(value),
@@ -1100,10 +1148,9 @@ export default function RichContentEditor({
       blocksRef.current = normalized;
       setBlocks(normalized);
       const nextMd = serializeEditorBlocksToMarkdown(normalized);
-      lastSyncedMarkdownRef.current = nextMd;
-      onChangeValue(nextMd, { forceCheckpoint });
+      emitMarkdown(nextMd, { forceCheckpoint });
     },
-    [onChangeValue],
+    [emitMarkdown],
   );
 
   const updateBlockText = useCallback(
@@ -1120,12 +1167,9 @@ export default function RichContentEditor({
         setBlocks(nextBlocks);
       }
       const nextMd = serializeEditorBlocksToMarkdown(nextBlocks);
-      if (nextMd !== lastSyncedMarkdownRef.current) {
-        lastSyncedMarkdownRef.current = nextMd;
-        onChangeValue(nextMd, { forceCheckpoint });
-      }
+      emitMarkdown(nextMd, { forceCheckpoint });
     },
-    [isRawInputMode, onChangeValue],
+    [emitMarkdown, isRawInputMode],
   );
 
   const getActiveBlock = useCallback((): EditorBlock => {
@@ -2083,10 +2127,7 @@ export default function RichContentEditor({
                           blocksRef.current = nextBlocks;
                           const nextMd =
                             serializeEditorBlocksToMarkdown(nextBlocks);
-                          if (nextMd !== lastSyncedMarkdownRef.current) {
-                            lastSyncedMarkdownRef.current = nextMd;
-                            onChangeValue(nextMd);
-                          }
+                          emitMarkdown(nextMd);
                         }}
                       />
                     </View>
@@ -2129,10 +2170,7 @@ export default function RichContentEditor({
                           blocksRef.current = nextBlocks;
                           const nextMd =
                             serializeEditorBlocksToMarkdown(nextBlocks);
-                          if (nextMd !== lastSyncedMarkdownRef.current) {
-                            lastSyncedMarkdownRef.current = nextMd;
-                            onChangeValue(nextMd);
-                          }
+                          emitMarkdown(nextMd);
                         }}
                       />
                     </View>
