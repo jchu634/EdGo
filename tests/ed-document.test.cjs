@@ -333,3 +333,49 @@ test("edXmlToPlaintext, isValidEdXml, and hasMeaningfulContent handle edge cases
     true,
   );
 });
+
+test("edXmlToMarkdown and markdownToEdXml round-trip runnable/line-numbers snippets and multi-line web snippets", () => {
+  const {
+    edXmlToMarkdown,
+    markdownToEdXml,
+    parseEdXmlToAst,
+    extractWebSnippetData,
+  } = loadEdDocument();
+
+  const originalXml =
+    '<document version="2.0">' +
+    '<snippet language="py" runnable="true" line-numbers="true"><snippet-file id="code">def test():\n    print("test")\ntest()</snippet-file></snippet>' +
+    '<web-snippet layout="compact" default-tab="preview">' +
+    '<web-snippet-file language="html">&lt;h1 id="message"&gt;Hi&lt;/h1&gt;\n&lt;p&gt;Body&lt;/p&gt;</web-snippet-file>' +
+    '<web-snippet-file language="css">body {\n  margin: 0;\n}</web-snippet-file>' +
+    '<web-snippet-file language="js">console.log("THIS RAN");</web-snippet-file>' +
+    "</web-snippet>" +
+    "</document>";
+
+  const md = edXmlToMarkdown(originalXml);
+  assert.match(
+    md,
+    /```py~rl\ndef test\(\):\n {4}print\("test"\)\ntest\(\)\n```/,
+  );
+  assert.match(md, /<web-snippet layout="compact" default-tab="preview">/);
+
+  const roundTripped = markdownToEdXml(md);
+  assert.match(
+    roundTripped,
+    /<snippet language="py" runnable="true" line-numbers="true"><snippet-file>def test\(\):/,
+  );
+
+  const ast = parseEdXmlToAst(roundTripped);
+  const wsNode = ast.children.find(
+    (c) => c.type === "element" && c.tag === "web-snippet",
+  );
+  assert.ok(wsNode);
+  const data = extractWebSnippetData(wsNode);
+  assert.equal(data.html, '<h1 id="message">Hi</h1>\n<p>Body</p>');
+  assert.equal(data.css, "body {\n  margin: 0;\n}");
+  assert.equal(data.js, 'console.log("THIS RAN");');
+  assert.deepEqual(structuredClone(data.attrs), {
+    layout: "compact",
+    "default-tab": "preview",
+  });
+});

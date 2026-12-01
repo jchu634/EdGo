@@ -1,4 +1,12 @@
-import type { EdCalloutType } from "@/src/lib/edDocument";
+import {
+  type EdCalloutType,
+  escapeXml,
+  extractWebSnippetData,
+  parseCodeFenceFlags,
+  parseEdXmlToAst,
+  serializeWebSnippetXml,
+} from "@/src/lib/edDocument";
+import type { XmlElementNode } from "@/src/lib/renderXML";
 
 export interface CodeLanguageOption {
   code: string;
@@ -7,14 +15,17 @@ export interface CodeLanguageOption {
 
 export const CODE_LANGUAGE_OPTIONS: CodeLanguageOption[] = [
   { code: "py", label: "Python" },
-  { code: "js", label: "JavaScript" },
+  { code: "js", label: "JavaScript (Node)" },
+  { code: "jsweb", label: "JavaScript (Web)" },
   { code: "ts", label: "TypeScript" },
+  { code: "jsx", label: "JSX" },
   { code: "c", label: "C" },
   { code: "cc", label: "C++" },
   { code: "java", label: "Java" },
   { code: "sh", label: "Bash" },
-  { code: "sql", label: "SQL (Postgres)" },
+  { code: "sql", label: "Postgres" },
   { code: "sqlite", label: "SQLite" },
+  { code: "mysql", label: "MySQL" },
   { code: "html", label: "HTML" },
   { code: "css", label: "CSS" },
   { code: "json", label: "JSON" },
@@ -29,6 +40,29 @@ export const CODE_LANGUAGE_OPTIONS: CodeLanguageOption[] = [
   { code: "php", label: "PHP" },
   { code: "tex", label: "LaTeX" },
   { code: "yaml", label: "YAML" },
+  { code: "x86", label: "x86" },
+  { code: "aarch64", label: "AArch64" },
+  { code: "mips", label: "MIPS" },
+  { code: "adb", label: "Ada" },
+  { code: "dart", label: "Dart" },
+  { code: "f95", label: "Fortran" },
+  { code: "jl", label: "Julia" },
+  { code: "karel", label: "Karel" },
+  { code: "lisp", label: "Lisp" },
+  { code: "lua", label: "Lua" },
+  { code: "nim", label: "Nim" },
+  { code: "ml", label: "OCaml" },
+  { code: "m", label: "Octave" },
+  { code: "pro", label: "Prolog" },
+  { code: "arr", label: "Pyret" },
+  { code: "rkt", label: "Racket" },
+  { code: "sage", label: "Sage" },
+  { code: "scala", label: "Scala" },
+  { code: "dl", label: "Soufflé" },
+  { code: "svelte", label: "Svelte" },
+  { code: "vb", label: "VB" },
+  { code: "v", label: "Verilog" },
+  { code: "vue", label: "Vue" },
   { code: "txt", label: "Plain Text" },
 ];
 
@@ -107,6 +141,23 @@ export function sanitizeUrl(raw: string): string | null {
   return null;
 }
 
+export function sanitizeVideoUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const match = /^https:\/\/([^/?#\s]+)(?:[/?#][^\s]*)?$/i.exec(trimmed);
+  if (!match) return null;
+  const host = match[1];
+  if (
+    !host ||
+    host.startsWith(".") ||
+    host.endsWith(".") ||
+    host.includes("..")
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
 export type EditorBlock =
   | { id: string; kind: "rich"; markdown: string }
   | { id: string; kind: "quote"; markdown: string }
@@ -116,7 +167,38 @@ export type EditorBlock =
       calloutType: EdCalloutType;
       markdown: string;
     }
-  | { id: string; kind: "codeblock"; language: string; code: string }
+  | {
+      id: string;
+      kind: "codeblock";
+      language: string;
+      code: string;
+      runnable: boolean;
+      lineNumbers: boolean;
+    }
+  | {
+      id: string;
+      kind: "websnippet";
+      html: string;
+      css: string;
+      js: string;
+      attrs?: Record<string, string>;
+    }
+  | {
+      id: string;
+      kind: "video";
+      src: string;
+      width?: string;
+      height?: string;
+    }
+  | {
+      id: string;
+      kind: "image";
+      src: string;
+      alt?: string;
+      width?: string;
+      height?: string;
+      rawXml: string;
+    }
   | { id: string; kind: "math"; latex: string }
   | { id: string; kind: "passthrough"; rawXml: string };
 
@@ -126,8 +208,92 @@ export function createBlockId(prefix = "blk"): string {
   return `${prefix}-${nextBlockSeq}`;
 }
 
-const PASSTHROUGH_BLOCK_RE =
-  /^<(?:figure|image|file|video|web-snippet|iframe|table)\b[\s\S]*>$/i;
+const PASSTHROUGH_BLOCK_RE = /^<(?:figure|file|iframe|table)\b[\s\S]*>$/i;
+const VIDEO_BLOCK_RE = /^<(?:video|figure)\b[\s\S]*>$/i;
+const IMAGE_BLOCK_RE = /^<(?:image|figure)\b[\s\S]*>$/i;
+
+function findFirstElement(
+  node: XmlElementNode | null,
+  tag: string,
+): XmlElementNode | null {
+  if (!node) return null;
+  if (node.tag === tag) return node;
+  for (const child of node.children) {
+    if (child.type === "element") {
+      const found = findFirstElement(child, tag);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * Sound pre-check for LaTeX expressions that are guaranteed syntactically
+ * incomplete or broken (unbalanced unescaped braces, trailing lone backslash,
+ * unmatched \left/\right, or unmatched \begin/\end environments).
+ * Never rejects valid LaTeX; catches mid-typing broken input before RaTeX
+ * renders a `$$...$$` fallback string.
+ */
+export function isLikelyBrokenLatex(latex: string): boolean {
+  const s = latex.trim();
+  if (!s) return false;
+
+  let braceDepth = 0;
+  let leftRightDepth = 0;
+  const envStack: string[] = [];
+
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === "\\") {
+      if (i + 1 >= s.length) {
+        // Trailing lone backslash (not `\\`)
+        return true;
+      }
+      const next = s[i + 1];
+      if (/[A-Za-z]/.test(next)) {
+        let j = i + 1;
+        while (j < s.length && /[A-Za-z]/.test(s[j])) {
+          j += 1;
+        }
+        const cmd = s.slice(i + 1, j);
+        if (cmd === "left") {
+          leftRightDepth += 1;
+        } else if (cmd === "right") {
+          leftRightDepth -= 1;
+          if (leftRightDepth < 0) return true;
+        } else if (cmd === "begin" || cmd === "end") {
+          const envMatch = /^\s*\{([^{}]+)\}/.exec(s.slice(j));
+          if (!envMatch) return true;
+          const envName = envMatch[1].trim();
+          if (cmd === "begin") {
+            envStack.push(envName);
+          } else {
+            const top = envStack.pop();
+            if (top !== envName) return true;
+          }
+          i = j + envMatch[0].length;
+          continue;
+        }
+        i = j;
+        continue;
+      }
+      // Escaped single symbol like `\\`, `\{`, `\}`, `\%`, etc.
+      i += 2;
+      continue;
+    }
+
+    if (ch === "{") {
+      braceDepth += 1;
+    } else if (ch === "}") {
+      braceDepth -= 1;
+      if (braceDepth < 0) return true;
+    }
+    i += 1;
+  }
+
+  return braceDepth !== 0 || leftRightDepth !== 0 || envStack.length > 0;
+}
 
 /**
  * Escapes inline backtick spans when loading into `EnrichedMarkdownTextInput`
@@ -177,7 +343,93 @@ export function parseMarkdownToEditorBlocks(markdown: string): EditorBlock[] {
     const line = lines[i];
     const trimmed = line.trim();
 
-    // Preserved raw XML media block on its own line
+    // Editable <web-snippet ...>...</web-snippet> block (single-line or multi-line)
+    if (/^<web-snippet\b/i.test(trimmed)) {
+      flushRich();
+      const wsLines: string[] = [line];
+      const selfClosingOrClosed =
+        /<\/web-snippet>\s*$/i.test(trimmed) ||
+        /^<web-snippet\b[^>]*\/>\s*$/i.test(trimmed);
+      i += 1;
+      if (!selfClosingOrClosed) {
+        while (i < lines.length) {
+          wsLines.push(lines[i]);
+          const done = /<\/web-snippet>\s*$/i.test(lines[i].trim());
+          i += 1;
+          if (done) break;
+        }
+      }
+      const rawWebXml = wsLines.join("\n").trim();
+      const ast = parseEdXmlToAst(rawWebXml);
+      const wsNode =
+        ast && ast.tag === "web-snippet"
+          ? ast
+          : ast?.children.find(
+              (c) => c.type === "element" && c.tag === "web-snippet",
+            );
+      if (wsNode && wsNode.type === "element") {
+        const data = extractWebSnippetData(wsNode);
+        blocks.push({
+          id: createBlockId("websnippet"),
+          kind: "websnippet",
+          html: data.html,
+          css: data.css,
+          js: data.js,
+          ...(data.attrs ? { attrs: data.attrs } : {}),
+        });
+      } else {
+        blocks.push({
+          id: createBlockId("websnippet"),
+          kind: "websnippet",
+          html: "",
+          css: "",
+          js: "",
+        });
+      }
+      continue;
+    }
+
+    // Standalone <video .../> block (or <figure><video .../></figure>)
+    if (VIDEO_BLOCK_RE.test(trimmed) && /<video\b/i.test(trimmed)) {
+      const ast = parseEdXmlToAst(trimmed);
+      const videoNode = findFirstElement(ast, "video");
+      if (videoNode?.attrs.src) {
+        flushRich();
+        blocks.push({
+          id: createBlockId("video"),
+          kind: "video",
+          src: videoNode.attrs.src,
+          ...(videoNode.attrs.width ? { width: videoNode.attrs.width } : {}),
+          ...(videoNode.attrs.height ? { height: videoNode.attrs.height } : {}),
+        });
+        i += 1;
+        continue;
+      }
+    }
+
+    // Standalone <image .../> or <figure><image .../></figure> block
+    if (IMAGE_BLOCK_RE.test(trimmed) && /<image\b/i.test(trimmed)) {
+      const ast = parseEdXmlToAst(trimmed);
+      const imgNode = findFirstElement(ast, "image");
+      if (imgNode?.attrs.src) {
+        flushRich();
+        blocks.push({
+          id: createBlockId("image"),
+          kind: "image",
+          src: imgNode.attrs.src,
+          ...(imgNode.attrs.alt !== undefined
+            ? { alt: imgNode.attrs.alt }
+            : {}),
+          ...(imgNode.attrs.width ? { width: imgNode.attrs.width } : {}),
+          ...(imgNode.attrs.height ? { height: imgNode.attrs.height } : {}),
+          rawXml: trimmed,
+        });
+        i += 1;
+        continue;
+      }
+    }
+
+    // Preserved raw XML attachment block on its own line (file/iframe/table/other figure)
     if (PASSTHROUGH_BLOCK_RE.test(trimmed)) {
       flushRich();
       blocks.push({
@@ -189,11 +441,14 @@ export function parseMarkdownToEditorBlocks(markdown: string): EditorBlock[] {
       continue;
     }
 
-    // Fenced code block: ```lang ... ```
+    // Fenced code block: ```lang[~rl] ... ```
     const fenceMatch = /^```([^\s`]*)\s*$/.exec(trimmed);
     if (fenceMatch) {
       flushRich();
-      const language = normalizeCodeLanguage(fenceMatch[1] ?? "");
+      const { lang, runnable, lineNumbers } = parseCodeFenceFlags(
+        fenceMatch[1] ?? "",
+      );
+      const language = normalizeCodeLanguage(lang);
       i += 1;
       const codeLines: string[] = [];
       while (i < lines.length && lines[i].trim() !== "```") {
@@ -208,6 +463,8 @@ export function parseMarkdownToEditorBlocks(markdown: string): EditorBlock[] {
         kind: "codeblock",
         language,
         code: codeLines.join("\n"),
+        runnable,
+        lineNumbers,
       });
       continue;
     }
@@ -387,7 +644,43 @@ export function serializeEditorBlocksToMarkdown(
       }
       case "codeblock": {
         const lang = normalizeCodeLanguage(block.language);
-        parts.push(`\`\`\`${lang}\n${block.code}\n\`\`\``);
+        const flags =
+          (block.runnable ? "r" : "") + (block.lineNumbers ? "l" : "");
+        const info = flags ? `${lang || "txt"}~${flags}` : lang;
+        parts.push(`\`\`\`${info}\n${block.code}\n\`\`\``);
+        break;
+      }
+      case "websnippet": {
+        parts.push(
+          serializeWebSnippetXml({
+            html: block.html,
+            css: block.css,
+            js: block.js,
+            attrs: block.attrs,
+          }),
+        );
+        break;
+      }
+      case "video": {
+        const src = block.src.trim();
+        if (src.length > 0) {
+          const widthAttr = block.width
+            ? ` width="${escapeXml(block.width)}"`
+            : "";
+          const heightAttr = block.height
+            ? ` height="${escapeXml(block.height)}"`
+            : "";
+          parts.push(
+            `<video src="${escapeXml(src)}"${widthAttr}${heightAttr}/>`,
+          );
+        }
+        break;
+      }
+      case "image": {
+        const raw = block.rawXml.trim();
+        if (raw.length > 0) {
+          parts.push(raw);
+        }
         break;
       }
       case "math": {

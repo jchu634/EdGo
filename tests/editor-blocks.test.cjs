@@ -34,7 +34,10 @@ function loadTsModule(relPath, mocks = {}) {
 }
 
 function loadEditorBlocks() {
-  return loadTsModule("src/lib/editorBlocks.ts");
+  const edDocument = loadTsModule("src/lib/edDocument.ts");
+  return loadTsModule("src/lib/editorBlocks.ts", {
+    "@/src/lib/edDocument": edDocument,
+  });
 }
 
 function loadMarkdownTheme() {
@@ -47,8 +50,102 @@ function loadRichContentEditor() {
   const markdownTheme = loadMarkdownTheme();
   const readerMarkdown = loadTsModule("src/lib/readerMarkdown.ts");
   const makeIcon = (name) => (props) => React.createElement(name, props);
+  const phosphor = {
+    ArrowUUpLeftIcon: makeIcon("ArrowUUpLeftIcon"),
+    ArrowUUpRightIcon: makeIcon("ArrowUUpRightIcon"),
+    ArticleIcon: makeIcon("ArticleIcon"),
+    BrowserIcon: makeIcon("BrowserIcon"),
+    CaretDownIcon: makeIcon("CaretDownIcon"),
+    CaretUpIcon: makeIcon("CaretUpIcon"),
+    ChatCircleIcon: makeIcon("ChatCircleIcon"),
+    CheckCircleIcon: makeIcon("CheckCircleIcon"),
+    CheckIcon: makeIcon("CheckIcon"),
+    CodeBlockIcon: makeIcon("CodeBlockIcon"),
+    CodeIcon: makeIcon("CodeIcon"),
+    DetectiveIcon: makeIcon("DetectiveIcon"),
+    EyeSlashIcon: makeIcon("EyeSlashIcon"),
+    FunctionIcon: makeIcon("FunctionIcon"),
+    GlobeSimpleIcon: makeIcon("GlobeSimpleIcon"),
+    InfoIcon: makeIcon("InfoIcon"),
+    LightbulbIcon: makeIcon("LightbulbIcon"),
+    LinkIcon: makeIcon("LinkIcon"),
+    ListBulletsIcon: makeIcon("ListBulletsIcon"),
+    ListNumbersIcon: makeIcon("ListNumbersIcon"),
+    LockIcon: makeIcon("LockIcon"),
+    MegaphoneIcon: makeIcon("MegaphoneIcon"),
+    PencilSimpleIcon: makeIcon("PencilSimpleIcon"),
+    PlayIcon: makeIcon("PlayIcon"),
+    QuestionIcon: makeIcon("QuestionIcon"),
+    QuotesIcon: makeIcon("QuotesIcon"),
+    TextBIcon: makeIcon("TextBIcon"),
+    TextHOneIcon: makeIcon("TextHOneIcon"),
+    TextItalicIcon: makeIcon("TextItalicIcon"),
+    TextUnderlineIcon: makeIcon("TextUnderlineIcon"),
+    TrashIcon: makeIcon("TrashIcon"),
+    VideoCameraIcon: makeIcon("VideoCameraIcon"),
+    WarningIcon: makeIcon("WarningIcon"),
+    WarningOctagonIcon: makeIcon("WarningOctagonIcon"),
+    XIcon: makeIcon("XIcon"),
+  };
+  const reactNative = {
+    KeyboardAvoidingView: "KeyboardAvoidingView",
+    Modal: "Modal",
+    Platform: { OS: "ios" },
+    Pressable: "Pressable",
+    ScrollView: "ScrollView",
+    Text: "Text",
+    TextInput: "TextInput",
+    View: "View",
+  };
+  const uniwind = {
+    useUniwind: () => ({ theme: "light" }),
+  };
+  const inlineDropdown = loadTsModule("src/components/InlineDropdown.tsx", {
+    "phosphor-react-native": phosphor,
+    "react-native": reactNative,
+    uniwind,
+  });
+  const highlightedCodeInput = loadTsModule(
+    "src/components/HighlightedCodeInput.tsx",
+    {
+      "react-native": reactNative,
+      uniwind,
+      "@/src/lib/codeRunner": { decodeFontStyle: () => ({}) },
+      "@/src/lib/markdownTheme": markdownTheme,
+      "@/src/providers/highlightProvider": {
+        useOptionalHighlighter: () => null,
+      },
+    },
+  );
+  const webSnippetEditorBlock = loadTsModule(
+    "src/components/WebSnippetEditorBlock.tsx",
+    {
+      cn: { cn: (...args) => args.filter(Boolean).join(" ") },
+      "phosphor-react-native": phosphor,
+      "react-native": reactNative,
+      uniwind,
+      "@/src/components/HighlightedCodeInput": highlightedCodeInput,
+    },
+  );
+  const codeEditorBlock = loadTsModule("src/components/CodeEditorBlock.tsx", {
+    cn: { cn: (...args) => args.filter(Boolean).join(" ") },
+    "expo-router": { useGlobalSearchParams: () => ({}) },
+    "phosphor-react-native": phosphor,
+    "react-native": reactNative,
+    uniwind,
+    "@/src/components/HighlightedCodeInput": highlightedCodeInput,
+    "@/src/lib/codeRunner": {
+      isLangRunnable: (lang) => ["py", "js", "ts", "c", "cc"].includes(lang),
+      runCode: () => {
+        throw new Error("not mocked");
+      },
+    },
+    "@/src/lib/editorBlocks": editorBlocks,
+    "@/src/lib/utils": { interruptFiber: () => {} },
+  });
 
   return loadTsModule("src/components/RichContentEditor.tsx", {
+    "@/src/components/CodeEditorBlock": codeEditorBlock,
     "@/src/components/ContentImage": {
       __esModule: true,
       default: "ContentImage",
@@ -57,6 +154,7 @@ function loadRichContentEditor() {
       __esModule: true,
       default: "FileComponent",
     },
+    "@/src/components/InlineDropdown": inlineDropdown,
     "@/src/components/VideoComponent": {
       __esModule: true,
       default: "VideoComponent",
@@ -65,50 +163,21 @@ function loadRichContentEditor() {
       __esModule: true,
       default: "WebSnippetComponent",
     },
+    "@/src/components/WebSnippetEditorBlock": webSnippetEditorBlock,
+    "@/src/lib/codeRunner": {
+      isLangRunnable: (lang) => ["py", "js", "ts", "c", "cc"].includes(lang),
+    },
     "@/src/lib/edDocument": edDocument,
     "@/src/lib/editorBlocks": editorBlocks,
     "@/src/lib/markdownTheme": markdownTheme,
     "@/src/lib/readerMarkdown": readerMarkdown,
-    "phosphor-react-native": {
-      ArrowUUpLeftIcon: makeIcon("ArrowUUpLeftIcon"),
-      ArrowUUpRightIcon: makeIcon("ArrowUUpRightIcon"),
-      CheckCircleIcon: makeIcon("CheckCircleIcon"),
-      CheckIcon: makeIcon("CheckIcon"),
-      CodeBlockIcon: makeIcon("CodeBlockIcon"),
-      CodeIcon: makeIcon("CodeIcon"),
-      EyeSlashIcon: makeIcon("EyeSlashIcon"),
-      FunctionIcon: makeIcon("FunctionIcon"),
-      InfoIcon: makeIcon("InfoIcon"),
-      LinkIcon: makeIcon("LinkIcon"),
-      ListBulletsIcon: makeIcon("ListBulletsIcon"),
-      ListNumbersIcon: makeIcon("ListNumbersIcon"),
-      QuotesIcon: makeIcon("QuotesIcon"),
-      TextBIcon: makeIcon("TextBIcon"),
-      TextHOneIcon: makeIcon("TextHOneIcon"),
-      TextItalicIcon: makeIcon("TextItalicIcon"),
-      TextUnderlineIcon: makeIcon("TextUnderlineIcon"),
-      TrashIcon: makeIcon("TrashIcon"),
-      WarningIcon: makeIcon("WarningIcon"),
-      WarningOctagonIcon: makeIcon("WarningOctagonIcon"),
-      XIcon: makeIcon("XIcon"),
-    },
+    "phosphor-react-native": phosphor,
     "react-native-enriched-markdown": {
       EnrichedMarkdownText: "EnrichedMarkdownText",
       EnrichedMarkdownTextInput: "EnrichedMarkdownTextInput",
     },
-    "react-native": {
-      KeyboardAvoidingView: "KeyboardAvoidingView",
-      Modal: "Modal",
-      Platform: { OS: "ios" },
-      Pressable: "Pressable",
-      ScrollView: "ScrollView",
-      Text: "Text",
-      TextInput: "TextInput",
-      View: "View",
-    },
-    uniwind: {
-      useUniwind: () => ({ theme: "light" }),
-    },
+    "react-native": reactNative,
+    uniwind,
   });
 }
 
@@ -123,6 +192,8 @@ test("parseMarkdownToEditorBlocks and serializeEditorBlocksToMarkdown round-trip
     "```py\nprint('hi')\n```",
     "$$x^2 + y^2 = r^2$$",
     '<figure><image src="https://static.edusercontent.com/a.png" width="400" height="300"/></figure>',
+    '<video src="https://www.youtube.com/watch?v=dQw4w9WgXcQ" width="431" height="242"/>',
+    '<file url="https://static.edusercontent.com/doc.pdf" filename="doc.pdf"/>',
     "Closing paragraph.",
   ].join("\n\n");
 
@@ -133,12 +204,16 @@ test("parseMarkdownToEditorBlocks and serializeEditorBlocksToMarkdown round-trip
     "callout",
     "codeblock",
     "math",
+    "image",
+    "video",
     "passthrough",
     "rich",
   ]);
   assert.equal(blocks[2].calloutType, "warning");
   assert.equal(blocks[3].language, "py");
   assert.equal(blocks[4].latex, "x^2 + y^2 = r^2");
+  assert.equal(blocks[5].src, "https://static.edusercontent.com/a.png");
+  assert.equal(blocks[6].src, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
 
   const roundTripped = serializeEditorBlocksToMarkdown(blocks);
   assert.equal(roundTripped, md);
@@ -240,4 +315,281 @@ test("RichContentToolbar renders single-view WYSIWYG controls with active states
     undoBtn.props.onPress();
   });
   assert.deepEqual(pressed, ["bold", "undo"]);
+
+  const webSnippetBtn = root.find(
+    (node) => node.props && node.props.accessibilityLabel === "Web snippet",
+  );
+  assert.ok(webSnippetBtn);
+});
+
+test("parseMarkdownToEditorBlocks and serializeEditorBlocksToMarkdown handle codeblock runnable/lines flags and multi-line web snippets", () => {
+  const { parseMarkdownToEditorBlocks, serializeEditorBlocksToMarkdown } =
+    loadEditorBlocks();
+
+  const md = [
+    "```py~rl\nprint('hi')\n```",
+    '<web-snippet layout="compact" default-tab="preview"><web-snippet-file language="html">&lt;h1&gt;Hi&lt;/h1&gt;\n&lt;p&gt;World&lt;/p&gt;</web-snippet-file><web-snippet-file language="css">body {\n  color: red;\n}</web-snippet-file><web-snippet-file language="js">console.log(1);</web-snippet-file></web-snippet>',
+  ].join("\n\n");
+
+  const blocks = parseMarkdownToEditorBlocks(md);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].kind, "codeblock");
+  assert.equal(blocks[0].language, "py");
+  assert.equal(blocks[0].runnable, true);
+  assert.equal(blocks[0].lineNumbers, true);
+
+  assert.equal(blocks[1].kind, "websnippet");
+  assert.equal(blocks[1].html, "<h1>Hi</h1>\n<p>World</p>");
+  assert.equal(blocks[1].css, "body {\n  color: red;\n}");
+  assert.equal(blocks[1].js, "console.log(1);");
+
+  const serialized = serializeEditorBlocksToMarkdown(blocks);
+  assert.equal(serialized, md);
+});
+
+test("isLikelyBrokenLatex flags broken LaTeX without rejecting valid expressions", () => {
+  const { isLikelyBrokenLatex } = loadEditorBlocks();
+
+  assert.equal(
+    isLikelyBrokenLatex(
+      "a+\\frac{b}{2}\\left\\{1\\right\\}\\Longrightarrow test",
+    ),
+    false,
+  );
+  assert.equal(isLikelyBrokenLatex("x^2 + y^2 = r^2"), false);
+  assert.equal(isLikelyBrokenLatex("a \\\\ b"), false);
+  assert.equal(isLikelyBrokenLatex("\\leftarrow"), false);
+  assert.equal(
+    isLikelyBrokenLatex("\\begin{matrix} a & b \\end{matrix}"),
+    false,
+  );
+
+  assert.equal(isLikelyBrokenLatex("\\frac{1"), true);
+  assert.equal(isLikelyBrokenLatex("x + }"), true);
+  assert.equal(isLikelyBrokenLatex("a + \\"), true);
+  assert.equal(isLikelyBrokenLatex("\\left( x + 1"), true);
+  assert.equal(isLikelyBrokenLatex("\\begin{matrix} a & b"), true);
+});
+
+test("RichContentEditor callout dropdown opens a menu, code block toggles runnable/lines, web snippet has HTML/CSS/JS sections, and LaTeX/Link dialogs match spec", () => {
+  const { default: RichContentEditor } = loadRichContentEditor();
+
+  let latestValue = [
+    "> [!NOTE]\n> Callout body",
+    "```py\nprint('hi')\n```",
+    '<web-snippet layout="compact" default-tab="preview"><web-snippet-file language="html">&lt;div&gt;hi&lt;/div&gt;</web-snippet-file><web-snippet-file language="css">div { color: blue; }</web-snippet-file><web-snippet-file language="js">alert(1)</web-snippet-file></web-snippet>',
+    "$$\\frac{1$$",
+  ].join("\n\n");
+
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(RichContentEditor, {
+        value: latestValue,
+        courseId: 123,
+        onChangeValue: (next) => {
+          latestValue = next;
+        },
+      }),
+    );
+  });
+
+  const root = renderer.root;
+
+  // 1. Callout dropdown: tapping opens radio options instead of immediately cycling
+  const calloutTrigger = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Callout type Info",
+  );
+  assert.equal(calloutTrigger.props.accessibilityState.expanded, false);
+  act(() => {
+    calloutTrigger.props.onPress();
+  });
+  assert.equal(calloutTrigger.props.accessibilityState.expanded, true);
+  const radios = root.findAll(
+    (n) => n.props && n.props.accessibilityRole === "radio",
+  );
+  assert.equal(radios.length, 4);
+  // Select Error (4th option)
+  act(() => {
+    radios[3].props.onPress();
+  });
+  assert.match(latestValue, /> \[!CAUTION\]/);
+
+  // 2. Code block: Runnable & Lines switches + Run button present
+  const runnableSwitch = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Runnable",
+  );
+  const linesSwitch = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Lines",
+  );
+  const runBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Run code",
+  );
+  assert.ok(runBtn);
+  act(() => {
+    runnableSwitch.props.onPress();
+    linesSwitch.props.onPress();
+  });
+  assert.match(latestValue, /```py~rl\n/);
+
+  // 3. Web snippet: 3 section tabs (HTML, CSS, JS) and no preview
+  const htmlTab = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "HTML section",
+  );
+  const cssTab = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "CSS section",
+  );
+  const jsTab = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "JS section",
+  );
+  assert.ok(htmlTab && cssTab && jsTab);
+
+  // 4. Broken LaTeX block does not render EnrichedMarkdownText with $$ fallback
+  const enrichedTexts = root.findAllByType("EnrichedMarkdownText");
+  assert.equal(enrichedTexts.length, 0);
+  const textNodes = root.findAllByType("Text");
+  const allText = textNodes
+    .map((n) =>
+      Array.isArray(n.props.children)
+        ? n.props.children.join("")
+        : String(n.props.children ?? ""),
+    )
+    .join(" ");
+  assert.doesNotMatch(allText, /\$\$/);
+  assert.doesNotMatch(allText, /Display Block/);
+  assert.doesNotMatch(allText, /\bDelete\b/);
+  assert.doesNotMatch(allText, /×/);
+
+  // 5. Link dialog buttons are centered
+  const cancelTexts = textNodes.filter((n) => n.props.children === "Cancel");
+  assert.ok(cancelTexts.length >= 2);
+  for (const t of cancelTexts) {
+    assert.match(t.props.className, /text-center/);
+  }
+});
+
+test("HighlightedCodeInput uses non-zero invisible rgba(1, 1, 1, 0) instead of transparent when Shiki tokens are active", () => {
+  const markdownTheme = loadMarkdownTheme();
+  const reactNative = {
+    Platform: { OS: "android" },
+    ScrollView: "ScrollView",
+    Text: "Text",
+    TextInput: "TextInput",
+    View: "View",
+  };
+  const { default: HighlightedCodeInput } = loadTsModule(
+    "src/components/HighlightedCodeInput.tsx",
+    {
+      "react-native": reactNative,
+      uniwind: { useUniwind: () => ({ theme: "dark" }) },
+      "@/src/lib/codeRunner": { decodeFontStyle: () => ({}) },
+      "@/src/lib/markdownTheme": markdownTheme,
+      "@/src/providers/highlightProvider": {
+        useOptionalHighlighter: () => ({
+          ready: true,
+          error: null,
+          tokenize: async () => [
+            [{ content: "const x = 1;", color: "#79c0ff" }],
+          ],
+          tokenizeSync: () => [[{ content: "const x = 1;", color: "#79c0ff" }]],
+        }),
+      },
+    },
+  );
+
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(HighlightedCodeInput, {
+        initialCode: "const x = 1;",
+        language: "js",
+        onChangeCode: () => {},
+      }),
+    );
+  });
+
+  const input = renderer.root.findByType("TextInput");
+  const flatStyle = Object.assign({}, ...input.props.style);
+  assert.equal(flatStyle.color, "rgba(1, 1, 1, 0)");
+  assert.notEqual(flatStyle.color, "transparent");
+});
+
+test("Video and Image render as dedicated editor components (not Attachment) and toolbar includes Insert video", () => {
+  const { sanitizeVideoUrl } = loadEditorBlocks();
+  assert.equal(
+    sanitizeVideoUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  );
+  assert.equal(sanitizeVideoUrl("http://example.com/v.mp4"), null);
+  assert.equal(sanitizeVideoUrl("javascript:alert(1)"), null);
+
+  const { default: RichContentEditor, RichContentToolbar } =
+    loadRichContentEditor();
+
+  // Toolbar has Insert video action
+  let toolbarRenderer;
+  act(() => {
+    toolbarRenderer = create(
+      React.createElement(RichContentToolbar, {
+        onToolbarAction: () => {},
+      }),
+    );
+  });
+  const videoToolbarBtn = toolbarRenderer.root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Insert video",
+  );
+  assert.ok(videoToolbarBtn);
+
+  // Editor renders Video, Image, and File(Attachment) with their distinct headers
+  let latestValue = [
+    '<video src="https://www.youtube.com/watch?v=dQw4w9WgXcQ" width="431" height="242"/>',
+    '<figure><image src="https://static.au.edusercontent.com/files/abc" width="269" height="202"/></figure>',
+    '<file url="https://static.au.edusercontent.com/files/doc.pdf" filename="doc.pdf"/>',
+  ].join("\n\n");
+
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(RichContentEditor, {
+        value: latestValue,
+        onChangeValue: (next) => {
+          latestValue = next;
+        },
+      }),
+    );
+  });
+
+  const root = renderer.root;
+  const headerTexts = root
+    .findAllByType("Text")
+    .map((n) => n.props.children)
+    .filter((c) => c === "Video" || c === "Image" || c === "Attachment");
+  assert.deepEqual(headerTexts, ["Video", "Image", "Attachment"]);
+
+  // Video has an Edit video button that opens the Video modal and saves an updated URL
+  const editVideoBtn = root.find(
+    (n) => n.props && n.props.accessibilityLabel === "Edit video",
+  );
+  act(() => {
+    editVideoBtn.props.onPress();
+  });
+  const urlInput = root.find(
+    (n) =>
+      n.type === "TextInput" &&
+      n.props.placeholder === "https://www.youtube.com/watch?v=...",
+  );
+  act(() => {
+    urlInput.props.onChangeText("youtu.be/abc123XYZ");
+  });
+  const saveTexts = root
+    .findAllByType("Text")
+    .filter((n) => n.props.children === "Save");
+  const saveBtn = saveTexts[saveTexts.length - 1].parent;
+  act(() => {
+    saveBtn.props.onPress();
+  });
+  assert.match(
+    latestValue,
+    /<video src="https:\/\/youtu\.be\/abc123XYZ" width="431" height="242"\/>/,
+  );
 });

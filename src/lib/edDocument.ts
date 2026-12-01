@@ -227,6 +227,82 @@ export function isValidEdXml(xml: string): boolean {
 
 export type EdCalloutType = "info" | "warning" | "success" | "error";
 
+export interface WebSnippetData {
+  html: string;
+  css: string;
+  js: string;
+  attrs?: Record<string, string>;
+}
+
+const DEFAULT_WEB_SNIPPET_ATTRS: Record<string, string> = {
+  layout: "compact",
+  "default-tab": "preview",
+};
+
+export function extractWebSnippetData(node: XmlElementNode): WebSnippetData {
+  let html = "";
+  let css = "";
+  let js = "";
+
+  for (const child of node.children) {
+    if (child.type !== "element" || child.tag !== "web-snippet-file") {
+      continue;
+    }
+    const lang = (child.attrs.language ?? "").trim().toLowerCase();
+    const content = extractRawText(child.children);
+    if (lang === "html") {
+      html = content;
+    } else if (lang === "css") {
+      css = content;
+    } else if (lang === "js" || lang === "javascript") {
+      js = content;
+    }
+  }
+
+  const attrs =
+    Object.keys(node.attrs).length > 0 ? { ...node.attrs } : undefined;
+  return { html, css, js, attrs };
+}
+
+export function serializeWebSnippetXml(data: WebSnippetData): string {
+  const attrs =
+    data.attrs && Object.keys(data.attrs).length > 0
+      ? data.attrs
+      : DEFAULT_WEB_SNIPPET_ATTRS;
+  const attrPairs = Object.entries(attrs)
+    .map(([k, v]) => ` ${k}="${escapeXml(v)}"`)
+    .join("");
+  return (
+    `<web-snippet${attrPairs}>` +
+    `<web-snippet-file language="html">${escapeXml(data.html)}</web-snippet-file>` +
+    `<web-snippet-file language="css">${escapeXml(data.css)}</web-snippet-file>` +
+    `<web-snippet-file language="js">${escapeXml(data.js)}</web-snippet-file>` +
+    "</web-snippet>"
+  );
+}
+
+export function parseCodeFenceFlags(rawInfo: string): {
+  lang: string;
+  runnable: boolean;
+  lineNumbers: boolean;
+} {
+  const trimmed = rawInfo.trim();
+  if (!trimmed) {
+    return { lang: "", runnable: false, lineNumbers: false };
+  }
+  const match = /^(.*)~([rl]+)$/.exec(trimmed);
+  if (!match) {
+    return { lang: trimmed, runnable: false, lineNumbers: false };
+  }
+  const lang = match[1].trim();
+  const flags = match[2];
+  return {
+    lang,
+    runnable: flags.includes("r"),
+    lineNumbers: flags.includes("l"),
+  };
+}
+
 const CALLOUT_TO_ADMONITION: Record<EdCalloutType, string> = {
   info: "NOTE",
   warning: "WARNING",
@@ -446,6 +522,25 @@ export function markdownToEdXml(markdown: string): string {
       continue;
     }
 
+    // Multi-line or single-line <web-snippet ...>...</web-snippet> block
+    if (/^<web-snippet\b/i.test(trimmed)) {
+      const wsLines: string[] = [line];
+      const selfClosingOrClosed =
+        /<\/web-snippet>\s*$/i.test(trimmed) ||
+        /^<web-snippet\b[^>]*\/>\s*$/i.test(trimmed);
+      i += 1;
+      if (!selfClosingOrClosed) {
+        while (i < lines.length) {
+          wsLines.push(lines[i]);
+          const done = /<\/web-snippet>\s*$/i.test(lines[i].trim());
+          i += 1;
+          if (done) break;
+        }
+      }
+      blocks.push(wsLines.join("\n").trim());
+      continue;
+    }
+
     // Preserved raw XML media block on its own line (e.g. <figure>...</figure>, <image .../>, <file .../>)
     if (PASSTHROUGH_BLOCK_RE.test(trimmed)) {
       blocks.push(trimmed);
@@ -479,10 +574,12 @@ export function markdownToEdXml(markdown: string): string {
       }
     }
 
-    // Fenced code block: ```lang ... ```
+    // Fenced code block: ```lang[~rl] ... ```
     const fenceMatch = /^```([^\s`]*)\s*$/.exec(trimmed);
     if (fenceMatch) {
-      const lang = fenceMatch[1].trim();
+      const { lang, runnable, lineNumbers } = parseCodeFenceFlags(
+        fenceMatch[1] ?? "",
+      );
       i += 1;
       const codeLines: string[] = [];
       while (i < lines.length && lines[i].trim() !== "```") {
@@ -493,9 +590,12 @@ export function markdownToEdXml(markdown: string): string {
         i += 1;
       }
       const code = escapeXml(codeLines.join("\n"));
-      if (lang.length > 0) {
+      if (lang.length > 0 || runnable || lineNumbers) {
+        const effectiveLang = lang || "txt";
+        const runnableAttr = runnable ? "true" : "false";
+        const lineNumbersAttr = lineNumbers ? ' line-numbers="true"' : "";
         blocks.push(
-          `<snippet language="${escapeXml(lang)}" runnable="false"><snippet-file>${code}</snippet-file></snippet>`,
+          `<snippet language="${escapeXml(effectiveLang)}" runnable="${runnableAttr}"${lineNumbersAttr}><snippet-file>${code}</snippet-file></snippet>`,
         );
       } else {
         blocks.push(`<pre>${code}</pre>`);
@@ -629,6 +729,7 @@ export function markdownToEdXml(markdown: string): string {
       const curTrimmed = cur.trim();
       if (
         curTrimmed.length === 0 ||
+        /^<web-snippet\b/i.test(curTrimmed) ||
         PASSTHROUGH_BLOCK_RE.test(curTrimmed) ||
         curTrimmed.startsWith("$$") ||
         /^```/.test(curTrimmed) ||
@@ -820,13 +921,17 @@ function renderBlockNodesToMarkdown(nodes: readonly XmlNode[]): string[] {
         break;
       }
       case "snippet": {
-        const lang = node.attrs.language ?? "";
+        const lang = (node.attrs.language ?? "").trim();
         const fileNode = node.children.find(
           (c): c is XmlElementNode =>
             c.type === "element" && c.tag === "snippet-file",
         );
         const code = extractRawText((fileNode ?? node).children);
-        blocks.push(`\`\`\`${lang}\n${code}\n\`\`\``);
+        const flags =
+          (node.attrs.runnable === "true" ? "r" : "") +
+          (node.attrs["line-numbers"] === "true" ? "l" : "");
+        const info = flags ? `${lang || "txt"}~${flags}` : lang;
+        blocks.push(`\`\`\`${info}\n${code}\n\`\`\``);
         break;
       }
       case "list": {

@@ -1050,6 +1050,7 @@ export default function CommentComposerModal({
             <RichContentEditor
               ref={editorRef}
               value={body}
+              courseId={courseId}
               hideToolbar
               onChangeValue={handleBodyChange}
               onActiveFormatsChange={setActiveFormats}

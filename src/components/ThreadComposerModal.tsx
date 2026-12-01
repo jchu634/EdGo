@@ -1235,6 +1235,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
             <RichContentEditor
               ref={editorRef}
               value={body}
+              courseId={courseId}
               hideToolbar
               onChangeValue={handleBodyChange}
               onActiveFormatsChange={setActiveFormats}

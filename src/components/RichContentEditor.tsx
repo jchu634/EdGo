@@ -1,6 +1,7 @@
 import {
   ArrowUUpLeftIcon,
   ArrowUUpRightIcon,
+  BrowserIcon,
   CheckCircleIcon,
   CheckIcon,
   CodeBlockIcon,
@@ -11,12 +12,14 @@ import {
   LinkIcon,
   ListBulletsIcon,
   ListNumbersIcon,
+  PencilSimpleIcon,
   QuotesIcon,
   TextBIcon,
   TextHOneIcon,
   TextItalicIcon,
   TextUnderlineIcon,
   TrashIcon,
+  VideoCameraIcon,
   WarningIcon,
   WarningOctagonIcon,
   XIcon,
@@ -44,30 +47,38 @@ import {
   EnrichedMarkdownText,
   EnrichedMarkdownTextInput,
   type EnrichedMarkdownTextInputInstance,
+  type LatexErrorEvent,
+  type MarkdownStyle,
   type StyleState,
 } from "react-native-enriched-markdown";
 import { useUniwind } from "uniwind";
+import CodeEditorBlock from "@/src/components/CodeEditorBlock";
 import ContentImage from "@/src/components/ContentImage";
 import FileComponent from "@/src/components/FileComponent";
+import {
+  InlineDropdownMenu,
+  type InlineDropdownOption,
+} from "@/src/components/InlineDropdown";
 import VideoComponent from "@/src/components/VideoComponent";
 import WebSnippetComponent from "@/src/components/WebSnippetComponent";
+import WebSnippetEditorBlock from "@/src/components/WebSnippetEditorBlock";
+import { isLangRunnable } from "@/src/lib/codeRunner";
 import { type EdCalloutType, parseEdXmlToAst } from "@/src/lib/edDocument";
 import {
-  CALLOUT_CYCLE,
   CALLOUT_LABELS,
   CODE_LANGUAGE_OPTIONS,
   createBlockId,
   type EditorBlock,
   fromInputMarkdown,
-  getCodeLanguageLabel,
+  isLikelyBrokenLatex,
   normalizeCodeLanguage,
   parseMarkdownToEditorBlocks,
   sanitizeUrl,
+  sanitizeVideoUrl,
   serializeEditorBlocksToMarkdown,
   toInputMarkdown,
 } from "@/src/lib/editorBlocks";
 import {
-  ED_FONTS,
   getEditorMarkdownStyle,
   getEditorTextStyle,
   getMarkdownPalette,
@@ -89,7 +100,6 @@ const QUICK_MATH_SNIPPETS: { label: string; insert: string }[] = [
   { label: "≤", insert: "\\le " },
   { label: "≥", insert: "\\ge " },
   { label: "≠", insert: "\\neq " },
-  { label: "×", insert: "\\times " },
 ];
 
 const MARKDOWN_SHORTCUTS = {
@@ -111,6 +121,7 @@ export interface ActiveFormats {
   numbered: boolean;
   quote: boolean;
   codeblock: boolean;
+  websnippet: boolean;
   callout: boolean;
   calloutType: EdCalloutType | null;
   spoiler: boolean;
@@ -129,6 +140,7 @@ export const EMPTY_ACTIVE_FORMATS: ActiveFormats = {
   numbered: false,
   quote: false,
   codeblock: false,
+  websnippet: false,
   callout: false,
   calloutType: null,
   spoiler: false,
@@ -193,6 +205,17 @@ const MAJOR_TOOLBAR_ACTIONS: ToolbarAction[] = [
     label: "Code block",
     isActive: (f) => f.codeblock,
     icon: (color) => <CodeBlockIcon size={17} color={color} />,
+  },
+  {
+    id: "websnippet",
+    label: "Web snippet",
+    isActive: (f) => f.websnippet,
+    icon: (color) => <BrowserIcon size={17} color={color} />,
+  },
+  {
+    id: "video",
+    label: "Insert video",
+    icon: (color) => <VideoCameraIcon size={17} color={color} />,
   },
   {
     id: "math",
@@ -375,17 +398,125 @@ interface LinkModalState {
   error: string | null;
 }
 
+interface VideoModalState {
+  targetBlockId: string | null;
+  editVideoBlockId: string | null;
+  src: string;
+  error: string | null;
+}
+
 interface MathModalState {
   targetBlockId: string | null;
   editMathBlockId: string | null;
   latex: string;
-  isBlock: boolean;
 }
 
 interface LangModalState {
   blockId: string;
   currentLang: string;
   query: string;
+}
+
+const CALLOUT_DROPDOWN_OPTIONS: InlineDropdownOption<EdCalloutType>[] = [
+  {
+    value: "info",
+    label: CALLOUT_LABELS.info,
+    icon: () => <InfoIcon size={15} color="#2563eb" weight="bold" />,
+  },
+  {
+    value: "warning",
+    label: CALLOUT_LABELS.warning,
+    icon: () => <WarningIcon size={15} color="#d97706" weight="bold" />,
+  },
+  {
+    value: "success",
+    label: CALLOUT_LABELS.success,
+    icon: () => <CheckCircleIcon size={15} color="#059669" weight="bold" />,
+  },
+  {
+    value: "error",
+    label: CALLOUT_LABELS.error,
+    icon: () => <WarningOctagonIcon size={15} color="#dc2626" weight="bold" />,
+  },
+];
+
+// Cache LaTeX expressions that RaTeX failed to parse so returning to a broken
+// expression never flashes EnrichedMarkdownText's `$$...$$` fallback text
+// (Android's EnrichedMarkdown deduplicates reportedLatexErrors per view).
+const failedLatexCache = new Map<string, string>();
+const MAX_FAILED_LATEX_CACHE = 200;
+
+function recordFailedLatex(source: string, message?: string) {
+  if (failedLatexCache.size >= MAX_FAILED_LATEX_CACHE) {
+    const oldest = failedLatexCache.keys().next().value;
+    if (oldest !== undefined) failedLatexCache.delete(oldest);
+  }
+  failedLatexCache.set(source, message || "Invalid LaTeX syntax");
+}
+
+function LatexPreview({
+  latex,
+  markdownStyle,
+  showHint = false,
+  fullWidth = false,
+}: {
+  latex: string;
+  markdownStyle: MarkdownStyle;
+  showHint?: boolean;
+  fullWidth?: boolean;
+}) {
+  const cleaned = useMemo(() => formatLatexForMarkdown(latex), [latex]);
+  const [failedEntry, setFailedEntry] = useState<{
+    source: string;
+    message?: string;
+  } | null>(null);
+
+  const handleLatexError = useCallback((event: LatexErrorEvent) => {
+    const src = event.source.trim();
+    if (!src) return;
+    recordFailedLatex(src, event.message);
+    setFailedEntry({ source: src, message: event.message });
+  }, []);
+
+  if (!cleaned) {
+    return (
+      <Text className="font-display text-xs text-gray-400 italic dark:text-neutral-500">
+        Live equation preview will appear here
+      </Text>
+    );
+  }
+
+  const isBroken =
+    isLikelyBrokenLatex(cleaned) ||
+    failedLatexCache.has(cleaned) ||
+    failedEntry?.source === cleaned;
+
+  if (isBroken) {
+    return (
+      <View className="w-full items-center gap-y-1">
+        <Text className="font-mono text-sm text-amber-800 dark:text-amber-200">
+          {cleaned}
+        </Text>
+        {showHint && (
+          <Text className="font-display text-[11px] text-amber-700/80 dark:text-amber-300/80">
+            Incomplete or invalid LaTeX syntax
+          </Text>
+        )}
+      </View>
+    );
+  }
+
+  return (
+    <EnrichedMarkdownText
+      markdown={`$$${cleaned}$$`}
+      flavor="github"
+      markdownStyle={markdownStyle}
+      md4cFlags={READER_MD4C_FLAGS}
+      containerStyle={fullWidth ? { width: "100%" } : undefined}
+      onLatexError={handleLatexError}
+      selectable={false}
+    />
+  );
 }
 
 function getCalloutVisuals(calloutType: EdCalloutType) {
@@ -534,6 +665,7 @@ function styleStateToActiveFormats(
     numbered: state.orderedList.isActive,
     quote: block?.kind === "quote",
     codeblock: block?.kind === "codeblock",
+    websnippet: block?.kind === "websnippet",
     callout: block?.kind === "callout",
     calloutType: block?.kind === "callout" ? block.calloutType : null,
     spoiler: state.spoiler.isActive,
@@ -543,6 +675,7 @@ function styleStateToActiveFormats(
 export interface RichContentEditorProps {
   ref?: React.Ref<RichContentEditorHandle>;
   value: string;
+  courseId?: number;
   onChangeValue: (
     next: string,
     options?: { forceCheckpoint?: boolean },
@@ -562,6 +695,7 @@ export interface RichContentEditorProps {
 export default function RichContentEditor({
   ref,
   value,
+  courseId,
   onChangeValue,
   onActiveFormatsChange,
   hideToolbar = false,
@@ -590,8 +724,12 @@ export default function RichContentEditor({
     useState<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
 
   const [linkModal, setLinkModal] = useState<LinkModalState | null>(null);
+  const [videoModal, setVideoModal] = useState<VideoModalState | null>(null);
   const [mathModal, setMathModal] = useState<MathModalState | null>(null);
   const [langModal, setLangModal] = useState<LangModalState | null>(null);
+  const [openCalloutDropdownId, setOpenCalloutDropdownId] = useState<
+    string | null
+  >(null);
 
   const lastSyncedMarkdownRef = useRef(value);
   const blocksRef = useRef(blocks);
@@ -743,6 +881,7 @@ export default function RichContentEditor({
 
   const removeBlock = useCallback(
     (blockId: string) => {
+      setOpenCalloutDropdownId((prev) => (prev === blockId ? null : prev));
       const nextBlocks = blocksRef.current.filter((b) => b.id !== blockId);
       const merged = mergeAdjacentRichBlocks(nextBlocks);
       focusedBlockIdRef.current = merged[0]?.id ?? null;
@@ -754,10 +893,11 @@ export default function RichContentEditor({
   );
 
   const insertOrToggleBlock = useCallback(
-    (kind: "quote" | "callout" | "codeblock") => {
+    (kind: "quote" | "callout" | "codeblock" | "websnippet") => {
+      setOpenCalloutDropdownId(null);
       const current = blocksRef.current;
       const active = getActiveBlock();
-      if (active.kind === kind) {
+      if (active.kind === kind && kind !== "websnippet") {
         unwrapSpecialBlock(active.id);
         return;
       }
@@ -772,12 +912,22 @@ export default function RichContentEditor({
                 calloutType: "info",
                 markdown: "",
               }
-            : {
-                id: createBlockId("code"),
-                kind: "codeblock",
-                language: "py",
-                code: "",
-              };
+            : kind === "websnippet"
+              ? {
+                  id: createBlockId("websnippet"),
+                  kind: "websnippet",
+                  html: "",
+                  css: "",
+                  js: "",
+                }
+              : {
+                  id: createBlockId("code"),
+                  kind: "codeblock",
+                  language: "py",
+                  code: "",
+                  runnable: false,
+                  lineNumbers: false,
+                };
 
       const idx = current.findIndex((b) => b.id === active.id);
       let nextBlocks: EditorBlock[];
@@ -801,6 +951,7 @@ export default function RichContentEditor({
         callout: kind === "callout",
         calloutType: kind === "callout" ? "info" : null,
         codeblock: kind === "codeblock",
+        websnippet: kind === "websnippet",
       });
     },
     [commitBlocks, getActiveBlock, reportFormats, unwrapSpecialBlock],
@@ -858,14 +1009,23 @@ export default function RichContentEditor({
         case "codeblock":
           insertOrToggleBlock("codeblock");
           break;
+        case "websnippet":
+          insertOrToggleBlock("websnippet");
+          break;
+        case "video": {
+          setVideoModal({
+            targetBlockId: active.id,
+            editVideoBlockId: null,
+            src: "",
+            error: null,
+          });
+          break;
+        }
         case "math": {
-          const isEmptyRich =
-            active.kind === "rich" && active.markdown.trim().length === 0;
           setMathModal({
             targetBlockId: active.id,
             editMathBlockId: null,
             latex: "",
-            isBlock: isEmptyRich || active.kind !== "rich",
           });
           break;
         }
@@ -929,6 +1089,59 @@ export default function RichContentEditor({
     setLinkModal(null);
   };
 
+  const handleSaveVideo = () => {
+    if (!videoModal) return;
+    let rawSrc = videoModal.src.trim();
+    if (rawSrc && !/^https?:\/\//i.test(rawSrc) && !rawSrc.includes(" ")) {
+      rawSrc = `https://${rawSrc}`;
+    }
+    const safe = sanitizeVideoUrl(rawSrc);
+    if (!safe) {
+      setVideoModal({
+        ...videoModal,
+        error: "Enter a valid https:// video URL.",
+      });
+      return;
+    }
+
+    if (videoModal.editVideoBlockId) {
+      const nextBlocks = blocksRef.current.map((b) =>
+        b.id === videoModal.editVideoBlockId && b.kind === "video"
+          ? { ...b, src: safe }
+          : b,
+      );
+      commitBlocks(nextBlocks, true);
+      setVideoModal(null);
+      return;
+    }
+
+    const current = blocksRef.current;
+    const idx = Math.max(
+      0,
+      current.findIndex((b) => b.id === videoModal.targetBlockId),
+    );
+    const active = current[idx];
+    const videoBlock: EditorBlock = {
+      id: createBlockId("video"),
+      kind: "video",
+      src: safe,
+    };
+
+    let nextBlocks: EditorBlock[];
+    if (active?.kind === "rich" && active.markdown.trim().length === 0) {
+      nextBlocks = current.map((b, i) => (i === idx ? videoBlock : b));
+    } else {
+      nextBlocks = [
+        ...current.slice(0, idx + 1),
+        videoBlock,
+        ...current.slice(idx + 1),
+      ];
+    }
+    nextBlocks = ensureTrailingRichBlock(nextBlocks);
+    commitBlocks(nextBlocks, true);
+    setVideoModal(null);
+  };
+
   const handleSaveMath = () => {
     if (!mathModal) return;
     const trimmed = mathModal.latex.trim();
@@ -941,40 +1154,17 @@ export default function RichContentEditor({
     }
 
     if (mathModal.editMathBlockId) {
-      if (mathModal.isBlock) {
-        const nextBlocks = blocksRef.current.map((b) =>
-          b.id === mathModal.editMathBlockId && b.kind === "math"
-            ? { ...b, latex: trimmed }
-            : b,
-        );
-        commitBlocks(nextBlocks, true);
-      } else {
-        const nextBlocks = blocksRef.current.map((b) =>
-          b.id === mathModal.editMathBlockId
-            ? ({
-                id: createBlockId("rich"),
-                kind: "rich",
-                markdown: `$${trimmed}$`,
-              } satisfies EditorBlock)
-            : b,
-        );
-        commitBlocks(nextBlocks, true);
-        setSyncVersion((v) => v + 1);
-      }
+      const nextBlocks = blocksRef.current.map((b) =>
+        b.id === mathModal.editMathBlockId && b.kind === "math"
+          ? { ...b, latex: trimmed }
+          : b,
+      );
+      commitBlocks(nextBlocks, true);
       setMathModal(null);
       return;
     }
 
-    if (!mathModal.isBlock && mathModal.targetBlockId) {
-      const richInst = getRichInstance(mathModal.targetBlockId);
-      if (richInst) {
-        richInst.insertText(`$${trimmed}$`);
-        setMathModal(null);
-        return;
-      }
-    }
-
-    // Insert new display math block
+    // Insert new math block
     const current = blocksRef.current;
     const idx = Math.max(
       0,
@@ -1002,13 +1192,6 @@ export default function RichContentEditor({
     setMathModal(null);
   };
 
-  const handleDeleteMath = () => {
-    if (mathModal?.editMathBlockId) {
-      removeBlock(mathModal.editMathBlockId);
-    }
-    setMathModal(null);
-  };
-
   const filteredLanguages = useMemo(() => {
     if (!langModal) return CODE_LANGUAGE_OPTIONS;
     const q = langModal.query.trim().toLowerCase();
@@ -1019,11 +1202,6 @@ export default function RichContentEditor({
         opt.code.toLowerCase().includes(q),
     );
   }, [langModal]);
-
-  const cleanLatexPreview = useMemo(() => {
-    if (!mathModal) return "";
-    return formatLatexForMarkdown(mathModal.latex);
-  }, [mathModal]);
 
   const iconColor = isDark ? "#f1f5f9" : "#111827";
 
@@ -1073,12 +1251,14 @@ export default function RichContentEditor({
                 ]}
                 onFocus={() => {
                   focusedBlockIdRef.current = block.id;
+                  setOpenCalloutDropdownId(null);
                   reportFormats({
                     ...activeFormatsRef.current,
                     quote: false,
                     callout: false,
                     calloutType: null,
                     codeblock: false,
+                    websnippet: false,
                   });
                 }}
                 onChangeState={(state) => {
@@ -1152,6 +1332,7 @@ export default function RichContentEditor({
           if (block.kind === "callout") {
             const visuals = getCalloutVisuals(block.calloutType);
             const CalloutIcon = visuals.Icon;
+            const isDropdownOpen = openCalloutDropdownId === block.id;
             return (
               <View
                 key={`${block.id}-${syncVersion}`}
@@ -1166,23 +1347,22 @@ export default function RichContentEditor({
                   <View className="mb-1.5 flex-row items-center justify-between">
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`Callout type ${CALLOUT_LABELS[block.calloutType]}, tap to switch`}
-                      disabled={!editable}
-                      onPress={() => {
-                        const idx = CALLOUT_CYCLE.indexOf(block.calloutType);
-                        const nextType =
-                          CALLOUT_CYCLE[(idx + 1) % CALLOUT_CYCLE.length];
-                        const nextBlocks = blocksRef.current.map((b) =>
-                          b.id === block.id && b.kind === "callout"
-                            ? { ...b, calloutType: nextType }
-                            : b,
-                        );
-                        commitBlocks(nextBlocks, true);
+                      accessibilityLabel={`Callout type ${CALLOUT_LABELS[block.calloutType]}`}
+                      accessibilityState={{
+                        expanded: isDropdownOpen,
+                        disabled: !editable,
                       }}
-                      className={`rounded-full px-2 py-0.5 ${visuals.badgeClass}`}
+                      disabled={!editable}
+                      onPress={() =>
+                        setOpenCalloutDropdownId((prev) =>
+                          prev === block.id ? null : block.id,
+                        )
+                      }
+                      className={`rounded-full px-2.5 py-0.5 ${visuals.badgeClass}`}
                     >
                       <Text className="font-display-semibold text-[11px] text-white uppercase">
-                        {CALLOUT_LABELS[block.calloutType]} ▾
+                        {CALLOUT_LABELS[block.calloutType]}{" "}
+                        {isDropdownOpen ? "▴" : "▾"}
                       </Text>
                     </Pressable>
                     <Pressable
@@ -1190,12 +1370,44 @@ export default function RichContentEditor({
                       accessibilityLabel="Remove callout"
                       hitSlop={8}
                       disabled={!editable}
-                      onPress={() => unwrapSpecialBlock(block.id)}
+                      onPress={() => {
+                        setOpenCalloutDropdownId((prev) =>
+                          prev === block.id ? null : prev,
+                        );
+                        unwrapSpecialBlock(block.id);
+                      }}
                       className="rounded p-0.5"
                     >
                       <XIcon size={14} color={palette.muted} />
                     </Pressable>
                   </View>
+
+                  {isDropdownOpen && (
+                    <View className="mb-2">
+                      <InlineDropdownMenu
+                        options={CALLOUT_DROPDOWN_OPTIONS}
+                        selectedValue={block.calloutType}
+                        disabled={!editable}
+                        onSelect={(nextType) => {
+                          const nextBlocks = blocksRef.current.map((b) =>
+                            b.id === block.id && b.kind === "callout"
+                              ? { ...b, calloutType: nextType }
+                              : b,
+                          );
+                          commitBlocks(nextBlocks, true);
+                          if (focusedBlockIdRef.current === block.id) {
+                            reportFormats({
+                              ...activeFormatsRef.current,
+                              callout: true,
+                              calloutType: nextType,
+                            });
+                          }
+                          setOpenCalloutDropdownId(null);
+                        }}
+                      />
+                    </View>
+                  )}
+
                   <EnrichedMarkdownTextInput
                     ref={getRichRefObject(block.id)}
                     defaultValue={toInputMarkdown(block.markdown)}
@@ -1209,6 +1421,7 @@ export default function RichContentEditor({
                     style={[editorTextStyle, { minHeight: 28 }]}
                     onFocus={() => {
                       focusedBlockIdRef.current = block.id;
+                      setOpenCalloutDropdownId(null);
                       reportFormats({
                         ...EMPTY_ACTIVE_FORMATS,
                         callout: true,
@@ -1230,91 +1443,112 @@ export default function RichContentEditor({
 
           if (block.kind === "codeblock") {
             return (
-              <View
+              <CodeEditorBlock
                 key={`${block.id}-${syncVersion}`}
-                className="overflow-hidden rounded-lg border border-gray-200 bg-gray-50 dark:border-neutral-700 dark:bg-gray-900"
-              >
-                <View className="flex-row items-center justify-between border-b border-gray-200 bg-gray-100 px-3 py-1.5 dark:border-neutral-800 dark:bg-gray-950">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Choose code language"
-                    disabled={!editable}
-                    onPress={() =>
-                      setLangModal({
-                        blockId: block.id,
-                        currentLang: normalizeCodeLanguage(block.language),
-                        query: "",
-                      })
-                    }
-                    className="rounded-md border border-gray-300 bg-white px-2 py-0.5 dark:border-neutral-700 dark:bg-neutral-900"
-                  >
-                    <Text className="font-mono-bold text-xs text-gray-800 dark:text-gray-100">
-                      {getCodeLanguageLabel(block.language)} ▾
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Remove code block"
-                    hitSlop={8}
-                    disabled={!editable}
-                    onPress={() => removeBlock(block.id)}
-                    className="rounded p-0.5"
-                  >
-                    <XIcon size={15} color={palette.muted} />
-                  </Pressable>
-                </View>
-                <TextInput
-                  ref={(inst) => {
-                    if (inst) {
-                      codeRefs.current.set(block.id, inst);
-                    } else {
-                      codeRefs.current.delete(block.id);
-                    }
-                  }}
-                  multiline
-                  scrollEnabled={false}
-                  editable={editable}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  defaultValue={block.code}
-                  placeholder="# Write code here..."
-                  placeholderTextColor={palette.muted}
-                  onFocus={() => {
-                    focusedBlockIdRef.current = block.id;
-                    reportFormats({
-                      ...EMPTY_ACTIVE_FORMATS,
-                      codeblock: true,
-                    });
-                  }}
-                  onChangeText={(nextCode) => {
-                    const nextBlocks = blocksRef.current.map((b) =>
-                      b.id === block.id && b.kind === "codeblock"
-                        ? { ...b, code: nextCode }
-                        : b,
-                    );
-                    blocksRef.current = nextBlocks;
-                    const nextMd = serializeEditorBlocksToMarkdown(nextBlocks);
-                    if (nextMd !== lastSyncedMarkdownRef.current) {
-                      lastSyncedMarkdownRef.current = nextMd;
-                      onChangeValue(nextMd);
-                    }
-                  }}
-                  style={{
-                    fontFamily: ED_FONTS.mono,
-                    fontSize: 13.5,
-                    lineHeight: 20,
-                    color: palette.codeBlockText,
-                    padding: 10,
-                    minHeight: 54,
-                  }}
-                  textAlignVertical="top"
-                />
-              </View>
+                inputRef={(inst) => {
+                  if (inst) {
+                    codeRefs.current.set(block.id, inst);
+                  } else {
+                    codeRefs.current.delete(block.id);
+                  }
+                }}
+                initialCode={block.code}
+                language={block.language}
+                runnable={block.runnable}
+                lineNumbers={block.lineNumbers}
+                courseId={courseId}
+                editable={editable}
+                onPressLanguage={() =>
+                  setLangModal({
+                    blockId: block.id,
+                    currentLang: normalizeCodeLanguage(block.language),
+                    query: "",
+                  })
+                }
+                onToggleRunnable={(nextRunnable) => {
+                  const nextBlocks = blocksRef.current.map((b) =>
+                    b.id === block.id && b.kind === "codeblock"
+                      ? { ...b, runnable: nextRunnable }
+                      : b,
+                  );
+                  commitBlocks(nextBlocks, true);
+                }}
+                onToggleLineNumbers={(nextLineNumbers) => {
+                  const nextBlocks = blocksRef.current.map((b) =>
+                    b.id === block.id && b.kind === "codeblock"
+                      ? { ...b, lineNumbers: nextLineNumbers }
+                      : b,
+                  );
+                  commitBlocks(nextBlocks, true);
+                }}
+                onRemove={() => removeBlock(block.id)}
+                onFocus={() => {
+                  focusedBlockIdRef.current = block.id;
+                  setOpenCalloutDropdownId(null);
+                  reportFormats({
+                    ...EMPTY_ACTIVE_FORMATS,
+                    codeblock: true,
+                  });
+                }}
+                onChangeCode={(nextCode) => {
+                  const nextBlocks = blocksRef.current.map((b) =>
+                    b.id === block.id && b.kind === "codeblock"
+                      ? { ...b, code: nextCode }
+                      : b,
+                  );
+                  blocksRef.current = nextBlocks;
+                  const nextMd = serializeEditorBlocksToMarkdown(nextBlocks);
+                  if (nextMd !== lastSyncedMarkdownRef.current) {
+                    lastSyncedMarkdownRef.current = nextMd;
+                    onChangeValue(nextMd);
+                  }
+                }}
+              />
+            );
+          }
+
+          if (block.kind === "websnippet") {
+            return (
+              <WebSnippetEditorBlock
+                key={`${block.id}-${syncVersion}`}
+                inputRef={(inst) => {
+                  if (inst) {
+                    codeRefs.current.set(block.id, inst);
+                  } else {
+                    codeRefs.current.delete(block.id);
+                  }
+                }}
+                initialHtml={block.html}
+                initialCss={block.css}
+                initialJs={block.js}
+                editable={editable}
+                onRemove={() => removeBlock(block.id)}
+                onFocus={() => {
+                  focusedBlockIdRef.current = block.id;
+                  setOpenCalloutDropdownId(null);
+                  reportFormats({
+                    ...EMPTY_ACTIVE_FORMATS,
+                    websnippet: true,
+                  });
+                }}
+                onChangeFiles={({ html, css, js }) => {
+                  const nextBlocks = blocksRef.current.map((b) =>
+                    b.id === block.id && b.kind === "websnippet"
+                      ? { ...b, html, css, js }
+                      : b,
+                  );
+                  blocksRef.current = nextBlocks;
+                  const nextMd = serializeEditorBlocksToMarkdown(nextBlocks);
+                  if (nextMd !== lastSyncedMarkdownRef.current) {
+                    lastSyncedMarkdownRef.current = nextMd;
+                    onChangeValue(nextMd);
+                  }
+                }}
+              />
             );
           }
 
           if (block.kind === "math") {
-            const safeLatex = formatLatexForMarkdown(block.latex);
             return (
               <Pressable
                 key={`${block.id}-${syncVersion}`}
@@ -1324,18 +1558,14 @@ export default function RichContentEditor({
                     targetBlockId: null,
                     editMathBlockId: block.id,
                     latex: block.latex,
-                    isBlock: true,
                   })
                 }
                 className="flex-row items-center justify-between rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-2.5 dark:border-purple-900 dark:bg-purple-950/30"
               >
                 <View className="flex-1 pr-2">
-                  <EnrichedMarkdownText
-                    markdown={`$$${safeLatex}$$`}
-                    flavor="github"
+                  <LatexPreview
+                    latex={block.latex}
                     markdownStyle={readerMarkdownStyle}
-                    md4cFlags={READER_MD4C_FLAGS}
-                    selectable={false}
                   />
                 </View>
                 <Pressable
@@ -1352,7 +1582,96 @@ export default function RichContentEditor({
             );
           }
 
-          // Preserved attachment block (image/file/video/web-snippet/table)
+          if (block.kind === "video") {
+            return (
+              <View
+                key={`${block.id}-${syncVersion}`}
+                className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 dark:border-neutral-800 dark:bg-neutral-950"
+              >
+                <View className="mb-1 flex-row items-center justify-between">
+                  <Text className="font-display-semibold text-[11px] tracking-wide text-gray-500 uppercase dark:text-neutral-400">
+                    Video
+                  </Text>
+                  <View className="flex-row items-center gap-x-1.5">
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit video"
+                      hitSlop={8}
+                      disabled={!editable}
+                      onPress={() =>
+                        setVideoModal({
+                          targetBlockId: null,
+                          editVideoBlockId: block.id,
+                          src: block.src,
+                          error: null,
+                        })
+                      }
+                      className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
+                    >
+                      <PencilSimpleIcon size={14} color={palette.muted} />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove video"
+                      hitSlop={8}
+                      disabled={!editable}
+                      onPress={() => removeBlock(block.id)}
+                      className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
+                    >
+                      <XIcon size={15} color={palette.muted} />
+                    </Pressable>
+                  </View>
+                </View>
+                <VideoComponent
+                  node={{
+                    type: "element",
+                    tag: "video",
+                    attrs: {
+                      src: block.src,
+                      ...(block.width ? { width: block.width } : {}),
+                      ...(block.height ? { height: block.height } : {}),
+                    },
+                    children: [],
+                    selfClosing: true,
+                  }}
+                />
+              </View>
+            );
+          }
+
+          if (block.kind === "image") {
+            const w = Number(block.width);
+            const h = Number(block.height);
+            const ratio =
+              Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0
+                ? w / h
+                : 1;
+            return (
+              <View
+                key={`${block.id}-${syncVersion}`}
+                className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 dark:border-neutral-800 dark:bg-neutral-950"
+              >
+                <View className="mb-1 flex-row items-center justify-between">
+                  <Text className="font-display-semibold text-[11px] tracking-wide text-gray-500 uppercase dark:text-neutral-400">
+                    Image
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove image"
+                    hitSlop={8}
+                    disabled={!editable}
+                    onPress={() => removeBlock(block.id)}
+                    className="rounded p-0.5 active:bg-gray-200 dark:active:bg-neutral-800"
+                  >
+                    <XIcon size={15} color={palette.muted} />
+                  </Pressable>
+                </View>
+                <ContentImage uri={block.src} aspectRatio={ratio} />
+              </View>
+            );
+          }
+
+          // Preserved attachment block (file/iframe/table)
           return (
             <View
               key={`${block.id}-${syncVersion}`}
@@ -1456,10 +1775,13 @@ export default function RichContentEditor({
                 {linkModal?.isEdit ? (
                   <Pressable
                     onPress={handleRemoveLink}
-                    className="flex-row items-center gap-x-1 rounded-lg px-2.5 py-2 active:bg-red-50 dark:active:bg-red-950"
+                    className="flex-row items-center justify-center gap-x-1 rounded-lg px-2.5 py-2 active:bg-red-50 dark:active:bg-red-950"
                   >
                     <TrashIcon size={15} color="#ef4444" />
-                    <Text className="font-display-semibold text-xs text-red-600 dark:text-red-400">
+                    <Text
+                      className="font-display-semibold text-center text-xs leading-4 text-red-600 dark:text-red-400"
+                      style={{ includeFontPadding: false }}
+                    >
                       Remove
                     </Text>
                   </Pressable>
@@ -1470,21 +1792,110 @@ export default function RichContentEditor({
                 <View className="flex-row items-center gap-x-2">
                   <Pressable
                     onPress={() => setLinkModal(null)}
-                    className="rounded-xl border border-gray-300 px-3.5 py-2 active:bg-gray-100 dark:border-neutral-700 dark:active:bg-neutral-800"
+                    className="items-center justify-center rounded-xl border border-gray-300 px-3.5 py-2 active:bg-gray-100 dark:border-neutral-700 dark:active:bg-neutral-800"
                   >
-                    <Text className="font-display-semibold text-xs text-gray-700 dark:text-slate-300">
+                    <Text
+                      className="font-display-semibold text-center text-xs leading-4 text-gray-700 dark:text-slate-300"
+                      style={{ includeFontPadding: false }}
+                    >
                       Cancel
                     </Text>
                   </Pressable>
                   <Pressable
                     onPress={handleSaveLink}
-                    className="rounded-xl bg-[#70069e] px-4 py-2 active:bg-purple-900"
+                    className="items-center justify-center rounded-xl bg-[#70069e] px-4 py-2 active:bg-purple-900"
                   >
-                    <Text className="font-display-semibold text-xs text-white">
+                    <Text
+                      className="font-display-semibold text-center text-xs leading-4 text-white"
+                      style={{ includeFontPadding: false }}
+                    >
                       {linkModal?.isEdit ? "Save" : "Insert"}
                     </Text>
                   </Pressable>
                 </View>
+              </View>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Video editor modal */}
+      <Modal
+        visible={videoModal !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setVideoModal(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          className="flex-1 items-center justify-center bg-black/50 px-5"
+        >
+          <View className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-900">
+            <View className="mb-3 flex-row items-center justify-between">
+              <Text className="font-display-bold text-base text-gray-900 dark:text-slate-100">
+                {videoModal?.editVideoBlockId ? "Edit Video" : "Insert Video"}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close video dialog"
+                onPress={() => setVideoModal(null)}
+                className="rounded-lg p-1 active:bg-gray-100 dark:active:bg-neutral-800"
+              >
+                <XIcon size={18} color={iconColor} />
+              </Pressable>
+            </View>
+
+            <View className="gap-y-3">
+              <View className="gap-y-1">
+                <Text className="font-display-semibold text-xs text-gray-500 uppercase dark:text-neutral-400">
+                  Video URL
+                </Text>
+                <TextInput
+                  value={videoModal?.src ?? ""}
+                  onChangeText={(src) =>
+                    setVideoModal((prev) =>
+                      prev ? { ...prev, src, error: null } : prev,
+                    )
+                  }
+                  placeholder="https://www.youtube.com/watch?v=..."
+                  placeholderTextColor={palette.muted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  autoFocus
+                  className="font-mono rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
+                />
+              </View>
+
+              {videoModal?.error && (
+                <Text className="font-display text-xs text-red-600 dark:text-red-400">
+                  {videoModal.error}
+                </Text>
+              )}
+
+              <View className="mt-1 flex-row items-center justify-end gap-x-2">
+                <Pressable
+                  onPress={() => setVideoModal(null)}
+                  className="items-center justify-center rounded-xl border border-gray-300 px-3.5 py-2 active:bg-gray-100 dark:border-neutral-700 dark:active:bg-neutral-800"
+                >
+                  <Text
+                    className="font-display-semibold text-center text-xs leading-4 text-gray-700 dark:text-slate-300"
+                    style={{ includeFontPadding: false }}
+                  >
+                    Cancel
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleSaveVideo}
+                  className="items-center justify-center rounded-xl bg-[#70069e] px-4 py-2 active:bg-purple-900"
+                >
+                  <Text
+                    className="font-display-semibold text-center text-xs leading-4 text-white"
+                    style={{ includeFontPadding: false }}
+                  >
+                    {videoModal?.editVideoBlockId ? "Save" : "Insert"}
+                  </Text>
+                </Pressable>
               </View>
             </View>
           </View>
@@ -1522,68 +1933,12 @@ export default function RichContentEditor({
             <View className="gap-y-3">
               {/* Live native RaTeX preview via EnrichedMarkdownText */}
               <View className="min-h-16 items-center justify-center rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-3 dark:border-purple-900 dark:bg-purple-950/30">
-                {cleanLatexPreview ? (
-                  <EnrichedMarkdownText
-                    markdown={`$$${cleanLatexPreview}$$`}
-                    flavor="github"
-                    markdownStyle={readerMarkdownStyle}
-                    md4cFlags={READER_MD4C_FLAGS}
-                    containerStyle={{ width: "100%" }}
-                    selectable={false}
-                  />
-                ) : (
-                  <Text className="font-display text-xs text-gray-400 italic dark:text-neutral-500">
-                    Live equation preview will appear here
-                  </Text>
-                )}
-              </View>
-
-              {/* Inline vs Display block toggle */}
-              <View className="flex-row items-center gap-x-2">
-                <Pressable
-                  onPress={() =>
-                    setMathModal((prev) =>
-                      prev ? { ...prev, isBlock: false } : prev,
-                    )
-                  }
-                  className={`flex-1 items-center rounded-lg border py-1.5 ${
-                    !mathModal?.isBlock
-                      ? "border-[#70069e] bg-[#70069e]"
-                      : "border-gray-300 bg-white dark:border-neutral-700 dark:bg-neutral-950"
-                  }`}
-                >
-                  <Text
-                    className={`font-display-semibold text-xs ${
-                      !mathModal?.isBlock
-                        ? "text-white"
-                        : "text-gray-700 dark:text-slate-300"
-                    }`}
-                  >
-                    Inline
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() =>
-                    setMathModal((prev) =>
-                      prev ? { ...prev, isBlock: true } : prev,
-                    )
-                  }
-                  className={`flex-1 items-center rounded-lg border py-1.5 ${
-                    mathModal?.isBlock
-                      ? "border-[#70069e] bg-[#70069e]"
-                      : "border-gray-300 bg-white dark:border-neutral-700 dark:bg-neutral-950"
-                  }`}
-                >
-                  <Text
-                    className={`font-display-semibold text-xs ${
-                      mathModal?.isBlock
-                        ? "text-white"
-                        : "text-gray-700 dark:text-slate-300"
-                    }`}
-                  >
-                    Display Block
-                  </Text>
-                </Pressable>
+                <LatexPreview
+                  latex={mathModal?.latex ?? ""}
+                  markdownStyle={readerMarkdownStyle}
+                  showHint
+                  fullWidth
+                />
               </View>
 
               {/* Quick symbol chips */}
@@ -1627,39 +1982,29 @@ export default function RichContentEditor({
                 textAlignVertical="top"
               />
 
-              <View className="mt-1 flex-row items-center justify-between">
-                {mathModal?.editMathBlockId ? (
-                  <Pressable
-                    onPress={handleDeleteMath}
-                    className="flex-row items-center gap-x-1 rounded-lg px-2.5 py-2 active:bg-red-50 dark:active:bg-red-950"
+              <View className="mt-1 flex-row items-center justify-end gap-x-2">
+                <Pressable
+                  onPress={() => setMathModal(null)}
+                  className="items-center justify-center rounded-xl border border-gray-300 px-3.5 py-2 active:bg-gray-100 dark:border-neutral-700 dark:active:bg-neutral-800"
+                >
+                  <Text
+                    className="font-display-semibold text-center text-xs leading-4 text-gray-700 dark:text-slate-300"
+                    style={{ includeFontPadding: false }}
                   >
-                    <TrashIcon size={15} color="#ef4444" />
-                    <Text className="font-display-semibold text-xs text-red-600 dark:text-red-400">
-                      Delete
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <View />
-                )}
-
-                <View className="flex-row items-center gap-x-2">
-                  <Pressable
-                    onPress={() => setMathModal(null)}
-                    className="rounded-xl border border-gray-300 px-3.5 py-2 active:bg-gray-100 dark:border-neutral-700 dark:active:bg-neutral-800"
+                    Cancel
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleSaveMath}
+                  className="items-center justify-center rounded-xl bg-[#70069e] px-4 py-2 active:bg-purple-900"
+                >
+                  <Text
+                    className="font-display-semibold text-center text-xs leading-4 text-white"
+                    style={{ includeFontPadding: false }}
                   >
-                    <Text className="font-display-semibold text-xs text-gray-700 dark:text-slate-300">
-                      Cancel
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={handleSaveMath}
-                    className="rounded-xl bg-[#70069e] px-4 py-2 active:bg-purple-900"
-                  >
-                    <Text className="font-display-semibold text-xs text-white">
-                      {mathModal?.editMathBlockId ? "Update" : "Insert"}
-                    </Text>
-                  </Pressable>
-                </View>
+                    {mathModal?.editMathBlockId ? "Update" : "Insert"}
+                  </Text>
+                </Pressable>
               </View>
             </View>
           </View>
@@ -1709,7 +2054,7 @@ export default function RichContentEditor({
               keyboardShouldPersistTaps="handled"
             >
               {filteredLanguages.map((opt) => {
-                const selected = langModal?.currentLang === opt.code;
+                const selected = (langModal?.currentLang || "txt") === opt.code;
                 return (
                   <Pressable
                     key={opt.code}
@@ -1718,7 +2063,13 @@ export default function RichContentEditor({
                       const nextLang = opt.code === "txt" ? "" : opt.code;
                       const nextBlocks = blocksRef.current.map((b) =>
                         b.id === langModal.blockId && b.kind === "codeblock"
-                          ? { ...b, language: nextLang }
+                          ? {
+                              ...b,
+                              language: nextLang,
+                              runnable: isLangRunnable(nextLang)
+                                ? b.runnable
+                                : false,
+                            }
                           : b,
                       );
                       commitBlocks(nextBlocks, true);
