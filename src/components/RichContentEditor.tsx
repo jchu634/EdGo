@@ -1096,52 +1096,55 @@ export default function RichContentEditor({
             return (
               <View
                 key={`${block.id}-${syncVersion}`}
-                className="rounded-r-lg border-l-4 border-slate-300 bg-slate-50/70 py-2 pr-2 pl-3 dark:border-slate-600 dark:bg-slate-800/50"
+                className="flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-slate-50/70 dark:bg-slate-800/50"
               >
-                <View className="mb-1 flex-row items-center justify-between">
-                  <Text className="font-display-semibold text-[11px] tracking-wide text-slate-500 uppercase dark:text-slate-400">
-                    Quote
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Remove quote"
-                    hitSlop={8}
-                    disabled={!editable}
-                    onPress={() => unwrapSpecialBlock(block.id)}
-                    className="rounded p-0.5 active:bg-slate-200 dark:active:bg-slate-700"
-                  >
-                    <XIcon size={14} color={palette.muted} />
-                  </Pressable>
+                <View className="w-1 shrink-0 bg-slate-300 dark:bg-slate-600" />
+                <View className="flex-1 py-2 pr-2 pl-3">
+                  <View className="mb-1 flex-row items-center justify-between">
+                    <Text className="font-display-semibold text-[11px] tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                      Quote
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove quote"
+                      hitSlop={8}
+                      disabled={!editable}
+                      onPress={() => unwrapSpecialBlock(block.id)}
+                      className="rounded p-0.5 active:bg-slate-200 dark:active:bg-slate-700"
+                    >
+                      <XIcon size={14} color={palette.muted} />
+                    </Pressable>
+                  </View>
+                  <EnrichedMarkdownTextInput
+                    ref={getRichRefObject(block.id)}
+                    defaultValue={toInputMarkdown(block.markdown)}
+                    placeholder="Quoted text..."
+                    placeholderTextColor={palette.muted}
+                    editable={editable}
+                    scrollEnabled={false}
+                    multiline
+                    markdownShortcuts={MARKDOWN_SHORTCUTS}
+                    markdownStyle={editorMarkdownStyle}
+                    style={[
+                      editorTextStyle,
+                      { color: palette.blockquoteText, minHeight: 28 },
+                    ]}
+                    onFocus={() => {
+                      focusedBlockIdRef.current = block.id;
+                      reportFormats({
+                        ...EMPTY_ACTIVE_FORMATS,
+                        quote: true,
+                      });
+                    }}
+                    onChangeState={(state) => {
+                      focusedBlockIdRef.current = block.id;
+                      reportFormats(styleStateToActiveFormats(state, block));
+                    }}
+                    onChangeMarkdown={(md) => {
+                      updateBlockText(block.id, fromInputMarkdown(md));
+                    }}
+                  />
                 </View>
-                <EnrichedMarkdownTextInput
-                  ref={getRichRefObject(block.id)}
-                  defaultValue={toInputMarkdown(block.markdown)}
-                  placeholder="Quoted text..."
-                  placeholderTextColor={palette.muted}
-                  editable={editable}
-                  scrollEnabled={false}
-                  multiline
-                  markdownShortcuts={MARKDOWN_SHORTCUTS}
-                  markdownStyle={editorMarkdownStyle}
-                  style={[
-                    editorTextStyle,
-                    { color: palette.blockquoteText, minHeight: 28 },
-                  ]}
-                  onFocus={() => {
-                    focusedBlockIdRef.current = block.id;
-                    reportFormats({
-                      ...EMPTY_ACTIVE_FORMATS,
-                      quote: true,
-                    });
-                  }}
-                  onChangeState={(state) => {
-                    focusedBlockIdRef.current = block.id;
-                    reportFormats(styleStateToActiveFormats(state, block));
-                  }}
-                  onChangeMarkdown={(md) => {
-                    updateBlockText(block.id, fromInputMarkdown(md));
-                  }}
-                />
               </View>
             );
           }

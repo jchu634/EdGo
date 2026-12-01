@@ -108,7 +108,7 @@ function loadReaderModules(overrides = {}) {
   };
 }
 
-test("renders blockquote with paragraph children as markdown blockquote", () => {
+test("renders blockquote with paragraph children in curved flatline card", () => {
   const { renderXmlNode } = loadReaderModules();
   const doc = {
     type: "document",
@@ -145,9 +145,15 @@ test("renders blockquote with paragraph children as markdown blockquote", () => 
   });
 
   const tree = renderer.toJSON();
-  assert.equal(tree.type, "EnrichedMarkdownText");
-  assert.equal(tree.props.markdown, "> Quoted **text**");
-  assert.equal(tree.props.flavor, "commonmark");
+  const quoteCard = tree.children[0];
+  assert.equal(quoteCard.type, "View");
+  assert.match(quoteCard.props.className, /ml-4/);
+  assert.match(quoteCard.props.className, /rounded-l-sm rounded-r-2xl/);
+  assert.equal(quoteCard.children[0].props.className.includes("w-1"), true);
+  const mdNode = quoteCard.children[1].children[0];
+  assert.equal(mdNode.type, "EnrichedMarkdownText");
+  assert.equal(mdNode.props.markdown, "Quoted **text**");
+  assert.equal(mdNode.props.flavor, "commonmark");
 });
 
 test("renders blockquote with direct inline children", () => {
@@ -165,7 +171,10 @@ test("renders blockquote with direct inline children", () => {
   });
 
   const tree = renderer.toJSON();
-  assert.equal(tree.props.markdown, "> Direct quote");
+  const quoteCard = tree.children[0];
+  const mdNode = quoteCard.children[1].children[0];
+  assert.equal(mdNode.type, "EnrichedMarkdownText");
+  assert.equal(mdNode.props.markdown, "Direct quote");
 });
 
 test("renders callouts with native EdGo card styling, caution octagon icon, and tinted text", () => {
@@ -1013,9 +1022,230 @@ test("unwraps react-native-turboxml double-wrapped <document> so spoilers use Sp
   assert.equal(style.list.lineHeight, 16);
   assert.equal(style.blockquote.fontSize, 14);
   assert.equal(style.code.borderColor, "transparent");
-  // Strong and em must leave fontFamily unset so bold + italic compose cleanly
-  assert.equal(style.strong.fontFamily, undefined);
-  assert.equal(style.strong.fontWeight, "bold");
-  assert.equal(style.em.fontFamily, undefined);
-  assert.equal(style.em.fontStyle, "italic");
+  // Headings use real Rokkitt_700Bold with normal weight so Android TextSpan
+  // doesn't search for a non-existent _bold suffix and fall back to Roboto.
+  for (const key of ["h1", "h2", "h3", "h4"]) {
+    assert.equal(style[key].fontFamily, "Rokkitt_700Bold");
+    assert.equal(style[key].fontWeight, "normal");
+  }
+  // Strong and em use real bundled Rokkitt weight/italic fonts (combined via patch)
+  assert.equal(style.strong.fontFamily, "Rokkitt_700Bold");
+  assert.equal(style.strong.fontWeight, "normal");
+  assert.equal(style.em.fontFamily, "Rokkitt_400Regular_Italic");
+  assert.equal(style.em.fontStyle, "normal");
+  assert.equal(style.list.gapWidth, 10);
+  assert.equal(style.list.itemSpacing, 6);
+});
+
+test("merges shared italic/bold runs without colliding asterisks or trailing spaces", () => {
+  const { edXmlNodeToReaderMarkdown } = loadReaderModules();
+
+  // Mirrors the exact Ed XML shape produced in quotes where <italic> splits at <bold><italic>
+  const quoteParagraph = {
+    type: "element",
+    tag: "paragraph",
+    attrs: {},
+    children: [
+      {
+        type: "element",
+        tag: "italic",
+        attrs: {},
+        children: [{ type: "text", value: "“Students can request a mark" }],
+      },
+      {
+        type: "element",
+        tag: "bold",
+        attrs: {},
+        children: [
+          {
+            type: "element",
+            tag: "italic",
+            attrs: {},
+            children: [{ type: "text", value: "due to an error" }],
+          },
+        ],
+      },
+      {
+        type: "element",
+        tag: "italic",
+        attrs: {},
+        children: [{ type: "text", value: ", or that they" }],
+      },
+      {
+        type: "element",
+        tag: "bold",
+        attrs: {},
+        children: [
+          {
+            type: "element",
+            tag: "italic",
+            attrs: {},
+            children: [{ type: "text", value: "do not agree" }],
+          },
+        ],
+      },
+      {
+        type: "element",
+        tag: "italic",
+        attrs: {},
+        children: [{ type: "text", value: "”." }],
+      },
+    ],
+  };
+
+  const md = edXmlNodeToReaderMarkdown(quoteParagraph);
+  assert.equal(
+    md,
+    "*“Students can request a mark **due to an error**, or that they **do not agree**”.*",
+  );
+  assert.equal(md.includes("****"), false);
+  // Also verify leading/trailing whitespace inside marks is hoisted outside delimiters
+  const spaced = {
+    type: "element",
+    tag: "paragraph",
+    attrs: {},
+    children: [
+      {
+        type: "element",
+        tag: "italic",
+        attrs: {},
+        children: [{ type: "text", value: "hello " }],
+      },
+      {
+        type: "element",
+        tag: "bold",
+        attrs: {},
+        children: [{ type: "text", value: " world " }],
+      },
+    ],
+  };
+  assert.equal(edXmlNodeToReaderMarkdown(spaced), "*hello*  **world** ");
+});
+
+test("preserves indentation for quote blocks and leading nested-list-only bullet items", () => {
+  const { renderXmlNode } = loadReaderModules();
+
+  const doc = {
+    type: "document",
+    tag: "document",
+    attrs: {},
+    children: [
+      {
+        type: "element",
+        tag: "list",
+        attrs: { style: "bullet" },
+        children: [
+          {
+            type: "element",
+            tag: "list-item",
+            attrs: {},
+            children: [
+              {
+                type: "element",
+                tag: "paragraph",
+                attrs: {},
+                children: [{ type: "text", value: "Section 5.1 states that:" }],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        type: "element",
+        tag: "blockquote",
+        attrs: {},
+        children: [
+          {
+            type: "element",
+            tag: "paragraph",
+            attrs: {},
+            children: [{ type: "text", value: "Quoted policy." }],
+          },
+        ],
+      },
+      {
+        type: "element",
+        tag: "list",
+        attrs: { style: "bullet" },
+        children: [
+          {
+            type: "element",
+            tag: "list-item",
+            attrs: {},
+            children: [
+              {
+                type: "element",
+                tag: "list",
+                attrs: { style: "bullet" },
+                children: [
+                  {
+                    type: "element",
+                    tag: "list-item",
+                    attrs: {},
+                    children: [
+                      {
+                        type: "element",
+                        tag: "paragraph",
+                        attrs: {},
+                        children: [{ type: "text", value: "Therefore..." }],
+                      },
+                    ],
+                  },
+                  {
+                    type: "element",
+                    tag: "list-item",
+                    attrs: {},
+                    children: [
+                      {
+                        type: "element",
+                        tag: "paragraph",
+                        attrs: {},
+                        children: [{ type: "text", value: "Please also..." }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            type: "element",
+            tag: "list-item",
+            attrs: {},
+            children: [
+              {
+                type: "element",
+                tag: "paragraph",
+                attrs: {},
+                children: [{ type: "text", value: "If you have questions..." }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  let renderer;
+  act(() => {
+    renderer = create(renderXmlNode(doc));
+  });
+
+  const tree = renderer.toJSON();
+  assert.equal(tree.type, "View");
+  assert.equal(tree.children.length, 4);
+  // 0: top-level Section 5.1 bullet
+  assert.equal(tree.children[0].props.markdown, "- Section 5.1 states that:");
+  // 1: indented curved-flatline quote card
+  assert.match(tree.children[1].props.className, /ml-4/);
+  assert.match(tree.children[1].props.className, /rounded-l-sm rounded-r-2xl/);
+  // 2: leading nested-list-only bullets stay indented (ml-4)
+  assert.equal(tree.children[2].type, "View");
+  assert.equal(tree.children[2].props.className, "ml-4");
+  assert.equal(
+    tree.children[2].children[0].props.markdown,
+    "- Therefore...\n- Please also...",
+  );
+  // 3: subsequent normal bullet returns to top level
+  assert.equal(tree.children[3].props.markdown, "- If you have questions...");
 });

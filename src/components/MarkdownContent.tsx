@@ -23,6 +23,7 @@ import VideoComponent from "@/src/components/VideoComponent";
 import WebSnippetComponent from "@/src/components/WebSnippetComponent";
 import type { EdCalloutType } from "@/src/lib/edDocument";
 import {
+  getBlockquoteReaderMarkdownStyle,
   getCalloutReaderMarkdownStyle,
   getReaderMarkdownStyle,
   READER_MD4C_FLAGS,
@@ -143,9 +144,15 @@ export interface MarkdownContentProps {
   node: XmlNode;
   context?: RenderXmlContext;
   calloutType?: EdCalloutType;
+  inBlockquote?: boolean;
 }
 
-function MarkdownSegment({ node, context, calloutType }: MarkdownContentProps) {
+function MarkdownSegment({
+  node,
+  context,
+  calloutType,
+  inBlockquote,
+}: MarkdownContentProps) {
   const { theme } = useUniwind();
   const isDark = theme === "dark";
   const router = useRouter();
@@ -162,7 +169,9 @@ function MarkdownSegment({ node, context, calloutType }: MarkdownContentProps) {
   const useGfm = useMemo(() => needsGfmFlavor(markdown), [markdown]);
   const markdownStyle = calloutType
     ? getCalloutReaderMarkdownStyle(isDark, calloutType)
-    : getReaderMarkdownStyle(isDark);
+    : inBlockquote
+      ? getBlockquoteReaderMarkdownStyle(isDark)
+      : getReaderMarkdownStyle(isDark);
 
   const handleLinkPress = useCallback(
     ({ url }: LinkPressEvent) => {
@@ -247,7 +256,36 @@ function CalloutBlock({
 
 const MemoizedCalloutBlock = memo(CalloutBlock);
 
-function MarkdownContent({ node, context, calloutType }: MarkdownContentProps) {
+function BlockquoteBlock({
+  node,
+  context,
+}: {
+  node: XmlElementNode;
+  context?: RenderXmlContext;
+}) {
+  const innerNode = useMemo(
+    () => wrapContainerChildren(node.children),
+    [node.children],
+  );
+
+  return (
+    <View className="my-2 ml-4 flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-slate-50/70 dark:bg-slate-800/50">
+      <View className="w-1 shrink-0 bg-slate-300 dark:bg-slate-600" />
+      <View className="flex-1 py-2 pr-3 pl-3">
+        <MarkdownContent node={innerNode} context={context} inBlockquote />
+      </View>
+    </View>
+  );
+}
+
+const MemoizedBlockquoteBlock = memo(BlockquoteBlock);
+
+function MarkdownContent({
+  node,
+  context,
+  calloutType,
+  inBlockquote,
+}: MarkdownContentProps) {
   const chunks = useMemo(() => splitDocumentAroundSpoilers(node), [node]);
 
   if (chunks.length === 1 && chunks[0].kind === "markdown") {
@@ -256,6 +294,7 @@ function MarkdownContent({ node, context, calloutType }: MarkdownContentProps) {
         node={chunks[0].node}
         context={context}
         calloutType={calloutType}
+        inBlockquote={inBlockquote}
       />
     );
   }
@@ -270,6 +309,7 @@ function MarkdownContent({ node, context, calloutType }: MarkdownContentProps) {
                 node={wrapContainerChildren(chunk.node.children)}
                 context={context}
                 calloutType={calloutType}
+                inBlockquote={inBlockquote}
               />
             </SpoilerText>
           );
@@ -283,12 +323,34 @@ function MarkdownContent({ node, context, calloutType }: MarkdownContentProps) {
             />
           );
         }
+        if (chunk.kind === "blockquote") {
+          return (
+            <MemoizedBlockquoteBlock
+              key={chunk.key}
+              node={chunk.node}
+              context={context}
+            />
+          );
+        }
+        if (chunk.kind === "indented") {
+          return (
+            <View key={chunk.key} className="ml-4">
+              <MarkdownContent
+                node={chunk.node}
+                context={context}
+                calloutType={calloutType}
+                inBlockquote={inBlockquote}
+              />
+            </View>
+          );
+        }
         return (
           <MemoizedMarkdownSegment
             key={chunk.key}
             node={chunk.node}
             context={context}
             calloutType={calloutType}
+            inBlockquote={inBlockquote}
           />
         );
       })}

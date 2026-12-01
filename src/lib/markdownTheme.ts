@@ -126,6 +126,7 @@ function buildReaderStyle(
     },
     h1: {
       fontFamily: ED_FONTS.displayBold,
+      fontWeight: "normal",
       fontSize: 24,
       lineHeight: 28,
       color: textColor,
@@ -134,6 +135,7 @@ function buildReaderStyle(
     },
     h2: {
       fontFamily: ED_FONTS.displayBold,
+      fontWeight: "normal",
       fontSize: 20,
       lineHeight: 24,
       color: textColor,
@@ -142,6 +144,7 @@ function buildReaderStyle(
     },
     h3: {
       fontFamily: ED_FONTS.displayBold,
+      fontWeight: "normal",
       fontSize: 18,
       lineHeight: 22,
       color: textColor,
@@ -150,19 +153,23 @@ function buildReaderStyle(
     },
     h4: {
       fontFamily: ED_FONTS.displayBold,
+      fontWeight: "normal",
       fontSize: 16,
       lineHeight: 19,
       color: textColor,
       marginTop: 6,
       marginBottom: 4,
     },
-    // Leave fontFamily unset so StrongSpan and EmphasisSpan compose BOLD + ITALIC
-    // into BOLD_ITALIC on Rokkitt rather than overwriting each other's typeface.
+    // Use real bundled Rokkitt weight/italic fonts (Rokkitt_700Bold,
+    // Rokkitt_400Regular_Italic, and via patch Rokkitt_700Bold_Italic when
+    // combined) rather than Android/iOS synthetic bold & oblique.
     strong: {
-      fontWeight: "bold",
+      fontFamily: ED_FONTS.displayBold,
+      fontWeight: "normal",
     },
     em: {
-      fontStyle: "italic",
+      fontFamily: ED_FONTS.displayItalic,
+      fontStyle: "normal",
     },
     underline: {
       color: textColor,
@@ -208,11 +215,12 @@ function buildReaderStyle(
       lineHeight: 16,
       color: textColor,
       bulletColor: markerColor,
-      bulletSize: 4,
+      bulletSize: 5,
       markerColor,
-      marginLeft: 16,
-      gapWidth: 6,
-      itemSpacing: 2,
+      marginLeft: 18,
+      gapWidth: 10,
+      itemSpacing: 6,
+      marginTop: 4,
       marginBottom: 8,
     },
     codeBlock: {
@@ -292,6 +300,15 @@ function buildEditorTextStyle(p: MarkdownPalette): TextStyle {
 const LIGHT_READER_STYLE = buildReaderStyle(LIGHT_PALETTE);
 const DARK_READER_STYLE = buildReaderStyle(DARK_PALETTE);
 
+const LIGHT_BLOCKQUOTE_READER_STYLE = buildReaderStyle(
+  LIGHT_PALETTE,
+  LIGHT_PALETTE.blockquoteText,
+);
+const DARK_BLOCKQUOTE_READER_STYLE = buildReaderStyle(
+  DARK_PALETTE,
+  DARK_PALETTE.blockquoteText,
+);
+
 const CALLOUT_READER_STYLES: Record<
   "light" | "dark",
   Record<EdCalloutType, MarkdownStyle>
@@ -318,6 +335,12 @@ const DARK_EDITOR_TEXT_STYLE = buildEditorTextStyle(DARK_PALETTE);
 
 export function getReaderMarkdownStyle(isDark: boolean): MarkdownStyle {
   return isDark ? DARK_READER_STYLE : LIGHT_READER_STYLE;
+}
+
+export function getBlockquoteReaderMarkdownStyle(
+  isDark: boolean,
+): MarkdownStyle {
+  return isDark ? DARK_BLOCKQUOTE_READER_STYLE : LIGHT_BLOCKQUOTE_READER_STYLE;
 }
 
 export function getCalloutReaderMarkdownStyle(

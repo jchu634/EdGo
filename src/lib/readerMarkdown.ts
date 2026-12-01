@@ -299,84 +299,203 @@ function formatPlainTextWithAutoLinks(
     .join("");
 }
 
-function renderInlineChunk(
+type InlineMarkKey = "underline" | "strikethrough" | "italic" | "bold";
+
+interface InlineMarks {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strikethrough: boolean;
+}
+
+interface InlineRun {
+  md: string;
+  plain: string;
+  marks: InlineMarks;
+}
+
+const EMPTY_MARKS: InlineMarks = {
+  bold: false,
+  italic: false,
+  underline: false,
+  strikethrough: false,
+};
+
+const MARK_ORDER: readonly InlineMarkKey[] = [
+  "underline",
+  "strikethrough",
+  "italic",
+  "bold",
+];
+
+const MARK_DELIM: Record<InlineMarkKey, string> = {
+  underline: "_",
+  strikethrough: "~~",
+  italic: "*",
+  bold: "**",
+};
+
+function wrapInlineDelim(content: string, delim: string): string {
+  const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(content);
+  if (!match?.[2]) return content;
+  return `${match[1]}${delim}${match[2]}${delim}${match[3]}`;
+}
+
+function collectInlineRuns(
   node: XmlNode,
+  marks: InlineMarks,
   insideLink: boolean,
   context?: RenderXmlContext,
-): { md: string; plain: string } {
+): InlineRun[] {
   if (node.type === "text") {
-    return {
-      md: formatPlainTextWithAutoLinks(node.value, insideLink, context),
-      plain: node.value,
-    };
+    if (!node.value) return [];
+    return [
+      {
+        md: formatPlainTextWithAutoLinks(node.value, insideLink, context),
+        plain: node.value,
+        marks,
+      },
+    ];
   }
 
   switch (node.tag) {
     case "bold":
-    case "b": {
-      const inner = renderInlineChildren(node.children, insideLink, context);
-      return inner.md
-        ? { md: `**${inner.md}**`, plain: inner.plain }
-        : { md: "", plain: "" };
-    }
+    case "b":
+      return node.children.flatMap((c) =>
+        collectInlineRuns(c, { ...marks, bold: true }, insideLink, context),
+      );
     case "italic":
-    case "i": {
-      const inner = renderInlineChildren(node.children, insideLink, context);
-      return inner.md
-        ? { md: `*${inner.md}*`, plain: inner.plain }
-        : { md: "", plain: "" };
-    }
+    case "i":
+      return node.children.flatMap((c) =>
+        collectInlineRuns(c, { ...marks, italic: true }, insideLink, context),
+      );
     case "underline":
-    case "u": {
-      const inner = renderInlineChildren(node.children, insideLink, context);
-      return inner.md
-        ? { md: `_${inner.md}_`, plain: inner.plain }
-        : { md: "", plain: "" };
-    }
+    case "u":
+      return node.children.flatMap((c) =>
+        collectInlineRuns(
+          c,
+          { ...marks, underline: true },
+          insideLink,
+          context,
+        ),
+      );
     case "strikethrough":
     case "s":
-    case "del": {
-      const inner = renderInlineChildren(node.children, insideLink, context);
-      return inner.md
-        ? { md: `~~${inner.md}~~`, plain: inner.plain }
-        : { md: "", plain: "" };
-    }
+    case "del":
+      return node.children.flatMap((c) =>
+        collectInlineRuns(
+          c,
+          { ...marks, strikethrough: true },
+          insideLink,
+          context,
+        ),
+      );
     case "code": {
       const raw = extractRawText(node.children);
-      return raw
-        ? { md: formatInlineCode(raw), plain: raw }
-        : { md: "", plain: "" };
+      return raw ? [{ md: formatInlineCode(raw), plain: raw, marks }] : [];
     }
     case "link": {
       const href = (node.attrs.href ?? "").trim();
       const inner = renderInlineChildren(node.children, true, context);
       const label = inner.md || escapeMarkdownText(href);
       if (href && label) {
-        return {
-          md: `[${label}](${formatMarkdownDestination(href)})`,
-          plain: inner.plain || href,
-        };
+        return [
+          {
+            md: `[${label}](${formatMarkdownDestination(href)})`,
+            plain: inner.plain || href,
+            marks,
+          },
+        ];
       }
-      return inner;
+      return inner.md ? [{ md: inner.md, plain: inner.plain, marks }] : [];
     }
     case "math": {
       const latex = formatLatexForMarkdown(extractRawText(node.children));
-      return latex ? { md: `$${latex}$`, plain: latex } : { md: "", plain: "" };
+      return latex ? [{ md: `$${latex}$`, plain: latex, marks }] : [];
     }
     case "spoiler": {
       const inner = renderInlineChildren(node.children, insideLink, context);
       return inner.md
-        ? { md: `||${inner.md}||`, plain: inner.plain }
-        : { md: "", plain: "" };
+        ? [{ md: `||${inner.md}||`, plain: inner.plain, marks }]
+        : [];
     }
     case "br":
-    case "break": {
-      return { md: "\n", plain: "\n" };
-    }
-    default: {
-      return renderInlineChildren(node.children, insideLink, context);
-    }
+    case "break":
+      return [{ md: "\n", plain: "\n", marks: EMPTY_MARKS }];
+    default:
+      return node.children.flatMap((c) =>
+        collectInlineRuns(c, marks, insideLink, context),
+      );
   }
+}
+
+function appendAvoidingDelimCollision(acc: string, next: string): string {
+  if (!acc || !next) return acc + next;
+  const last = acc[acc.length - 1];
+  const first = next[0];
+  // If two adjacent disjoint emphasis/mark spans end and begin with the same
+  // delimiter character (e.g. `**foo**` + `*, bar*`), separate them with a
+  // Unicode hair space (recognized as Zs whitespace by enrmrkd) so CommonMark
+  // does not merge them into a single broken delimiter run.
+  if (
+    (last === "*" && first === "*") ||
+    (last === "_" && first === "_") ||
+    (last === "~" && first === "~")
+  ) {
+    return `${acc}\u200A${next}`;
+  }
+  return acc + next;
+}
+
+function serializeInlineRuns(runs: readonly InlineRun[]): string {
+  let out = "";
+  let i = 0;
+
+  while (i < runs.length) {
+    const run = runs[i];
+    // Pick the active mark on `run` that extends across the longest contiguous
+    // span of runs so outer shared marks (like an <italic> paragraph containing
+    // <bold><italic> runs) wrap once without delimiter collisions.
+    let bestMark: InlineMarkKey | null = null;
+    let bestEnd = i;
+
+    for (const mark of MARK_ORDER) {
+      if (!run.marks[mark]) continue;
+      let end = i + 1;
+      while (end < runs.length && runs[end].marks[mark]) {
+        end += 1;
+      }
+      if (end > bestEnd) {
+        bestEnd = end;
+        bestMark = mark;
+      }
+    }
+
+    if (!bestMark) {
+      out = appendAvoidingDelimCollision(out, run.md);
+      i += 1;
+      continue;
+    }
+
+    const stripped = runs.slice(i, bestEnd).map((r) => ({
+      ...r,
+      marks: { ...r.marks, [bestMark]: false },
+    }));
+    const innerMd = serializeInlineRuns(stripped);
+    const wrapped = wrapInlineDelim(innerMd, MARK_DELIM[bestMark]);
+    out = appendAvoidingDelimCollision(out, wrapped);
+    i = bestEnd;
+  }
+
+  return out;
+}
+
+function renderInlineChunk(
+  node: XmlNode,
+  insideLink: boolean,
+  context?: RenderXmlContext,
+): { md: string; plain: string } {
+  return renderInlineChildren([node], insideLink, context);
 }
 
 function renderInlineChildren(
@@ -384,32 +503,51 @@ function renderInlineChildren(
   insideLink: boolean,
   context?: RenderXmlContext,
 ): { md: string; plain: string } {
-  let mdOut = "";
+  const rawRuns = nodes
+    .flatMap((n) => collectInlineRuns(n, EMPTY_MARKS, insideLink, context))
+    .filter((r) => r.md.length > 0);
+
+  if (rawRuns.length === 0) {
+    return { md: "", plain: "" };
+  }
+
+  const spacedRuns: InlineRun[] = [];
   let plainOut = "";
 
-  for (const node of nodes) {
-    const chunk = renderInlineChunk(node, insideLink, context);
-    if (!chunk.md) continue;
-
+  for (const run of rawRuns) {
     if (
+      spacedRuns.length > 0 &&
       plainOut.length > 0 &&
-      chunk.plain.length > 0 &&
-      chunk.plain !== "\n" &&
+      run.plain.length > 0 &&
+      run.plain !== "\n" &&
       !plainOut.endsWith("\n") &&
       !/\s$/.test(plainOut) &&
-      !/^\s/.test(chunk.plain) &&
-      !NO_SPACE_BEFORE_RE.test(chunk.plain) &&
+      !/^\s/.test(run.plain) &&
+      !NO_SPACE_BEFORE_RE.test(run.plain) &&
       !NO_SPACE_AFTER_RE.test(plainOut)
     ) {
-      mdOut += " ";
+      const prev = spacedRuns[spacedRuns.length - 1];
+      spacedRuns.push({
+        md: " ",
+        plain: " ",
+        marks: {
+          bold: prev.marks.bold && run.marks.bold,
+          italic: prev.marks.italic && run.marks.italic,
+          underline: prev.marks.underline && run.marks.underline,
+          strikethrough: prev.marks.strikethrough && run.marks.strikethrough,
+        },
+      });
       plainOut += " ";
     }
 
-    mdOut += chunk.md;
-    plainOut += chunk.plain;
+    spacedRuns.push(run);
+    plainOut += run.plain;
   }
 
-  return { md: mdOut, plain: plainOut };
+  return {
+    md: serializeInlineRuns(spacedRuns),
+    plain: plainOut,
+  };
 }
 
 function unwrapWrapperList(node: XmlElementNode): XmlElementNode | null {
@@ -812,7 +950,9 @@ function wrapMarkdownLineAsSpoiler(line: string): string {
 export type ReaderDocumentChunk =
   | { kind: "markdown"; key: string; node: XmlNode }
   | { kind: "spoiler"; key: string; node: XmlElementNode }
-  | { kind: "callout"; key: string; node: XmlElementNode };
+  | { kind: "callout"; key: string; node: XmlElementNode }
+  | { kind: "blockquote"; key: string; node: XmlElementNode }
+  | { kind: "indented"; key: string; node: XmlElementNode };
 
 function flattenDocumentChildren(nodes: readonly XmlNode[]): XmlNode[] {
   const out: XmlNode[] = [];
@@ -830,14 +970,60 @@ function flattenDocumentChildren(nodes: readonly XmlNode[]): XmlNode[] {
 }
 
 /**
- * Splits a `<document>` (or direct `<spoiler>` / `<callout>`) around block-level
- * `<spoiler>` and `<callout>` containers so the reader can wrap them in EdGo's
- * native `<SpoilerText>` blur container and EdGo's styled callout card while
- * rendering their inner content with `EnrichedMarkdownText`.
+ * Unwraps degenerate single-item wrapper lists, then checks if a `<list>` starts
+ * with one or more nested-list-only `<list-item>`s before any normal item.
+ * CommonMark ignores 2-space leading indentation at depth 0, so splitting those
+ * leading nested lists into `"indented"` chunks preserves upstream Ed's
+ * indentation (e.g. sub-bullets continuing immediately after a blockquote).
+ */
+function splitListWithLeadingIndentedItems(
+  listNode: XmlElementNode,
+): Array<{ kind: "indented" | "list"; node: XmlElementNode }> | null {
+  let effective = listNode;
+  let unwrapped = unwrapWrapperList(effective);
+  while (unwrapped) {
+    effective = unwrapped;
+    unwrapped = unwrapWrapperList(effective);
+  }
+
+  const itemChildren = effective.children.filter(
+    (c): c is XmlElementNode =>
+      c.type === "element" && (c.tag === "list-item" || c.tag === "li"),
+  );
+  if (itemChildren.length === 0 || !isNestedListOnlyItem(itemChildren[0])) {
+    return null;
+  }
+
+  const result: Array<{ kind: "indented" | "list"; node: XmlElementNode }> = [];
+  let idx = 0;
+  while (idx < itemChildren.length && isNestedListOnlyItem(itemChildren[idx])) {
+    for (const nested of itemChildren[idx].children) {
+      if (nested.type === "element" && nested.tag === "list") {
+        result.push({ kind: "indented", node: nested });
+      }
+    }
+    idx += 1;
+  }
+  if (idx < itemChildren.length) {
+    result.push({
+      kind: "list",
+      node: {
+        ...effective,
+        children: itemChildren.slice(idx),
+      },
+    });
+  }
+  return result.length > 0 ? result : null;
+}
+
+/**
+ * Splits a `<document>` (or direct `<spoiler>` / `<callout>` / `<blockquote>` /
+ * `<list>` with leading indented items) so the reader can render EdGo's native
+ * `<SpoilerText>`, styled callout cards, indented blockquotes, and leading
+ * sub-lists while rendering all prose/lists/code/math via `EnrichedMarkdownText`.
  * Flattens nested `<document>` wrappers (such as `react-native-turboxml`'s outer
  * `{ type: "document", children: [{ type: "element", tag: "document", ... }] }`).
- * Documents without `<spoiler>` or `<callout>` children return a single-element
- * array directly.
+ * Documents without special containers return a single-element array directly.
  */
 export function splitDocumentAroundSpoilers(
   node: XmlNode,
@@ -847,6 +1033,20 @@ export function splitDocumentAroundSpoilers(
   }
   if (node.type === "element" && node.tag === "callout") {
     return [{ kind: "callout", key: "callout-root", node }];
+  }
+  if (node.type === "element" && node.tag === "blockquote") {
+    return [{ kind: "blockquote", key: "blockquote-root", node }];
+  }
+  if (node.type === "element" && node.tag === "list") {
+    const splitList = splitListWithLeadingIndentedItems(node);
+    if (splitList) {
+      return splitList.map((part, idx) =>
+        part.kind === "indented"
+          ? { kind: "indented", key: `indented-${idx}`, node: part.node }
+          : { kind: "markdown", key: `md-${idx}`, node: part.node },
+      );
+    }
+    return [{ kind: "markdown", key: "md-root", node }];
   }
   if (
     node.type === "text" ||
@@ -859,7 +1059,11 @@ export function splitDocumentAroundSpoilers(
   const hasSpecialContainer = children.some(
     (child) =>
       child.type === "element" &&
-      (child.tag === "spoiler" || child.tag === "callout"),
+      (child.tag === "spoiler" ||
+        child.tag === "callout" ||
+        child.tag === "blockquote" ||
+        (child.tag === "list" &&
+          splitListWithLeadingIndentedItems(child) !== null)),
   );
   if (!hasSpecialContainer) {
     return [{ kind: "markdown", key: "md-root", node }];
@@ -899,6 +1103,31 @@ export function splitDocumentAroundSpoilers(
         key: `callout-${chunks.length}`,
         node: child,
       });
+    } else if (child.type === "element" && child.tag === "blockquote") {
+      flush();
+      chunks.push({
+        kind: "blockquote",
+        key: `blockquote-${chunks.length}`,
+        node: child,
+      });
+    } else if (child.type === "element" && child.tag === "list") {
+      const splitList = splitListWithLeadingIndentedItems(child);
+      if (splitList) {
+        for (const part of splitList) {
+          if (part.kind === "indented") {
+            flush();
+            chunks.push({
+              kind: "indented",
+              key: `indented-${chunks.length}`,
+              node: part.node,
+            });
+          } else {
+            buffer.push(part.node);
+          }
+        }
+      } else {
+        buffer.push(child);
+      }
     } else {
       buffer.push(child);
     }
