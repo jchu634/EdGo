@@ -750,8 +750,12 @@ function PreservedAttachmentPreview({ rawXml }: { rawXml: string }) {
   );
 }
 
-function mergeAdjacentRichBlocks(blocks: EditorBlock[]): EditorBlock[] {
+function mergeAdjacentRichBlocks(
+  blocks: EditorBlock[],
+  trackedId?: string,
+): { blocks: EditorBlock[]; trackedId: string | undefined } {
   const merged: EditorBlock[] = [];
+  let resolvedTrackedId = trackedId;
   for (const block of blocks) {
     const prev = merged[merged.length - 1];
     if (block.kind === "rich" && prev?.kind === "rich") {
@@ -759,14 +763,22 @@ function mergeAdjacentRichBlocks(blocks: EditorBlock[]): EditorBlock[] {
         .filter((s) => s.length > 0)
         .join("\n\n");
       merged[merged.length - 1] = { ...prev, markdown: combined };
+      if (block.id === resolvedTrackedId) {
+        resolvedTrackedId = prev.id;
+      }
     } else {
       merged.push(block);
     }
   }
   if (merged.length === 0) {
-    return [{ id: createBlockId("rich"), kind: "rich", markdown: "" }];
+    const fallback: EditorBlock = {
+      id: createBlockId("rich"),
+      kind: "rich",
+      markdown: "",
+    };
+    return { blocks: [fallback], trackedId: fallback.id };
   }
-  return merged;
+  return { blocks: merged, trackedId: resolvedTrackedId };
 }
 
 function scheduleNextFrame(cb: () => void): () => void {
@@ -941,6 +953,8 @@ export default function RichContentEditor({
     string | null
   >(null);
 
+  const latestValuePropRef = useRef(value);
+  latestValuePropRef.current = value;
   const lastSyncedMarkdownRef = useRef(value);
   const emittedMarkdownQueueRef = useRef<string[]>([]);
   const blocksRef = useRef(blocks);
@@ -1009,9 +1023,13 @@ export default function RichContentEditor({
     (nextMd: string, options?: { forceCheckpoint?: boolean }) => {
       if (nextMd === lastSyncedMarkdownRef.current) return;
       lastSyncedMarkdownRef.current = nextMd;
-      emittedMarkdownQueueRef.current.push(nextMd);
-      if (emittedMarkdownQueueRef.current.length > 64) {
-        emittedMarkdownQueueRef.current.shift();
+      if (nextMd === latestValuePropRef.current) {
+        emittedMarkdownQueueRef.current.length = 0;
+      } else {
+        emittedMarkdownQueueRef.current.push(nextMd);
+        if (emittedMarkdownQueueRef.current.length > 64) {
+          emittedMarkdownQueueRef.current.shift();
+        }
       }
       onChangeValue(nextMd, options);
     },
@@ -1021,16 +1039,16 @@ export default function RichContentEditor({
   // Sync external value changes (Undo/Redo, category template, draft restore)
   useEffect(() => {
     const queue = emittedMarkdownQueueRef.current;
+    if (value === lastSyncedMarkdownRef.current) {
+      queue.length = 0;
+      return;
+    }
     if (queue.length > 0) {
-      const matchIdx = queue.indexOf(value);
+      const matchIdx = queue.lastIndexOf(value);
       if (matchIdx !== -1) {
         queue.splice(0, matchIdx + 1);
         return;
       }
-    }
-    if (value === lastSyncedMarkdownRef.current) {
-      queue.length = 0;
-      return;
     }
     queue.length = 0;
     lastSyncedMarkdownRef.current = value;
@@ -1164,14 +1182,21 @@ export default function RichContentEditor({
   });
 
   const commitBlocks = useCallback(
-    (nextBlocks: EditorBlock[], forceCheckpoint = false) => {
-      const normalized = ensureTrailingRichBlock(
-        mergeAdjacentRichBlocks(nextBlocks),
+    (
+      nextBlocks: EditorBlock[],
+      forceCheckpoint = false,
+      trackedBlockId?: string,
+    ): string | undefined => {
+      const { blocks: merged, trackedId } = mergeAdjacentRichBlocks(
+        nextBlocks,
+        trackedBlockId,
       );
+      const normalized = ensureTrailingRichBlock(merged);
       blocksRef.current = normalized;
       setBlocks(normalized);
       const nextMd = serializeEditorBlocksToMarkdown(normalized);
       emitMarkdown(nextMd, { forceCheckpoint });
+      return trackedId;
     },
     [emitMarkdown],
   );
@@ -1229,9 +1254,12 @@ export default function RichContentEditor({
         b.id === blockId ? replacement : b,
       );
       laidOutBlockIdsRef.current.delete(blockId);
-      commitBlocks(nextBlocks, true);
+      const survivingId = commitBlocks(nextBlocks, true, replacement.id);
       const committed = blocksRef.current;
       const focusTarget =
+        (survivingId
+          ? committed.find((b) => b.id === survivingId)
+          : undefined) ??
         committed.find((b) => b.id === replacement.id) ??
         committed[Math.min(targetIdx, committed.length - 1)];
       focusedBlockIdRef.current = focusTarget?.id ?? null;

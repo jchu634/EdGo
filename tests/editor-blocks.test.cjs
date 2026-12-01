@@ -1197,3 +1197,160 @@ test("RichContentEditor ignores stale in-flight value echoes during rapid bulk d
     ),
   );
 });
+
+test("RichContentEditor Undo restores earlier text even after batched edits returned to the starting value", () => {
+  const { default: RichContentEditor } = loadRichContentEditor();
+
+  const emitted = [];
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(RichContentEditor, {
+        value: "A",
+        onChangeValue: (next) => {
+          emitted.push(next);
+        },
+      }),
+    );
+  });
+
+  const root = renderer.root;
+  const input = root.find(
+    (n) => n.type === "TextInput" && n.props.value === "A",
+  );
+
+  // Two edits emit "ABCD" and then "A" in the same batch; parent value stays "A"
+  act(() => {
+    input.props.onChangeText("ABCD");
+    input.props.onChangeText("A");
+  });
+  assert.deepEqual(emitted, ["ABCD", "A"]);
+
+  // Undo sets parent value to "ABCD": editor MUST replace blocks with "ABCD"
+  act(() => {
+    renderer.update(
+      React.createElement(RichContentEditor, {
+        value: "ABCD",
+        onChangeValue: (next) => {
+          emitted.push(next);
+        },
+      }),
+    );
+  });
+  assert.ok(
+    root.find((n) => n.type === "TextInput" && n.props.value === "ABCD"),
+    "Undo must restore ABCD instead of treating it as a stale echo",
+  );
+
+  // Also cover batched X -> ABCD -> A -> ABCD where parent commits ABCD, then Undo sets A
+  act(() => {
+    const abcdInput = root.find(
+      (n) => n.type === "TextInput" && n.props.value === "ABCD",
+    );
+    abcdInput.props.onChangeText("A");
+    abcdInput.props.onChangeText("ABCD");
+  });
+  act(() => {
+    renderer.update(
+      React.createElement(RichContentEditor, {
+        value: "A",
+        onChangeValue: (next) => {
+          emitted.push(next);
+        },
+      }),
+    );
+  });
+  assert.ok(
+    root.find((n) => n.type === "TextInput" && n.props.value === "A"),
+    "Undo to A must not be swallowed after batched edits ending on ABCD",
+  );
+});
+
+test("RichContentEditor focuses the merged surviving rich block when unwrapping a quote before a code block", () => {
+  const { default: RichContentEditor } = loadRichContentEditor();
+
+  const editorRef = React.createRef();
+  const initialMd = [
+    "Rich A",
+    "> Quote B",
+    "```py\nprint('C')\n```",
+    "Rich D",
+  ].join("\n\n");
+  let latestValue = initialMd;
+  const focusedMocks = [];
+  const mocksByValue = new Map();
+
+  let renderer;
+  act(() => {
+    renderer = create(
+      React.createElement(RichContentEditor, {
+        ref: editorRef,
+        value: latestValue,
+        onChangeValue: (next) => {
+          latestValue = next;
+        },
+      }),
+      {
+        createNodeMock: (element) => {
+          if (element.type === "TextInput") {
+            const label =
+              element.props.placeholder === "Quoted text..."
+                ? "quote"
+                : element.props.placeholder === "Write code..."
+                  ? "code"
+                  : element.props.value === "Rich A"
+                    ? "richA"
+                    : element.props.value === "Rich D"
+                      ? "richD"
+                      : `other:${element.props.value ?? ""}`;
+            const mock = {
+              label,
+              _focused: false,
+              isFocused: () => mock._focused,
+              focus: () => {
+                mock._focused = true;
+                focusedMocks.push(mock);
+              },
+              setSelection: () => {},
+            };
+            mocksByValue.set(label, mock);
+            return mock;
+          }
+          return null;
+        },
+      },
+    );
+  });
+
+  const root = renderer.root;
+
+  // Mark all blocks as laid out so deferred focus resolves cleanly
+  const layoutNodes = root.findAll(
+    (n) => typeof n.props?.onLayout === "function",
+  );
+  act(() => {
+    for (const n of layoutNodes) {
+      n.props.onLayout();
+    }
+  });
+
+  // Focus quote B, then toggle quote off to unwrap it into rich A
+  const quoteInput = root.find(
+    (n) => n.type === "TextInput" && n.props.placeholder === "Quoted text...",
+  );
+  act(() => {
+    quoteInput.props.onFocus();
+  });
+
+  focusedMocks.length = 0;
+  act(() => {
+    editorRef.current.applyToolbarAction("quote");
+  });
+
+  assert.equal(focusedMocks.length, 1);
+  assert.equal(
+    focusedMocks[0].label,
+    "richA",
+    "unwrapping quote B must focus the surviving rich A block, not code C",
+  );
+});
