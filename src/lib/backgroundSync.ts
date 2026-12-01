@@ -29,6 +29,7 @@ import {
   isThreadAccessError,
   syncThreadsToDb,
 } from "@/src/lib/threads";
+import { syncWidgetConfig } from "@/src/lib/widgets";
 
 export const TASK_NAME = "background-thread-sync";
 
@@ -128,6 +129,8 @@ function defineBackgroundTask() {
           }
         }
       }
+
+      syncWidgetConfig(undefined, { refresh: true });
 
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch (err) {

@@ -1,0 +1,178 @@
+package com.edgo.widgets
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class WidgetCourse(
+  val id: Int,
+  val code: String,
+  val name: String,
+  val status: String,
+)
+
+internal data class WidgetSyncStatus(
+  val lastSyncAt: Long,
+  val lastSyncStatus: String,
+  val lastSyncNewThreads: Int,
+  val lastNotifiedTimestamp: Long,
+)
+
+internal object WidgetPreferences {
+  private const val PREFS_NAME = "edgo_widget_prefs"
+
+  private const val KEY_COURSES_JSON = "courses_json"
+  private const val KEY_NOTIF_ENABLED = "notif_enabled"
+  private const val KEY_NOTIF_FREQUENCY = "notif_frequency"
+  private const val KEY_NOTIF_SLEEP_ENABLED = "notif_sleep_enabled"
+  private const val KEY_NOTIF_SLEEP_START = "notif_sleep_start"
+  private const val KEY_NOTIF_SLEEP_END = "notif_sleep_end"
+  private const val KEY_NOTIF_LAST_NOTIFIED = "notif_last_notified"
+  private const val KEY_THEME_PREFERENCE = "theme_preference"
+  private const val KEY_LAST_SYNC_AT = "last_sync_at"
+  private const val KEY_LAST_SYNC_STATUS = "last_sync_status"
+  private const val KEY_LAST_SYNC_NEW_THREADS = "last_sync_new_threads"
+  private const val KEY_WIDGET_COURSE_PREFIX = "widget_course_"
+
+  const val ALL_COURSES_ID = -1
+
+  private fun prefs(context: Context): SharedPreferences =
+    context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+  fun saveCourses(context: Context, courses: List<WidgetCourse>) {
+    val arr = JSONArray()
+    for (c in courses) {
+      arr.put(
+        JSONObject()
+          .put("id", c.id)
+          .put("code", c.code)
+          .put("name", c.name)
+          .put("status", c.status),
+      )
+    }
+    prefs(context).edit().putString(KEY_COURSES_JSON, arr.toString()).apply()
+  }
+
+  fun getCourses(context: Context): List<WidgetCourse> {
+    val raw = prefs(context).getString(KEY_COURSES_JSON, null) ?: return emptyList()
+    return try {
+      val arr = JSONArray(raw)
+      buildList(arr.length()) {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val id = obj.optInt("id", -1)
+          if (id <= 0) continue
+          add(
+            WidgetCourse(
+              id = id,
+              code = obj.optString("code", ""),
+              name = obj.optString("name", ""),
+              status = obj.optString("status", "active"),
+            ),
+          )
+        }
+      }
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  fun getCourseMap(context: Context): Map<Int, WidgetCourse> =
+    getCourses(context).associateBy { it.id }
+
+  fun saveNotificationConfig(context: Context, config: NotificationConfig) {
+    prefs(context).edit()
+      .putBoolean(KEY_NOTIF_ENABLED, config.enabled)
+      .putString(KEY_NOTIF_FREQUENCY, config.frequency)
+      .putBoolean(KEY_NOTIF_SLEEP_ENABLED, config.sleepHoursEnabled)
+      .putInt(KEY_NOTIF_SLEEP_START, config.sleepHoursStart)
+      .putInt(KEY_NOTIF_SLEEP_END, config.sleepHoursEnd)
+      .apply()
+  }
+
+  fun getNotificationConfig(context: Context): NotificationConfig {
+    val p = prefs(context)
+    return NotificationConfig(
+      enabled = p.getBoolean(KEY_NOTIF_ENABLED, true),
+      frequency = p.getString(KEY_NOTIF_FREQUENCY, "hourly") ?: "hourly",
+      sleepHoursEnabled = p.getBoolean(KEY_NOTIF_SLEEP_ENABLED, true),
+      sleepHoursStart = p.getInt(KEY_NOTIF_SLEEP_START, 23),
+      sleepHoursEnd = p.getInt(KEY_NOTIF_SLEEP_END, 6),
+    )
+  }
+
+  fun getLastNotifiedTimestamp(context: Context): Long =
+    prefs(context).getLong(KEY_NOTIF_LAST_NOTIFIED, 0L)
+
+  fun setLastNotifiedTimestamp(context: Context, timestampMs: Long) {
+    val current = getLastNotifiedTimestamp(context)
+    val merged = maxOf(current, timestampMs)
+    prefs(context).edit().putLong(KEY_NOTIF_LAST_NOTIFIED, merged).apply()
+  }
+
+  fun saveThemePreference(context: Context, themePreference: String) {
+    val normalized = when (themePreference) {
+      "light", "dark", "system" -> themePreference
+      else -> "system"
+    }
+    prefs(context).edit().putString(KEY_THEME_PREFERENCE, normalized).apply()
+  }
+
+  fun getThemePreference(context: Context): String =
+    prefs(context).getString(KEY_THEME_PREFERENCE, "system") ?: "system"
+
+  fun recordSyncResult(
+    context: Context,
+    timestampMs: Long,
+    status: String,
+    newThreadsCount: Int,
+  ) {
+    prefs(context).edit()
+      .putLong(KEY_LAST_SYNC_AT, timestampMs)
+      .putString(KEY_LAST_SYNC_STATUS, status)
+      .putInt(KEY_LAST_SYNC_NEW_THREADS, newThreadsCount)
+      .apply()
+  }
+
+  fun getSyncStatus(context: Context): WidgetSyncStatus {
+    val p = prefs(context)
+    return WidgetSyncStatus(
+      lastSyncAt = p.getLong(KEY_LAST_SYNC_AT, 0L),
+      lastSyncStatus = p.getString(KEY_LAST_SYNC_STATUS, "never") ?: "never",
+      lastSyncNewThreads = p.getInt(KEY_LAST_SYNC_NEW_THREADS, 0),
+      lastNotifiedTimestamp = p.getLong(KEY_NOTIF_LAST_NOTIFIED, 0L),
+    )
+  }
+
+  fun getWidgetCourseId(context: Context, appWidgetId: Int): Int =
+    prefs(context).getInt(KEY_WIDGET_COURSE_PREFIX + appWidgetId, ALL_COURSES_ID)
+
+  fun setWidgetCourseId(context: Context, appWidgetId: Int, courseId: Int) {
+    prefs(context).edit().putInt(KEY_WIDGET_COURSE_PREFIX + appWidgetId, courseId).apply()
+  }
+
+  fun removeWidgetCourseId(context: Context, appWidgetId: Int) {
+    prefs(context).edit().remove(KEY_WIDGET_COURSE_PREFIX + appWidgetId).apply()
+  }
+
+  fun getAllPinnedCourseIds(context: Context): Set<Int> {
+    val all = prefs(context).all
+    val result = mutableSetOf<Int>()
+    for ((key, value) in all) {
+      if (key.startsWith(KEY_WIDGET_COURSE_PREFIX) && value is Int && value > 0) {
+        result.add(value)
+      }
+    }
+    return result
+  }
+
+  fun clearUserSessionData(context: Context) {
+    prefs(context).edit()
+      .remove(KEY_COURSES_JSON)
+      .putLong(KEY_LAST_SYNC_AT, 0L)
+      .putString(KEY_LAST_SYNC_STATUS, "signed_out")
+      .putInt(KEY_LAST_SYNC_NEW_THREADS, 0)
+      .apply()
+  }
+}

@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/widget_bg"
+  android:orientation="vertical">
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/widget_header_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="10dp">
+
+    <LinearLayout
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:orientation="vertical">
+
+      <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Recent Threads"
+        android:textColor="@color/widget_header_text"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+      <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Updated just now"
+        android:textColor="@color/widget_header_subtext"
+        android:textSize="11sp" />
+    </LinearLayout>
+
+    <ImageView
+      android:layout_width="32dp"
+      android:layout_height="32dp"
+      android:background="@drawable/widget_refresh_bg"
+      android:contentDescription="@null"
+      android:padding="7dp"
+      android:src="@drawable/ic_widget_refresh" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <!-- Sample 1 -->
+    <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginBottom="6dp"
+      android:background="@drawable/widget_item_bg"
+      android:orientation="horizontal">
+
+      <ImageView
+        android:layout_width="8dp"
+        android:layout_height="match_parent"
+        android:background="#16DB93"
+        android:contentDescription="@null" />
+
+      <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:text="Assignment 2 clarification on recursion"
+          android:textColor="@color/widget_text_primary"
+          android:textSize="13sp"
+          android:textStyle="bold" />
+
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="2dp"
+          android:maxLines="1"
+          android:text="CS101 · 5m ago · 12 replies"
+          android:textColor="@color/widget_text_secondary"
+          android:textSize="11sp" />
+      </LinearLayout>
+    </LinearLayout>
+
+    <!-- Sample 2 -->
+    <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginBottom="6dp"
+      android:background="@drawable/widget_item_bg"
+      android:orientation="horizontal">
+
+      <ImageView
+        android:layout_width="8dp"
+        android:layout_height="match_parent"
+        android:background="#F72585"
+        android:contentDescription="@null" />
+
+      <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:text="Midterm practice problems posted"
+          android:textColor="@color/widget_text_primary"
+          android:textSize="13sp"
+          android:textStyle="bold" />
+
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="2dp"
+          android:maxLines="1"
+          android:text="MATH201 · 24m ago · 4 replies"
+          android:textColor="@color/widget_text_secondary"
+          android:textSize="11sp" />
+      </LinearLayout>
+    </LinearLayout>
+
+    <!-- Sample 3 -->
+    <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:background="@drawable/widget_item_bg"
+      android:orientation="horizontal">
+
+      <ImageView
+        android:layout_width="8dp"
+        android:layout_height="match_parent"
+        android:background="#6A66A3"
+        android:contentDescription="@null" />
+
+      <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:text="Lab 4 environment setup guide"
+          android:textColor="@color/widget_text_primary"
+          android:textSize="13sp"
+          android:textStyle="bold" />
+
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="2dp"
+          android:maxLines="1"
+          android:text="COMP300 · 1h ago · 8 replies"
+          android:textColor="@color/widget_text_secondary"
+          android:textSize="11sp" />
+      </LinearLayout>
+    </LinearLayout>
+  </LinearLayout>
+</LinearLayout>

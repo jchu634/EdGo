@@ -1,0 +1,30 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.edgo'
+version = '1.0.0'
+
+android {
+  namespace "com.edgo.widgets"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    consumerProguardFiles("proguard-rules.pro")
+  }
+  testOptions {
+    unitTests {
+      includeAndroidResources = true
+    }
+  }
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.15.0'
+  implementation 'androidx.work:work-runtime-ktx:2.10.5'
+
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.robolectric:robolectric:4.16'
+  testImplementation 'org.json:json:20240303'
+}

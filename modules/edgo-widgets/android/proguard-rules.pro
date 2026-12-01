@@ -1,0 +1,6 @@
+-keep class com.edgo.widgets.EdGoWidgetsModule { *; }
+-keep class com.edgo.widgets.RecentThreadsWidgetProvider { *; }
+-keep class com.edgo.widgets.CompactThreadsWidgetProvider { *; }
+-keep class com.edgo.widgets.RecentThreadsRemoteViewsService { *; }
+-keep class com.edgo.widgets.WidgetSyncWorker { *; }
+-keep class com.edgo.widgets.WidgetConfigActivity { *; }

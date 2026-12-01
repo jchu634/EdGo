@@ -30,6 +30,7 @@ import {
   settings,
   type ThemePreference,
 } from "@/src/lib/storage";
+import { syncWidgetConfig } from "@/src/lib/widgets";
 import { useApiKey } from "@/src/providers/keyProvider";
 import { useDialog } from "@/src/providers/modalProvider";
 import { useNotificationSync } from "@/src/providers/notificationProvider";
@@ -126,6 +127,7 @@ export default function SettingsScreen() {
     setThemePreference(next);
     setThemePref(next);
     Uniwind.setTheme(next);
+    syncWidgetConfig({ themePreference: next }, { refresh: true });
   }, []);
 
   const handleNotificationChange = useCallback(
@@ -135,6 +137,7 @@ export default function SettingsScreen() {
     ) => {
       setNotificationSetting(key, value);
       setNotifSettings((prev) => ({ ...prev, [key]: value }));
+      syncWidgetConfig(undefined, { refresh: false });
       await updateSyncSettings();
     },
     [updateSyncSettings],

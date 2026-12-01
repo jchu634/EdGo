@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="widget_recent_threads_label">EdGo Recent Threads</string>
+  <string name="widget_recent_threads_description">Scrollable feed of your latest Ed discussion threads with automatic background sync and notifications.</string>
+  <string name="widget_compact_threads_label">EdGo Quick Threads</string>
+  <string name="widget_compact_threads_description">Compact glance at the latest 3 Ed discussion threads with automatic background sync and notifications.</string>
+  <string name="widget_title_default">Recent Threads</string>
+  <string name="widget_refresh_cd">Refresh threads</string>
+  <string name="widget_syncing">Syncing…</string>
+  <string name="widget_empty_no_threads">No threads synced yet. Tap refresh or open EdGo.</string>
+  <string name="widget_empty_signed_out">Sign in to EdGo to see your latest threads.</string>
+  <string name="widget_config_title">Configure EdGo Widget</string>
+  <string name="widget_config_subtitle">Choose which courses this widget displays</string>
+  <string name="widget_config_all_courses">All Active Courses</string>
+  <string name="widget_config_all_courses_sub">Show latest threads across every active course</string>
+  <string name="widget_config_no_courses">Open EdGo once to load your courses, or select All Active Courses.</string>
+  <string name="widget_notif_channel_name">New Discussion Threads</string>
+  <string name="widget_notif_channel_desc">Alerts for new Ed discussion threads synced in the background</string>
+</resources>

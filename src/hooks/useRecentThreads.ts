@@ -8,6 +8,7 @@ import {
   isThreadAccessError,
   syncThreadsToDb,
 } from "@/src/lib/threads";
+import { refreshAndroidWidgets } from "@/src/lib/widgets";
 import { useDb } from "@/src/providers/dbProvider";
 
 export function useRecentThreads(
@@ -88,6 +89,7 @@ export function useRecentThreads(
           }),
       ),
     ).finally(() => {
+      refreshAndroidWidgets();
       if (!cancelled) setLoading(false);
       console.debug("[useRecentThreads] all fetches complete", { cancelled });
     });

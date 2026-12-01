@@ -1,6 +1,6 @@
 import "@/global.css";
 import { useRouter } from "expo-router";
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -20,6 +20,13 @@ import {
   EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
   settings,
 } from "@/src/lib/storage";
+import {
+  getAndroidWidgetStatus,
+  isAndroidWidgetsSupported,
+  refreshAndroidWidgets,
+  triggerAndroidWidgetSync,
+  type WidgetStatus,
+} from "@/src/lib/widgets";
 import { useDialog } from "@/src/providers/modalProvider";
 
 export default function DeveloperSettingsScreen() {
@@ -36,6 +43,33 @@ export default function DeveloperSettingsScreen() {
     EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
     settings ?? undefined,
   );
+  const widgetsSupported = isAndroidWidgetsSupported();
+  const [widgetStatus, setWidgetStatus] = useState<WidgetStatus | null>(() =>
+    getAndroidWidgetStatus(),
+  );
+  const [widgetSyncing, setWidgetSyncing] = useState(false);
+
+  useEffect(() => {
+    if (widgetsSupported) {
+      setWidgetStatus(getAndroidWidgetStatus());
+    }
+  }, [widgetsSupported]);
+
+  const handleRunWidgetSync = useCallback(async () => {
+    if (widgetSyncing) return;
+    setWidgetSyncing(true);
+    try {
+      await triggerAndroidWidgetSync(true);
+    } finally {
+      setWidgetStatus(getAndroidWidgetStatus());
+      setWidgetSyncing(false);
+    }
+  }, [widgetSyncing]);
+
+  const handleRefreshWidgets = useCallback(() => {
+    refreshAndroidWidgets();
+    setWidgetStatus(getAndroidWidgetStatus());
+  }, []);
 
   const handleToggleDeveloperMode = useCallback(
     (enabled: boolean) => {
@@ -150,6 +184,47 @@ export default function DeveloperSettingsScreen() {
               Send Test Notification
             </Text>
           </Pressable>
+
+          {widgetsSupported && (
+            <View className="gap-y-3 rounded-2xl border border-neutral-200 bg-neutral-100 p-4 dark:border-neutral-800 dark:bg-neutral-900">
+              <View className="flex-row items-center justify-between">
+                <Text className="font-display-bold text-base text-black dark:text-white">
+                  Android Widgets
+                </Text>
+                <Text className="font-mono text-xs text-neutral-500 dark:text-neutral-400">
+                  {widgetStatus?.activeWidgetCount ?? 0} active
+                </Text>
+              </View>
+              <Text className="font-mono text-xs text-neutral-600 dark:text-neutral-300">
+                Status: {widgetStatus?.lastSyncStatus ?? "never"} · New:{" "}
+                {widgetStatus?.lastSyncNewThreads ?? 0}
+                {widgetStatus && widgetStatus.lastSyncAt > 0
+                  ? `\nLast sync: ${new Date(widgetStatus.lastSyncAt).toLocaleString()}`
+                  : "\nLast sync: never"}
+              </Text>
+              <View className="flex-row gap-x-2">
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={widgetSyncing}
+                  onPress={handleRunWidgetSync}
+                  className="flex-1 items-center rounded-xl border border-purple-200 bg-purple-50 px-3 py-2.5 active:bg-purple-100 dark:border-purple-900/60 dark:bg-purple-950/40 dark:active:bg-purple-950"
+                >
+                  <Text className="font-display-semibold text-sm text-purple-700 dark:text-purple-300">
+                    {widgetSyncing ? "Syncing…" : "Run Widget Sync"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={handleRefreshWidgets}
+                  className="items-center rounded-xl border border-neutral-300 bg-white px-3 py-2.5 active:bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-800 dark:active:bg-neutral-700"
+                >
+                  <Text className="font-display-semibold text-sm text-neutral-800 dark:text-neutral-200">
+                    Refresh UI
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
         </View>
 
         <View className="h-px bg-neutral-200 dark:bg-neutral-800" />

@@ -23,6 +23,7 @@ import {
   settings,
 } from "@/src/lib/storage";
 import { getUnreadCounts, type UnreadCountEntry } from "@/src/lib/stream";
+import { syncWidgetConfig } from "@/src/lib/widgets";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useNetwork } from "@/src/providers/networkProvider";
 
@@ -156,6 +157,17 @@ export default function Index() {
             mappedCourses.sort((a, b) => a.id - b.id);
             setCourses(mappedCourses);
             cacheCourses(mappedCourses);
+            syncWidgetConfig(
+              {
+                courses: mappedCourses.map((c) => ({
+                  id: c.id,
+                  code: c.code,
+                  name: c.name,
+                  status: c.status,
+                })),
+              },
+              { refresh: true },
+            );
             const roles: Record<
               number,
               (typeof response.courses)[number]["role"]["role"]

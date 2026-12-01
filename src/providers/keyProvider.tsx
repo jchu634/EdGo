@@ -47,6 +47,11 @@ import {
   initStorage,
   setApiKey as setStoredApiKey,
 } from "@/src/lib/storage";
+import {
+  clearAndroidWidgetSession,
+  reconcileLastNotifiedTimestamp,
+  syncWidgetConfig,
+} from "@/src/lib/widgets";
 
 interface KeyContextType {
   apiKey: string | null;
@@ -122,6 +127,10 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
     Promise.all([initStorage(), getStoredApiKey()])
       .then(([_, key]) => {
         Uniwind.setTheme(getThemePreference());
+        reconcileLastNotifiedTimestamp();
+        if (key) {
+          syncWidgetConfig(undefined, { refresh: true });
+        }
         setStorageLoaded(true);
         setApiKeyState(key);
         setKeyLoaded(true);
@@ -136,11 +145,13 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
   const handleSetApiKey = useCallback(async (key: string) => {
     await setStoredApiKey(key);
     setApiKeyState(key);
+    syncWidgetConfig(undefined, { refresh: true });
   }, []);
 
   const handleClearApiKey = useCallback(async () => {
     await clearStoredApiKey();
     setApiKeyState(null);
+    clearAndroidWidgetSession();
   }, []);
 
   if ((!fontsLoaded && !fontError) || !keyLoaded || !storageLoaded) {

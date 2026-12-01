@@ -1,9 +1,12 @@
 import * as Notifications from "expo-notifications";
 import {
-  getLastNotifiedTimestamp,
   getNotificationSettings,
   setLastNotifiedTimestamp,
 } from "@/src/lib/storage";
+import {
+  reconcileLastNotifiedTimestamp,
+  syncWidgetConfig,
+} from "@/src/lib/widgets";
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -39,7 +42,7 @@ export function shouldSendNotification(): boolean {
   if (!s.enabled) return false;
 
   const now = Date.now();
-  const last = getLastNotifiedTimestamp();
+  const last = reconcileLastNotifiedTimestamp();
 
   switch (s.frequency) {
     case "hourly":
@@ -80,7 +83,9 @@ export async function sendNewThreadNotification(
     },
     trigger: null,
   });
-  setLastNotifiedTimestamp(Date.now());
+  const now = Date.now();
+  setLastNotifiedTimestamp(now);
+  syncWidgetConfig({ lastNotifiedTimestamp: now });
 }
 
 export async function sendTestNotification(): Promise<void> {
