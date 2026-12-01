@@ -9,6 +9,7 @@ version = '1.0.0'
 android {
   namespace "com.edgo.widgets"
   defaultConfig {
+    minSdkVersion 30
     versionCode 1
     versionName "1.0.0"
     consumerProguardFiles("proguard-rules.pro")

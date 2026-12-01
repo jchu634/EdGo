@@ -99,6 +99,7 @@ export default {
       "expo-build-properties",
       {
         android: {
+          minSdkVersion: 30,
           extraProguardRules:
             "-keep class * extends androidx.room.RoomDatabase { <init>(); }",
         },
