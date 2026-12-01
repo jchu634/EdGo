@@ -840,7 +840,7 @@ export default function RichContentEditor({
   );
 
   const [blocks, setBlocks] = useState<EditorBlock[]>(() =>
-    parseMarkdownToEditorBlocks(value),
+    ensureTrailingRichBlock(parseMarkdownToEditorBlocks(value)),
   );
   // Incremented ONLY on external value changes (Undo/Redo/Draft restore/Template/mode switch)
   const [syncVersion, setSyncVersion] = useState(0);
@@ -912,7 +912,9 @@ export default function RichContentEditor({
   useEffect(() => {
     if (value === lastSyncedMarkdownRef.current) return;
     lastSyncedMarkdownRef.current = value;
-    const nextBlocks = parseMarkdownToEditorBlocks(value);
+    const nextBlocks = ensureTrailingRichBlock(
+      parseMarkdownToEditorBlocks(value),
+    );
     setBlocks(nextBlocks);
     focusedBlockIdRef.current = nextBlocks[0]?.id ?? null;
     setSyncVersion((v) => v + 1);
@@ -935,7 +937,9 @@ export default function RichContentEditor({
       return;
     }
     const currentMd = serializeEditorBlocksToMarkdown(blocksRef.current);
-    const nextBlocks = parseMarkdownToEditorBlocks(currentMd);
+    const nextBlocks = ensureTrailingRichBlock(
+      parseMarkdownToEditorBlocks(currentMd),
+    );
     blocksRef.current = nextBlocks;
     setBlocks(nextBlocks);
     focusedBlockIdRef.current = nextBlocks[0]?.id ?? null;
@@ -978,7 +982,9 @@ export default function RichContentEditor({
 
   const commitBlocks = useCallback(
     (nextBlocks: EditorBlock[], forceCheckpoint = false) => {
-      const normalized = mergeAdjacentRichBlocks(nextBlocks);
+      const normalized = ensureTrailingRichBlock(
+        mergeAdjacentRichBlocks(nextBlocks),
+      );
       blocksRef.current = normalized;
       setBlocks(normalized);
       const nextMd = serializeEditorBlocksToMarkdown(normalized);
@@ -1548,9 +1554,7 @@ export default function RichContentEditor({
                           else rawRefs.current.delete(block.id);
                         }}
                         defaultValue={block.markdown}
-                        placeholder={
-                          index === 0 ? placeholder : "Continue writing..."
-                        }
+                        placeholder={index === 0 ? placeholder : ""}
                         placeholderTextColor={palette.muted}
                         editable={editable}
                         autoFocus={autoFocus && index === 0}
@@ -1595,9 +1599,7 @@ export default function RichContentEditor({
                       key={`${block.id}-preview-${syncVersion}`}
                       ref={getRichRefObject(block.id)}
                       defaultValue={toInputMarkdown(block.markdown)}
-                      placeholder={
-                        index === 0 ? placeholder : "Continue writing..."
-                      }
+                      placeholder={index === 0 ? placeholder : ""}
                       placeholderTextColor={palette.muted}
                       editable={editable}
                       autoFocus={autoFocus && index === 0}
