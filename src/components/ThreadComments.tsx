@@ -222,7 +222,7 @@ export function renderComment(
                     : "text-gray-500 dark:text-gray-400"
                 }`}
               >
-                {hasReplyDraft ? "Reply (Draft)" : "Reply"}
+                Reply
               </Text>
             </Pressable>
           )}
@@ -245,7 +245,7 @@ export function renderComment(
                     : "text-gray-500 dark:text-gray-400"
                 }`}
               >
-                {hasEditDraft ? "Edit (Draft)" : "Edit"}
+                Edit
               </Text>
             </Pressable>
           )}
