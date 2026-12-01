@@ -155,7 +155,8 @@ function AppNavigator() {
             headerLeft: () => <HeaderLeft />,
             headerRight: () => <HeaderRight />,
             contentStyle: {
-              ...(route.name.startsWith("courses/") && {
+              ...((route.name.startsWith("courses/") ||
+                route.name.startsWith("settings/")) && {
                 backgroundColor: theme === "dark" ? "#000000" : "#ffffff",
               }),
               paddingBottom: Platform.OS === "android" ? insets.bottom : 0,
@@ -168,7 +169,32 @@ function AppNavigator() {
           <Stack.Screen name="courses/[courseid]/index" />
           <Stack.Screen name="courses/[courseid]/[thread]/index" />
           <Stack.Screen name="courses/[courseid]/[thread]/[commentid]" />
-          <Stack.Screen name="settings/index" />
+          <Stack.Screen
+            name="settings/index"
+            options={{
+              headerTitle: "Settings",
+              headerTitleStyle: {
+                fontFamily: "Rokkitt_700Bold",
+                fontSize: 22,
+                color: "white",
+              },
+              headerLeft: undefined,
+              headerRight: () => null,
+            }}
+          />
+          <Stack.Screen
+            name="settings/developer"
+            options={{
+              headerTitle: "Developer Settings",
+              headerTitleStyle: {
+                fontFamily: "Rokkitt_700Bold",
+                fontSize: 22,
+                color: "white",
+              },
+              headerLeft: undefined,
+              headerRight: () => null,
+            }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={!apiKey}>
           <Stack.Screen name="api-key" options={{ headerShown: false }} />
