@@ -16,4 +16,16 @@
   <string name="widget_config_no_courses">Open EdGo once to load your courses, or select All Active Courses.</string>
   <string name="widget_notif_channel_name">New Discussion Threads</string>
   <string name="widget_notif_channel_desc">Alerts for new Ed discussion threads synced in the background</string>
+  <plurals name="widget_replies_cd">
+    <item quantity="one">%1$s reply</item>
+    <item quantity="other">%1$s replies</item>
+  </plurals>
+  <plurals name="widget_views_cd">
+    <item quantity="one">%1$s view</item>
+    <item quantity="other">%1$s views</item>
+  </plurals>
+  <plurals name="widget_votes_cd">
+    <item quantity="one">%1$s vote</item>
+    <item quantity="other">%1$s votes</item>
+  </plurals>
 </resources>

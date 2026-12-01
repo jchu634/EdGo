@@ -83,19 +83,34 @@ private class RecentThreadsRemoteViewsFactory(
     rv.setTextColor(R.id.widget_item_meta, secondaryColor)
 
     if (thread.replyCount > 0) {
+      val formattedReplies = WidgetFormatting.formatCompactCount(thread.replyCount)
       rv.setViewVisibility(R.id.widget_item_replies_group, View.VISIBLE)
-      rv.setTextViewText(R.id.widget_item_replies, WidgetFormatting.formatCompactCount(thread.replyCount))
+      rv.setTextViewText(R.id.widget_item_replies, formattedReplies)
+      rv.setContentDescription(
+        R.id.widget_item_replies,
+        context.resources.getQuantityString(R.plurals.widget_replies_cd, thread.replyCount, formattedReplies),
+      )
       rv.setTextColor(R.id.widget_item_replies, primaryColor)
       rv.setInt(R.id.widget_item_replies_icon, "setColorFilter", iconColor)
     } else {
       rv.setViewVisibility(R.id.widget_item_replies_group, View.GONE)
     }
 
-    rv.setTextViewText(R.id.widget_item_views, WidgetFormatting.formatCompactCount(thread.viewCount))
+    val formattedViews = WidgetFormatting.formatCompactCount(thread.viewCount)
+    rv.setTextViewText(R.id.widget_item_views, formattedViews)
+    rv.setContentDescription(
+      R.id.widget_item_views,
+      context.resources.getQuantityString(R.plurals.widget_views_cd, thread.viewCount, formattedViews),
+    )
     rv.setTextColor(R.id.widget_item_views, primaryColor)
     rv.setInt(R.id.widget_item_views_icon, "setColorFilter", iconColor)
 
-    rv.setTextViewText(R.id.widget_item_votes, WidgetFormatting.formatCompactCount(thread.voteCount))
+    val formattedVotes = WidgetFormatting.formatCompactCount(thread.voteCount)
+    rv.setTextViewText(R.id.widget_item_votes, formattedVotes)
+    rv.setContentDescription(
+      R.id.widget_item_votes,
+      context.resources.getQuantityString(R.plurals.widget_votes_cd, thread.voteCount, formattedVotes),
+    )
     rv.setTextColor(R.id.widget_item_votes, primaryColor)
     rv.setInt(R.id.widget_item_votes_icon, "setColorFilter", iconColor)
 
