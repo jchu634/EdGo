@@ -169,6 +169,11 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleClearApiKey = useCallback(async () => {
+    try {
+      setPendingWidgetSessionReset(true);
+    } catch {
+      // Storage may not be initialized yet
+    }
     await clearStoredApiKey();
     await invalidateThreadWriteSession();
     try {
