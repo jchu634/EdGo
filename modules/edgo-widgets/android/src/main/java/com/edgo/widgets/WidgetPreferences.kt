@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 internal data class WidgetCourse(
   val id: Int,
@@ -47,12 +48,16 @@ internal object WidgetPreferences {
   private const val KEY_WIDGET_COURSE_PREFIX = "widget_course_"
   private const val KEY_SESSION_GENERATION = "session_generation"
   private const val KEY_THREADS_CLEANUP_PENDING = "threads_cleanup_pending"
+  private const val CLEANUP_SENTINEL_FILE = "edgo_widget_cleanup_pending"
   private const val NOTIFICATION_RESERVATION_TTL_MS = 30_000L
 
   const val ALL_COURSES_ID = -1
 
   private val sessionLock = Any()
   private var jsNotificationReservedUntilMs: Long = 0L
+
+  private fun cleanupSentinelFile(context: Context): File =
+    File(context.applicationContext.filesDir, CLEANUP_SENTINEL_FILE)
 
   private fun prefs(context: Context): SharedPreferences =
     context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -283,7 +288,8 @@ internal object WidgetPreferences {
   }
 
   fun isThreadsCleanupPending(context: Context): Boolean = synchronized(sessionLock) {
-    prefs(context).getBoolean(KEY_THREADS_CLEANUP_PENDING, false)
+    prefs(context).getBoolean(KEY_THREADS_CLEANUP_PENDING, false) ||
+      cleanupSentinelFile(context).exists()
   }
 
   fun ensureThreadsCleanupCompleted(
@@ -291,12 +297,25 @@ internal object WidgetPreferences {
     clearThreads: (Context) -> Boolean = { ThreadsDatabaseHelper.clearAllThreads(it) },
   ): Boolean = synchronized(sessionLock) {
     val p = prefs(context)
-    if (!p.getBoolean(KEY_THREADS_CLEANUP_PENDING, false)) {
+    val prefsPending = p.getBoolean(KEY_THREADS_CLEANUP_PENDING, false)
+    val sentinel = cleanupSentinelFile(context)
+    val sentinelPending = sentinel.exists()
+    if (!prefsPending && !sentinelPending) {
       return true
+    }
+    if (sentinelPending && !prefsPending) {
+      // A prior clearUserSessionData failed to persist prefs before a restart; retry full reset.
+      return clearUserSessionData(context, clearThreads)
     }
     val cleared = clearThreads(context)
     if (cleared) {
-      p.edit().putBoolean(KEY_THREADS_CLEANUP_PENDING, false).commit()
+      val committed = p.edit().putBoolean(KEY_THREADS_CLEANUP_PENDING, false).commit()
+      if (committed) {
+        try {
+          sentinel.delete()
+        } catch (_: Exception) {
+        }
+      }
     }
     cleared
   }
@@ -353,6 +372,14 @@ internal object WidgetPreferences {
     clearThreads: (Context) -> Boolean = { ThreadsDatabaseHelper.clearAllThreads(it) },
   ): Boolean = synchronized(sessionLock) {
     jsNotificationReservedUntilMs = 0L
+
+    val sentinel = cleanupSentinelFile(context)
+    try {
+      sentinel.parentFile?.mkdirs()
+      sentinel.createNewFile()
+    } catch (_: Exception) {
+    }
+
     val p = prefs(context)
     val nextGeneration = p.getLong(KEY_SESSION_GENERATION, 0L) + 1L
     val committed = p.edit()
@@ -372,7 +399,13 @@ internal object WidgetPreferences {
     }
     val cleared = clearThreads(context)
     if (cleared) {
-      p.edit().putBoolean(KEY_THREADS_CLEANUP_PENDING, false).commit()
+      val clearedCommitted = p.edit().putBoolean(KEY_THREADS_CLEANUP_PENDING, false).commit()
+      if (clearedCommitted) {
+        try {
+          sentinel.delete()
+        } catch (_: Exception) {
+        }
+      }
     }
     cleared
   }

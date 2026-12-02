@@ -154,14 +154,23 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleSetApiKey = useCallback(async (key: string) => {
+    let pendingReset = false;
     try {
-      if (isPendingWidgetSessionReset()) {
-        if (clearAndroidWidgetSession()) {
-          setPendingWidgetSessionReset(false);
-        }
-      }
+      pendingReset = isPendingWidgetSessionReset();
     } catch {
       // Storage may not be initialized yet
+    }
+    if (pendingReset) {
+      if (!clearAndroidWidgetSession()) {
+        throw new Error(
+          "Failed to clear previous session widget data before sign-in",
+        );
+      }
+      try {
+        setPendingWidgetSessionReset(false);
+      } catch {
+        // Storage may not be initialized yet
+      }
     }
     await setStoredApiKey(key);
     setApiKeyState(key);

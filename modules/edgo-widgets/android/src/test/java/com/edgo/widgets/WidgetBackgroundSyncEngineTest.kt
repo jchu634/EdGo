@@ -728,6 +728,60 @@ class WidgetBackgroundSyncEngineTest {
   }
 
   @Test
+  fun failedCommitAndFailedThreadDeleteSurvivesRestartViaDurableSentinel() {
+    createMigratedAppDb()
+    val dbFile = ThreadsDatabaseHelper.getDatabaseFile(context)
+    val course = WidgetCourse(101, "CS101", "Intro CS", "active")
+    WidgetPreferences.saveCourses(context, listOf(course))
+    ThreadsDatabaseHelper.syncCourseThreads(
+      context = context,
+      courseId = 101,
+      apiThreads = listOf(sampleThread(930, 101, 1, "Account A row")),
+    )
+    assertEquals(1, ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).size)
+
+    // Failing SharedPreferences wrapper that neither persists nor mutates realPrefs
+    val realPrefs = context.getSharedPreferences("edgo_widget_prefs", Context.MODE_PRIVATE)
+    val failingPrefs = object : SharedPreferences by realPrefs {
+      override fun edit(): SharedPreferences.Editor {
+        val delegate = realPrefs.edit()
+        return object : SharedPreferences.Editor by delegate {
+          override fun putString(key: String?, value: String?): SharedPreferences.Editor = this
+          override fun putInt(key: String?, value: Int): SharedPreferences.Editor = this
+          override fun putLong(key: String?, value: Long): SharedPreferences.Editor = this
+          override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = this
+          override fun remove(key: String?): SharedPreferences.Editor = this
+          override fun commit(): Boolean = false
+        }
+      }
+    }
+    val failingContext = object : ContextWrapper(context) {
+      override fun getApplicationContext(): Context = this
+      override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = failingPrefs
+    }
+
+    // Both prefs commit and SQLite delete fail during sign-out
+    assertFalse(WidgetPreferences.clearUserSessionData(failingContext) { false })
+    // Simulate restart where SharedPreferences never persisted threads_cleanup_pending
+    assertFalse(realPrefs.getBoolean("threads_cleanup_pending", false))
+    assertTrue(WidgetPreferences.isThreadsCleanupPending(context))
+
+    // Even after restart, if SQLite delete still fails, widget reads must NOT expose old rows
+    assertTrue(dbFile.setReadOnly())
+    try {
+      assertTrue(ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).isEmpty())
+      assertTrue(WidgetPreferences.isThreadsCleanupPending(context))
+    } finally {
+      assertTrue(dbFile.setWritable(true))
+    }
+
+    // Once writable, the next native read retries full reset, wipes old courses + rows, and clears sentinel
+    assertTrue(ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).isEmpty())
+    assertFalse(WidgetPreferences.isThreadsCleanupPending(context))
+    assertTrue(WidgetPreferences.getCourses(context).isEmpty())
+  }
+
+  @Test
   fun sharedNotificationSlotPreventsConcurrentNativeAndJsPosts() {
     createMigratedAppDb()
     val course = WidgetCourse(101, "CS101", "Intro CS", "active")
