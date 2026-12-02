@@ -52,10 +52,7 @@ internal object ThreadsDatabaseHelper {
     context: Context,
     courseIdFilter: Int = WidgetPreferences.ALL_COURSES_ID,
     limit: Int = 25,
-  ): List<WidgetThreadRow> {
-    if (!WidgetPreferences.ensureThreadsCleanupCompleted(context)) {
-      return emptyList()
-    }
+  ): List<WidgetThreadRow> = WidgetPreferences.runWithCleanThreads(context) {
     val activeCourseIds = if (courseIdFilter <= 0) {
       WidgetPreferences.getCourses(context)
         .asSequence()
@@ -65,8 +62,8 @@ internal object ThreadsDatabaseHelper {
     } else {
       null
     }
-    return queryRecentThreads(getDatabaseFile(context), courseIdFilter, limit, activeCourseIds)
-  }
+    queryRecentThreads(getDatabaseFile(context), courseIdFilter, limit, activeCourseIds)
+  } ?: emptyList()
 
   internal fun queryRecentThreads(
     dbFile: File,
@@ -170,16 +167,13 @@ internal object ThreadsDatabaseHelper {
     courseId: Int,
     apiThreads: List<ApiThread>,
     nowMs: Long = System.currentTimeMillis(),
-  ): CourseSyncDbResult {
-    if (!WidgetPreferences.ensureThreadsCleanupCompleted(context)) {
-      return CourseSyncDbResult(
-        upsertedCount = 0,
-        newThreads = emptyList(),
-        status = CourseSyncDbStatus.FAILED,
-      )
-    }
-    return syncCourseThreads(getDatabaseFile(context), courseId, apiThreads, nowMs)
-  }
+  ): CourseSyncDbResult = WidgetPreferences.runWithCleanThreads(context) {
+    syncCourseThreads(getDatabaseFile(context), courseId, apiThreads, nowMs)
+  } ?: CourseSyncDbResult(
+    upsertedCount = 0,
+    newThreads = emptyList(),
+    status = CourseSyncDbStatus.FAILED,
+  )
 
   internal fun syncCourseThreads(
     dbFile: File,
@@ -374,12 +368,10 @@ internal object ThreadsDatabaseHelper {
     }
   }
 
-  fun findSeenOrHiddenThreadIds(context: Context, ids: Collection<Int>): Set<Int> {
-    if (!WidgetPreferences.ensureThreadsCleanupCompleted(context)) {
-      return emptySet()
-    }
-    return findSeenOrHiddenThreadIds(getDatabaseFile(context), ids)
-  }
+  fun findSeenOrHiddenThreadIds(context: Context, ids: Collection<Int>): Set<Int> =
+    WidgetPreferences.runWithCleanThreads(context) {
+      findSeenOrHiddenThreadIds(getDatabaseFile(context), ids)
+    } ?: emptySet()
 
   internal fun findSeenOrHiddenThreadIds(dbFile: File, ids: Collection<Int>): Set<Int> {
     if (ids.isEmpty() || !dbFile.exists() || !dbFile.isFile) return emptySet()

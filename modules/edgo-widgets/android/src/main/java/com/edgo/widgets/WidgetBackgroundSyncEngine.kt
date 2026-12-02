@@ -112,7 +112,7 @@ internal object WidgetBackgroundSyncEngine {
       val apiKey = deps.readApiKey(appContext)
       if (apiKey.isNullOrBlank()) {
         WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
-          WidgetPreferences.recordSyncResult(appContext, nowMs, "no_api_key", 0, debounceTimestampMs = nowMs)
+          WidgetPreferences.recordSyncResult(appContext, nowMs, "no_api_key", 0, debounceTimestampMs = null)
         } ?: return sessionInvalidatedOutcome()
         deps.refreshWidgets(appContext, false)
         return WidgetSyncOutcome(
@@ -358,7 +358,10 @@ internal object WidgetBackgroundSyncEngine {
             if (eligiblePending.isNotEmpty()) {
               val lastNotified = WidgetPreferences.getLastNotifiedTimestamp(appContext)
               val completedAt = deps.nowMs()
-              if (NotificationPolicy.shouldSendNotification(notifConfig, lastNotified, completedAt)) {
+              if (
+                !WidgetPreferences.isNotificationSlotReserved(completedAt) &&
+                NotificationPolicy.shouldSendNotification(notifConfig, lastNotified, completedAt)
+              ) {
                 val courseMap = courses.associateBy { it.id }
                 val grouped = eligiblePending
                   .groupBy { it.courseId }

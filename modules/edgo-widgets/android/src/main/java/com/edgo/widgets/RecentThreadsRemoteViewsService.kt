@@ -26,6 +26,7 @@ private class RecentThreadsRemoteViewsFactory(
   private var threads: List<WidgetThreadRow> = emptyList()
   private var courseMap: Map<Int, WidgetCourse> = emptyMap()
   private var isDark: Boolean = false
+  private var loadedSessionGeneration: Long = -1L
 
   override fun onCreate() {
     loadData()
@@ -36,30 +37,63 @@ private class RecentThreadsRemoteViewsFactory(
   }
 
   private fun loadData() {
+    val sessionGen = WidgetPreferences.getSessionGeneration(context)
     val hasApiKey = !SecureStoreTokenReader.readApiKey(context).isNullOrBlank()
     isDark = WidgetFormatting.isDarkTheme(context, WidgetPreferences.getThemePreference(context))
-    courseMap = WidgetPreferences.getCourseMap(context)
     if (!hasApiKey) {
+      courseMap = emptyMap()
       threads = emptyList()
+      loadedSessionGeneration = sessionGen
       return
     }
     val courseFilter = WidgetPreferences.getWidgetCourseId(context, appWidgetId)
-    threads = ThreadsDatabaseHelper.queryRecentThreads(
-      context = context,
-      courseIdFilter = courseFilter,
-      limit = 25,
-    )
+    val loaded = WidgetPreferences.runIfSessionActive(context, sessionGen) {
+      if (!WidgetPreferences.ensureThreadsCleanupCompleted(context)) {
+        return@runIfSessionActive null
+      }
+      val courses = WidgetPreferences.getCourseMap(context)
+      val rows = ThreadsDatabaseHelper.queryRecentThreads(
+        context = context,
+        courseIdFilter = courseFilter,
+        limit = 25,
+      )
+      courses to rows
+    }
+    if (loaded == null) {
+      courseMap = emptyMap()
+      threads = emptyList()
+      loadedSessionGeneration = -1L
+      return
+    }
+    courseMap = loaded.first
+    threads = loaded.second
+    loadedSessionGeneration = sessionGen
   }
 
   override fun onDestroy() {
     threads = emptyList()
+    courseMap = emptyMap()
+    loadedSessionGeneration = -1L
   }
 
-  override fun getCount(): Int = threads.size
+  private fun isLoadedSessionValid(): Boolean {
+    if (loadedSessionGeneration < 0L) return false
+    return WidgetPreferences.runIfSessionActive(context, loadedSessionGeneration) {
+      !WidgetPreferences.isThreadsCleanupPending(context)
+    } ?: false
+  }
+
+  override fun getCount(): Int {
+    if (threads.isEmpty() || !isLoadedSessionValid()) return 0
+    return threads.size
+  }
 
   override fun getViewAt(position: Int): RemoteViews {
     val rv = RemoteViews(context.packageName, R.layout.widget_recent_threads_item)
-    if (position < 0 || position >= threads.size) return rv
+    if (!isLoadedSessionValid() || position < 0 || position >= threads.size) {
+      rv.setViewVisibility(R.id.widget_item_root, View.GONE)
+      return rv
+    }
 
     val thread = threads[position]
     val course = courseMap[thread.courseId]

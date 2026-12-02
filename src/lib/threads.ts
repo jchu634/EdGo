@@ -391,31 +391,69 @@ const upsertConflict = {
   },
 } as const;
 
+let threadWriteSessionEpoch = 0;
+const activeThreadDbWrites = new Set<Promise<unknown>>();
+
+export function getThreadWriteSessionEpoch(): number {
+  return threadWriteSessionEpoch;
+}
+
+export async function invalidateThreadWriteSession(): Promise<void> {
+  threadWriteSessionEpoch += 1;
+  while (activeThreadDbWrites.size > 0) {
+    await Promise.allSettled([...activeThreadDbWrites]);
+  }
+}
+
 export async function syncThreadsToDb(
   db: Db,
   courseId: number,
   apiThreads: Schema.Schema.Type<typeof ThreadUser>[],
-) {
+  options?: { sessionEpoch?: number },
+): Promise<boolean> {
+  const expectedEpoch = options?.sessionEpoch ?? threadWriteSessionEpoch;
+  if (expectedEpoch !== threadWriteSessionEpoch) return false;
+
   const rows = apiThreads.map((t) => toDbThread(courseId, t));
-  if (rows.length === 0) return;
+  if (rows.length === 0) return expectedEpoch === threadWriteSessionEpoch;
 
   if (USE_ASYNC_DRIZZLE) {
     const BATCH_SIZE = 39;
     // SQLite limits variables per statement to ~999. With ~25 columns per row,
     // batch size of 39 stays safely under this limit (39 * 25 = 975).
     for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+      if (expectedEpoch !== threadWriteSessionEpoch) {
+        return false;
+      }
       const batch = rows.slice(i, i + BATCH_SIZE);
-      await db
+      const writePromise = db
         .insert(threadsTable)
         .values(batch as NewThread[])
         .onConflictDoUpdate(upsertConflict);
+      activeThreadDbWrites.add(writePromise);
+      try {
+        await writePromise;
+      } finally {
+        activeThreadDbWrites.delete(writePromise);
+      }
     }
   } else {
-    await db
+    if (expectedEpoch !== threadWriteSessionEpoch) {
+      return false;
+    }
+    const writePromise = db
       .insert(threadsTable)
       .values(rows as NewThread[])
       .onConflictDoUpdate(upsertConflict);
+    activeThreadDbWrites.add(writePromise);
+    try {
+      await writePromise;
+    } finally {
+      activeThreadDbWrites.delete(writePromise);
+    }
   }
+
+  return expectedEpoch === threadWriteSessionEpoch;
 }
 
 // Mark threads as hidden when the "new" sort omits them from a covered range.
@@ -492,22 +530,28 @@ export const fetchAndSyncThreads = (
     sort?: string;
     limit?: number;
   },
-) =>
-  fetchThreadsFromApi(courseId, options).pipe(
+) => {
+  const sessionEpoch = getThreadWriteSessionEpoch();
+  return fetchThreadsFromApi(courseId, options).pipe(
     Effect.flatMap((response) =>
       Effect.tryPromise({
-        try: () =>
-          syncThreadsToDb(db, courseId, Array.from(response.threads)).then(() =>
-            markHiddenThreads(db, courseId, Array.from(response.threads), {
-              category: options?.category,
-              sort: options?.sort,
-            }),
-          ),
+        try: async () => {
+          const threads = Array.from(response.threads);
+          const wrote = await syncThreadsToDb(db, courseId, threads, {
+            sessionEpoch,
+          });
+          if (!wrote) return;
+          await markHiddenThreads(db, courseId, threads, {
+            category: options?.category,
+            sort: options?.sort,
+          });
+        },
         catch: (error) =>
           new Error("Failed to sync threads to DB", { cause: error }),
       }).pipe(Effect.as(response)),
     ),
   );
+};
 
 interface SyncPageResult {
   threadCount: number;

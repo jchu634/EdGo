@@ -50,6 +50,7 @@ internal object WidgetUpdater {
     isSyncing: Boolean = false,
   ) {
     val appContext = context.applicationContext
+    val sessionGen = WidgetPreferences.getSessionGeneration(appContext)
     val views = RemoteViews(appContext.packageName, R.layout.widget_recent_threads)
 
     val themePref = WidgetPreferences.getThemePreference(appContext)
@@ -146,7 +147,9 @@ internal object WidgetUpdater {
     )
     views.setPendingIntentTemplate(R.id.widget_list, itemTemplatePendingIntent)
 
-    appWidgetManager.updateAppWidget(appWidgetId, views)
+    WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+      appWidgetManager.updateAppWidget(appWidgetId, views)
+    }
   }
 
   fun updateCompactThreadsWidget(
@@ -156,6 +159,7 @@ internal object WidgetUpdater {
     isSyncing: Boolean = false,
   ) {
     val appContext = context.applicationContext
+    val sessionGen = WidgetPreferences.getSessionGeneration(appContext)
     val views = RemoteViews(appContext.packageName, R.layout.widget_compact_threads)
 
     val themePref = WidgetPreferences.getThemePreference(appContext)
@@ -212,7 +216,9 @@ internal object WidgetUpdater {
     val metaIds = intArrayOf(R.id.compact_meta_0, R.id.compact_meta_1, R.id.compact_meta_2)
 
     val threads = if (hasApiKey) {
-      ThreadsDatabaseHelper.queryRecentThreads(appContext, courseIdFilter, COMPACT_ROW_LIMIT)
+      WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+        ThreadsDatabaseHelper.queryRecentThreads(appContext, courseIdFilter, COMPACT_ROW_LIMIT)
+      } ?: return
     } else {
       emptyList()
     }
@@ -267,6 +273,10 @@ internal object WidgetUpdater {
       }
     }
 
-    appWidgetManager.updateAppWidget(appWidgetId, views)
+    WidgetPreferences.runIfSessionActive(appContext, sessionGen) {
+      if (threads.isEmpty() || !WidgetPreferences.isThreadsCleanupPending(appContext)) {
+        appWidgetManager.updateAppWidget(appWidgetId, views)
+      }
+    }
   }
 }

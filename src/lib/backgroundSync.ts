@@ -26,10 +26,16 @@ import {
 } from "@/src/lib/storage";
 import {
   fetchThreadsFromApi,
+  getThreadWriteSessionEpoch,
   isThreadAccessError,
   syncThreadsToDb,
 } from "@/src/lib/threads";
-import { syncWidgetConfig } from "@/src/lib/widgets";
+import {
+  completeAndroidNotificationSlot,
+  releaseAndroidNotificationSlot,
+  syncWidgetConfig,
+  tryReserveAndroidNotificationSlot,
+} from "@/src/lib/widgets";
 
 export const TASK_NAME = "background-thread-sync";
 
@@ -59,8 +65,13 @@ function defineBackgroundTask() {
   TaskManager.defineTask(TASK_NAME, async () => {
     try {
       await initStorage();
+      const sessionEpoch = getThreadWriteSessionEpoch();
       const apiKey = await getApiKey();
       if (!apiKey) return BackgroundTask.BackgroundTaskResult.Failed;
+
+      const isSessionValid = async () =>
+        getThreadWriteSessionEpoch() === sessionEpoch &&
+        (await getApiKey()) === apiKey;
 
       const db = getBackgroundDb();
 
@@ -68,20 +79,20 @@ function defineBackgroundTask() {
       try {
         const response = await Effect.runPromise(fetchCoursesFromApi(apiKey));
         const mapped = response.courses.map((c) => c.course);
-        if ((await getApiKey()) !== apiKey) {
+        if (!(await isSessionValid())) {
           return BackgroundTask.BackgroundTaskResult.Failed;
         }
         cacheCourses(mapped);
         courses = mapped;
       } catch {
-        if ((await getApiKey()) !== apiKey) {
+        if (!(await isSessionValid())) {
           return BackgroundTask.BackgroundTaskResult.Failed;
         }
         // Fall back to cached courses
       }
 
       if (!courses || courses.length === 0) {
-        if ((await getApiKey()) !== apiKey) {
+        if (!(await isSessionValid())) {
           return BackgroundTask.BackgroundTaskResult.Failed;
         }
         syncWidgetConfig(courses ? { courses: [] } : undefined, {
@@ -90,17 +101,17 @@ function defineBackgroundTask() {
         return BackgroundTask.BackgroundTaskResult.Success;
       }
 
-      let canNotify = shouldSendNotification() && !isInSleepHours();
+      let hasNotifiedInRun = false;
 
       for (const course of courses) {
         try {
-          if ((await getApiKey()) !== apiKey) {
+          if (!(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
           const response = await Effect.runPromise(
             fetchThreadsFromApi(course.id, { sort: "new" }),
           );
-          if ((await getApiKey()) !== apiKey) {
+          if (!(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
           if (!response || response.threads.length === 0) continue;
@@ -122,21 +133,42 @@ function defineBackgroundTask() {
             (t) => !existingIds.has(t.id),
           );
 
-          if ((await getApiKey()) !== apiKey) {
+          if (!(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
-          await syncThreadsToDb(db, course.id, response.threads as any);
+          const wrote = await syncThreadsToDb(
+            db,
+            course.id,
+            response.threads as any,
+            { sessionEpoch },
+          );
+          if (!wrote || !(await isSessionValid())) {
+            return BackgroundTask.BackgroundTaskResult.Failed;
+          }
 
-          if (canNotify && newThreads.length > 0) {
-            if ((await getApiKey()) !== apiKey) {
+          if (
+            !hasNotifiedInRun &&
+            newThreads.length > 0 &&
+            shouldSendNotification() &&
+            !isInSleepHours()
+          ) {
+            if (!(await isSessionValid())) {
               return BackgroundTask.BackgroundTaskResult.Failed;
             }
-            await sendNewThreadNotification(
-              course.code,
-              newThreads.length,
-              course.id,
-            );
-            canNotify = false;
+            if (tryReserveAndroidNotificationSlot()) {
+              try {
+                await sendNewThreadNotification(
+                  course.code,
+                  newThreads.length,
+                  course.id,
+                );
+                completeAndroidNotificationSlot(Date.now());
+                hasNotifiedInRun = true;
+              } catch (notifErr) {
+                releaseAndroidNotificationSlot();
+                throw notifErr;
+              }
+            }
           }
         } catch (err) {
           if (isThreadAccessError(err)) {
@@ -153,7 +185,7 @@ function defineBackgroundTask() {
         }
       }
 
-      if ((await getApiKey()) !== apiKey) {
+      if (!(await isSessionValid())) {
         return BackgroundTask.BackgroundTaskResult.Failed;
       }
       syncWidgetConfig(undefined, { refresh: true });

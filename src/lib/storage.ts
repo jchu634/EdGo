@@ -363,6 +363,24 @@ export function setLastNotifiedTimestamp(ts: number): void {
   requireStore(settings, "settings").set("notifications.last_notified", ts);
 }
 
+export function clearLastNotifiedTimestamp(): void {
+  requireStore(settings, "settings").remove("notifications.last_notified");
+}
+
+export function isPendingWidgetSessionReset(): boolean {
+  if (!settings) return false;
+  return Boolean(settings.getBoolean("widgets.pending_session_reset"));
+}
+
+export function setPendingWidgetSessionReset(pending: boolean): void {
+  const s = requireStore(settings, "settings");
+  if (pending) {
+    s.set("widgets.pending_session_reset", true);
+  } else {
+    s.remove("widgets.pending_session_reset");
+  }
+}
+
 export type ThemePreference = "system" | "light" | "dark";
 
 const THEME_PREFERENCES: ThemePreference[] = ["system", "light", "dark"];

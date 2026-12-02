@@ -49,7 +49,10 @@ export interface WidgetSyncCompletedEvent {
 interface EdGoWidgetsNativeModule {
   syncConfig(configJson: string): void;
   refreshWidgets(): void;
-  clearSession(): void;
+  clearSession(): boolean;
+  tryReserveNotificationSlot?(nowMs: number, jsLastNotifiedMs: number): boolean;
+  completeNotificationSlot?(timestampMs: number): void;
+  releaseNotificationSlot?(): void;
   getLastNotifiedTimestamp(): number;
   getWidgetStatus(): WidgetStatus;
   triggerBackgroundSync(force: boolean): Promise<WidgetSyncOutcome>;
@@ -74,8 +77,25 @@ export function refreshWidgetsNative(): void {
   nativeModule?.refreshWidgets();
 }
 
-export function clearWidgetSessionNative(): void {
-  nativeModule?.clearSession();
+export function clearWidgetSessionNative(): boolean {
+  if (!nativeModule) return true;
+  return nativeModule.clearSession() !== false;
+}
+
+export function tryReserveNotificationSlotNative(
+  nowMs: number,
+  jsLastNotifiedMs: number,
+): boolean {
+  if (!nativeModule?.tryReserveNotificationSlot) return true;
+  return nativeModule.tryReserveNotificationSlot(nowMs, jsLastNotifiedMs);
+}
+
+export function completeNotificationSlotNative(timestampMs: number): void {
+  nativeModule?.completeNotificationSlot?.(timestampMs);
+}
+
+export function releaseNotificationSlotNative(): void {
+  nativeModule?.releaseNotificationSlot?.();
 }
 
 export function getWidgetLastNotifiedTimestampNative(): number {

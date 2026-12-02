@@ -101,9 +101,26 @@ class EdGoWidgetsModule : Module() {
 
     Function("clearSession") {
       val appCtx = context.applicationContext
-      WidgetPreferences.clearUserSessionData(appCtx)
+      val cleared = WidgetPreferences.clearUserSessionData(appCtx)
       WidgetSyncWorker.cancelFallback(appCtx)
       WidgetUpdater.refreshAllWidgets(appCtx)
+      cleared
+    }
+
+    Function("tryReserveNotificationSlot") { nowMs: Double, jsLastNotifiedMs: Double ->
+      WidgetPreferences.tryReserveNotificationSlot(
+        context.applicationContext,
+        nowMs.toLong(),
+        jsLastNotifiedMs.toLong(),
+      )
+    }
+
+    Function("completeNotificationSlot") { timestampMs: Double ->
+      WidgetPreferences.completeNotificationSlot(context.applicationContext, timestampMs.toLong())
+    }
+
+    Function("releaseNotificationSlot") {
+      WidgetPreferences.releaseNotificationSlot()
     }
 
     Function("getLastNotifiedTimestamp") {

@@ -42,13 +42,17 @@ import {
 import { Uniwind } from "uniwind";
 import {
   clearCourseCache,
+  clearLastNotifiedTimestamp,
   clearApiKey as clearStoredApiKey,
   clearThreadCache,
   getApiKey as getStoredApiKey,
   getThemePreference,
   initStorage,
+  isPendingWidgetSessionReset,
+  setPendingWidgetSessionReset,
   setApiKey as setStoredApiKey,
 } from "@/src/lib/storage";
+import { invalidateThreadWriteSession } from "@/src/lib/threads";
 import {
   clearAndroidWidgetSession,
   reconcileLastNotifiedTimestamp,
@@ -129,6 +133,11 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
     Promise.all([initStorage(), getStoredApiKey()])
       .then(([_, key]) => {
         Uniwind.setTheme(getThemePreference());
+        if (isPendingWidgetSessionReset()) {
+          if (clearAndroidWidgetSession()) {
+            setPendingWidgetSessionReset(false);
+          }
+        }
         reconcileLastNotifiedTimestamp();
         if (key) {
           syncWidgetConfig(undefined, { refresh: true });
@@ -145,6 +154,15 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleSetApiKey = useCallback(async (key: string) => {
+    try {
+      if (isPendingWidgetSessionReset()) {
+        if (clearAndroidWidgetSession()) {
+          setPendingWidgetSessionReset(false);
+        }
+      }
+    } catch {
+      // Storage may not be initialized yet
+    }
     await setStoredApiKey(key);
     setApiKeyState(key);
     syncWidgetConfig(undefined, { refresh: true });
@@ -152,14 +170,24 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
 
   const handleClearApiKey = useCallback(async () => {
     await clearStoredApiKey();
+    await invalidateThreadWriteSession();
     try {
       clearCourseCache();
       clearThreadCache();
+      clearLastNotifiedTimestamp();
     } catch {
       // Storage may not be initialized yet
     }
     setApiKeyState(null);
-    clearAndroidWidgetSession();
+    let cleared = clearAndroidWidgetSession();
+    if (!cleared) {
+      cleared = clearAndroidWidgetSession();
+    }
+    try {
+      setPendingWidgetSessionReset(!cleared);
+    } catch {
+      // Storage may not be initialized yet
+    }
   }, []);
 
   if ((!fontsLoaded && !fontError) || !keyLoaded || !storageLoaded) {

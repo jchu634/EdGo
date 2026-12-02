@@ -1,6 +1,8 @@
 package com.edgo.widgets
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -662,5 +664,144 @@ class WidgetBackgroundSyncEngineTest {
     )
     assertEquals(CourseSyncDbStatus.OK, syncResult.status)
     assertEquals(listOf(902), ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).map { it.id })
+  }
+
+  @Test
+  fun noApiKeyDoesNotAdvanceSyncDebounce() {
+    val baseNow = localTime(12, 0)
+    val signedOutOutcome = WidgetBackgroundSyncEngine.sync(
+      context = context,
+      force = false,
+      deps = SyncDependencies(
+        nowMs = { baseNow },
+        readApiKey = { null },
+        refreshWidgets = { _, _ -> },
+      ),
+    )
+
+    assertEquals("no_api_key", signedOutOutcome.status)
+    assertEquals(0L, WidgetPreferences.getLastDebounceAt(context))
+
+    // Signing in 5 minutes later must not be debounced on the next automatic widget update
+    assertTrue(WidgetBackgroundSyncEngine.shouldRunAutoSync(context, baseNow + 5L * 60_000L))
+  }
+
+  @Test
+  fun clearUserSessionDataReturnsFalseWhenPrefsCommitFails() {
+    val realPrefs = context.getSharedPreferences("edgo_widget_prefs", Context.MODE_PRIVATE)
+    val failingPrefs = object : SharedPreferences by realPrefs {
+      override fun edit(): SharedPreferences.Editor {
+        val delegate = realPrefs.edit()
+        return object : SharedPreferences.Editor by delegate {
+          override fun putString(key: String?, value: String?): SharedPreferences.Editor = apply {
+            delegate.putString(key, value)
+          }
+          override fun putInt(key: String?, value: Int): SharedPreferences.Editor = apply {
+            delegate.putInt(key, value)
+          }
+          override fun putLong(key: String?, value: Long): SharedPreferences.Editor = apply {
+            delegate.putLong(key, value)
+          }
+          override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = apply {
+            delegate.putBoolean(key, value)
+          }
+          override fun remove(key: String?): SharedPreferences.Editor = apply {
+            delegate.remove(key)
+          }
+          override fun commit(): Boolean = false
+        }
+      }
+    }
+    val failingContext = object : ContextWrapper(context) {
+      override fun getApplicationContext(): Context = this
+      override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = failingPrefs
+    }
+
+    var clearThreadsCalled = false
+    val result = WidgetPreferences.clearUserSessionData(failingContext) {
+      clearThreadsCalled = true
+      true
+    }
+
+    assertFalse(result)
+    assertTrue(clearThreadsCalled)
+  }
+
+  @Test
+  fun sharedNotificationSlotPreventsConcurrentNativeAndJsPosts() {
+    createMigratedAppDb()
+    val course = WidgetCourse(101, "CS101", "Intro CS", "active")
+    val thread = sampleThread(950, 101, 10, "Concurrent thread", "2026-05-10T11:55:00Z")
+    val noon = localTime(12, 0)
+
+    // JS reserves the notification slot at 12:00
+    assertTrue(WidgetPreferences.tryReserveNotificationSlot(context, noon, 0L))
+    // A second concurrent reservation is rejected
+    assertFalse(WidgetPreferences.tryReserveNotificationSlot(context, noon + 1_000L, 0L))
+
+    // Native sync at 12:00:05 while JS holds the slot must not post a duplicate notification
+    var nativePosts = 0
+    val blockedOutcome = WidgetBackgroundSyncEngine.sync(
+      context = context,
+      force = true,
+      deps = SyncDependencies(
+        nowMs = { noon + 5_000L },
+        readApiKey = { "test-key" },
+        isConnected = { true },
+        fetchCourses = { listOf(course) },
+        fetchThreads = { _, _, _ -> listOf(thread) },
+        postNotification = { _, _ ->
+          nativePosts += 1
+          true
+        },
+        refreshWidgets = { _, _ -> },
+        notifyJs = { _, _, _, _ -> },
+      ),
+    )
+    assertFalse(blockedOutcome.notified)
+    assertEquals(0, nativePosts)
+
+    // Completing JS slot at 12:00:06 records cooldown so native still suppresses at 12:15
+    WidgetPreferences.completeNotificationSlot(context, noon + 6_000L)
+    val withinCooldown = WidgetBackgroundSyncEngine.sync(
+      context = context,
+      force = true,
+      deps = SyncDependencies(
+        nowMs = { localTime(12, 15) },
+        readApiKey = { "test-key" },
+        isConnected = { true },
+        fetchCourses = { listOf(course) },
+        fetchThreads = { _, _, _ -> listOf(thread) },
+        postNotification = { _, _ ->
+          nativePosts += 1
+          true
+        },
+        refreshWidgets = { _, _ -> },
+        notifyJs = { _, _, _, _ -> },
+      ),
+    )
+    assertFalse(withinCooldown.notified)
+    assertEquals(0, nativePosts)
+
+    // After the hourly cooldown elapses, native can post
+    val afterCooldown = WidgetBackgroundSyncEngine.sync(
+      context = context,
+      force = true,
+      deps = SyncDependencies(
+        nowMs = { localTime(13, 10) },
+        readApiKey = { "test-key" },
+        isConnected = { true },
+        fetchCourses = { listOf(course) },
+        fetchThreads = { _, _, _ -> listOf(thread) },
+        postNotification = { _, _ ->
+          nativePosts += 1
+          true
+        },
+        refreshWidgets = { _, _ -> },
+        notifyJs = { _, _, _, _ -> },
+      ),
+    )
+    assertTrue(afterCooldown.notified)
+    assertEquals(1, nativePosts)
   }
 }

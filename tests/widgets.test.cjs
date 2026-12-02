@@ -23,7 +23,13 @@ function loadWidgetsModule({
     refreshWidgets: 0,
     clearSession: 0,
     triggerSync: [],
+    reserveSlot: [],
+    completeSlot: [],
+    releaseSlot: 0,
   };
+
+  let clearSessionResult = true;
+  let reserveSlotResult = true;
 
   let nativeLastNotified = 0;
   let jsLastNotified = 0;
@@ -66,6 +72,17 @@ function loadWidgetsModule({
           },
           clearWidgetSessionNative: () => {
             calls.clearSession += 1;
+            return clearSessionResult;
+          },
+          tryReserveNotificationSlotNative: (nowMs, jsTs) => {
+            calls.reserveSlot.push([nowMs, jsTs]);
+            return reserveSlotResult;
+          },
+          completeNotificationSlotNative: (tsVal) => {
+            calls.completeSlot.push(tsVal);
+          },
+          releaseNotificationSlotNative: () => {
+            calls.releaseSlot += 1;
           },
           getWidgetLastNotifiedTimestampNative: () => nativeLastNotified,
           getWidgetStatusNative: () => ({
@@ -117,6 +134,12 @@ function loadWidgetsModule({
     getNativeLastNotified: () => nativeLastNotified,
     setCachedCourses: (c) => {
       cachedCourses = c;
+    },
+    setClearSessionResult: (v) => {
+      clearSessionResult = v;
+    },
+    setReserveSlotResult: (v) => {
+      reserveSlotResult = v;
     },
   };
 }
@@ -205,4 +228,30 @@ test("syncWidgetConfig forwards an explicit empty courses array to clear native 
   assert.equal(calls.syncConfig.length, 1);
   assert.deepEqual(structuredClone(calls.syncConfig[0].courses), []);
   assert.equal(calls.refreshWidgets, 1);
+});
+
+test("clearAndroidWidgetSession propagates native failure and notification slot helpers delegate to native", () => {
+  const {
+    widgets,
+    calls,
+    setJsLastNotified,
+    setClearSessionResult,
+    setReserveSlotResult,
+  } = loadWidgetsModule();
+
+  assert.equal(widgets.clearAndroidWidgetSession(), true);
+  setClearSessionResult(false);
+  assert.equal(widgets.clearAndroidWidgetSession(), false);
+
+  setJsLastNotified(1700001000000);
+  assert.equal(widgets.tryReserveAndroidNotificationSlot(1700005000000), true);
+  assert.deepEqual(calls.reserveSlot, [[1700005000000, 1700001000000]]);
+
+  setReserveSlotResult(false);
+  assert.equal(widgets.tryReserveAndroidNotificationSlot(1700005001000), false);
+
+  widgets.completeAndroidNotificationSlot(1700005002000);
+  widgets.releaseAndroidNotificationSlot();
+  assert.deepEqual(calls.completeSlot, [1700005002000]);
+  assert.equal(calls.releaseSlot, 1);
 });

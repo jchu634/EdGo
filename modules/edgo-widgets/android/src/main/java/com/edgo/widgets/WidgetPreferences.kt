@@ -47,10 +47,12 @@ internal object WidgetPreferences {
   private const val KEY_WIDGET_COURSE_PREFIX = "widget_course_"
   private const val KEY_SESSION_GENERATION = "session_generation"
   private const val KEY_THREADS_CLEANUP_PENDING = "threads_cleanup_pending"
+  private const val NOTIFICATION_RESERVATION_TTL_MS = 30_000L
 
   const val ALL_COURSES_ID = -1
 
   private val sessionLock = Any()
+  private var jsNotificationReservedUntilMs: Long = 0L
 
   private fun prefs(context: Context): SharedPreferences =
     context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -299,13 +301,61 @@ internal object WidgetPreferences {
     cleared
   }
 
+  fun <T> runWithCleanThreads(
+    context: Context,
+    clearThreads: (Context) -> Boolean = { ThreadsDatabaseHelper.clearAllThreads(it) },
+    block: () -> T,
+  ): T? = synchronized(sessionLock) {
+    if (!ensureThreadsCleanupCompleted(context, clearThreads)) {
+      return null
+    }
+    block()
+  }
+
+  fun tryReserveNotificationSlot(
+    context: Context,
+    nowMs: Long = System.currentTimeMillis(),
+    jsLastNotifiedMs: Long = 0L,
+  ): Boolean = synchronized(sessionLock) {
+    val config = getNotificationConfig(context)
+    val nativeLast = getLastNotifiedTimestamp(context)
+    val effectiveLast = maxOf(nativeLast, jsLastNotifiedMs)
+    if (effectiveLast > nativeLast) {
+      setLastNotifiedTimestamp(context, effectiveLast)
+    }
+    if (jsNotificationReservedUntilMs > nowMs) {
+      return false
+    }
+    if (!NotificationPolicy.shouldSendNotification(config, effectiveLast, nowMs)) {
+      return false
+    }
+    jsNotificationReservedUntilMs = nowMs + NOTIFICATION_RESERVATION_TTL_MS
+    true
+  }
+
+  fun completeNotificationSlot(context: Context, timestampMs: Long) = synchronized(sessionLock) {
+    jsNotificationReservedUntilMs = 0L
+    if (timestampMs > 0L) {
+      setLastNotifiedTimestamp(context, timestampMs)
+    }
+  }
+
+  fun releaseNotificationSlot() = synchronized(sessionLock) {
+    jsNotificationReservedUntilMs = 0L
+  }
+
+  fun isNotificationSlotReserved(nowMs: Long): Boolean = synchronized(sessionLock) {
+    jsNotificationReservedUntilMs > nowMs
+  }
+
   fun clearUserSessionData(
     context: Context,
     clearThreads: (Context) -> Boolean = { ThreadsDatabaseHelper.clearAllThreads(it) },
   ): Boolean = synchronized(sessionLock) {
+    jsNotificationReservedUntilMs = 0L
     val p = prefs(context)
     val nextGeneration = p.getLong(KEY_SESSION_GENERATION, 0L) + 1L
-    p.edit()
+    val committed = p.edit()
       .putLong(KEY_SESSION_GENERATION, nextGeneration)
       .putBoolean(KEY_THREADS_CLEANUP_PENDING, true)
       .remove(KEY_COURSES_JSON)
@@ -316,6 +366,10 @@ internal object WidgetPreferences {
       .putString(KEY_LAST_SYNC_STATUS, "signed_out")
       .putInt(KEY_LAST_SYNC_NEW_THREADS, 0)
       .commit()
+    if (!committed) {
+      clearThreads(context)
+      return false
+    }
     val cleared = clearThreads(context)
     if (cleared) {
       p.edit().putBoolean(KEY_THREADS_CLEANUP_PENDING, false).commit()

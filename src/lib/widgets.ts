@@ -1,12 +1,15 @@
 import { Platform } from "react-native";
 import {
   clearWidgetSessionNative,
+  completeNotificationSlotNative,
   getWidgetLastNotifiedTimestampNative,
   getWidgetStatusNative,
   isEdGoWidgetsAvailable,
   refreshWidgetsNative,
+  releaseNotificationSlotNative,
   syncWidgetConfigNative,
   triggerWidgetBackgroundSyncNative,
+  tryReserveNotificationSlotNative,
   type WidgetConfigPayload,
   type WidgetCoursePayload,
   type WidgetStatus,
@@ -112,12 +115,47 @@ export function refreshAndroidWidgets(): void {
   }
 }
 
-export function clearAndroidWidgetSession(): void {
-  if (!isAndroidWidgetsSupported()) return;
+export function clearAndroidWidgetSession(): boolean {
+  if (!isAndroidWidgetsSupported()) return true;
   try {
-    clearWidgetSessionNative();
+    return clearWidgetSessionNative();
   } catch (err) {
     console.warn("[widgets] Failed to clear widget session:", err);
+    return false;
+  }
+}
+
+export function tryReserveAndroidNotificationSlot(nowMs = Date.now()): boolean {
+  if (!isAndroidWidgetsSupported()) return true;
+  let jsTs = 0;
+  try {
+    jsTs = getLastNotifiedTimestamp();
+  } catch {
+    jsTs = 0;
+  }
+  try {
+    return tryReserveNotificationSlotNative(nowMs, jsTs);
+  } catch (err) {
+    console.warn("[widgets] Failed to reserve notification slot:", err);
+    return true;
+  }
+}
+
+export function completeAndroidNotificationSlot(timestampMs: number): void {
+  if (!isAndroidWidgetsSupported()) return;
+  try {
+    completeNotificationSlotNative(timestampMs);
+  } catch (err) {
+    console.warn("[widgets] Failed to complete notification slot:", err);
+  }
+}
+
+export function releaseAndroidNotificationSlot(): void {
+  if (!isAndroidWidgetsSupported()) return;
+  try {
+    releaseNotificationSlotNative();
+  } catch (err) {
+    console.warn("[widgets] Failed to release notification slot:", err);
   }
 }
 
