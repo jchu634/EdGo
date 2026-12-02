@@ -54,6 +54,9 @@ internal object WidgetPreferences {
   const val ALL_COURSES_ID = -1
 
   private val sessionLock = Any()
+  private var nextNotificationReservationToken: Long = 1L
+  private var activeNotificationReservationToken: Long = 0L
+  private var activeNotificationReservationSessionGen: Long = -1L
   private var jsNotificationReservedUntilMs: Long = 0L
 
   private fun cleanupSentinelFile(context: Context): File =
@@ -335,7 +338,7 @@ internal object WidgetPreferences {
     context: Context,
     nowMs: Long = System.currentTimeMillis(),
     jsLastNotifiedMs: Long = 0L,
-  ): Boolean = synchronized(sessionLock) {
+  ): Long = synchronized(sessionLock) {
     val config = getNotificationConfig(context)
     val nativeLast = getLastNotifiedTimestamp(context)
     val effectiveLast = maxOf(nativeLast, jsLastNotifiedMs)
@@ -343,24 +346,53 @@ internal object WidgetPreferences {
       setLastNotifiedTimestamp(context, effectiveLast)
     }
     if (jsNotificationReservedUntilMs > nowMs) {
-      return false
+      return 0L
     }
     if (!NotificationPolicy.shouldSendNotification(config, effectiveLast, nowMs)) {
-      return false
+      return 0L
     }
+    val token = nextNotificationReservationToken++
+    activeNotificationReservationToken = token
+    activeNotificationReservationSessionGen = prefs(context).getLong(KEY_SESSION_GENERATION, 0L)
     jsNotificationReservedUntilMs = nowMs + NOTIFICATION_RESERVATION_TTL_MS
-    true
+    token
   }
 
-  fun completeNotificationSlot(context: Context, timestampMs: Long) = synchronized(sessionLock) {
+  fun completeNotificationSlot(
+    context: Context,
+    token: Long,
+    timestampMs: Long,
+  ): Boolean = synchronized(sessionLock) {
+    val currentGen = prefs(context).getLong(KEY_SESSION_GENERATION, 0L)
+    if (
+      token <= 0L ||
+      token != activeNotificationReservationToken ||
+      activeNotificationReservationSessionGen != currentGen
+    ) {
+      return false
+    }
+    activeNotificationReservationToken = 0L
+    activeNotificationReservationSessionGen = -1L
     jsNotificationReservedUntilMs = 0L
     if (timestampMs > 0L) {
       setLastNotifiedTimestamp(context, timestampMs)
     }
+    true
   }
 
-  fun releaseNotificationSlot() = synchronized(sessionLock) {
+  fun releaseNotificationSlot(context: Context, token: Long): Boolean = synchronized(sessionLock) {
+    val currentGen = prefs(context).getLong(KEY_SESSION_GENERATION, 0L)
+    if (
+      token <= 0L ||
+      token != activeNotificationReservationToken ||
+      activeNotificationReservationSessionGen != currentGen
+    ) {
+      return false
+    }
+    activeNotificationReservationToken = 0L
+    activeNotificationReservationSessionGen = -1L
     jsNotificationReservedUntilMs = 0L
+    true
   }
 
   fun isNotificationSlotReserved(nowMs: Long): Boolean = synchronized(sessionLock) {
@@ -371,6 +403,8 @@ internal object WidgetPreferences {
     context: Context,
     clearThreads: (Context) -> Boolean = { ThreadsDatabaseHelper.clearAllThreads(it) },
   ): Boolean = synchronized(sessionLock) {
+    activeNotificationReservationToken = 0L
+    activeNotificationReservationSessionGen = -1L
     jsNotificationReservedUntilMs = 0L
 
     val sentinel = cleanupSentinelFile(context)

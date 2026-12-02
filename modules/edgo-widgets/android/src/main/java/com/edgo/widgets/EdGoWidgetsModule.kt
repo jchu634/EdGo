@@ -112,15 +112,22 @@ class EdGoWidgetsModule : Module() {
         context.applicationContext,
         nowMs.toLong(),
         jsLastNotifiedMs.toLong(),
+      ).toDouble()
+    }
+
+    Function("completeNotificationSlot") { token: Double, timestampMs: Double ->
+      WidgetPreferences.completeNotificationSlot(
+        context.applicationContext,
+        token.toLong(),
+        timestampMs.toLong(),
       )
     }
 
-    Function("completeNotificationSlot") { timestampMs: Double ->
-      WidgetPreferences.completeNotificationSlot(context.applicationContext, timestampMs.toLong())
-    }
-
-    Function("releaseNotificationSlot") {
-      WidgetPreferences.releaseNotificationSlot()
+    Function("releaseNotificationSlot") { token: Double ->
+      WidgetPreferences.releaseNotificationSlot(
+        context.applicationContext,
+        token.toLong(),
+      )
     }
 
     Function("getLastNotifiedTimestamp") {

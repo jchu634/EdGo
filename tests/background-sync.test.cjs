@@ -170,13 +170,17 @@ function loadBackgroundSyncModule({
           },
           tryReserveAndroidNotificationSlot: () => {
             calls.reserveSlot += 1;
-            return reserveSlot;
+            return reserveSlot ? 42 : null;
           },
-          completeAndroidNotificationSlot: (tsVal) => {
-            calls.completeSlot.push(tsVal);
+          completeAndroidNotificationSlot: (token, tsVal) => {
+            calls.completeSlot.push([token, tsVal]);
+            return true;
           },
-          releaseAndroidNotificationSlot: () => {
+          releaseAndroidNotificationSlot: (token) => {
             calls.releaseSlot += 1;
+            calls.releasedTokens = calls.releasedTokens || [];
+            calls.releasedTokens.push(token);
+            return true;
           },
         };
       }

@@ -29,7 +29,7 @@ function loadWidgetsModule({
   };
 
   let clearSessionResult = true;
-  let reserveSlotResult = true;
+  let reserveSlotResult = 7;
 
   let nativeLastNotified = 0;
   let jsLastNotified = 0;
@@ -78,11 +78,15 @@ function loadWidgetsModule({
             calls.reserveSlot.push([nowMs, jsTs]);
             return reserveSlotResult;
           },
-          completeNotificationSlotNative: (tsVal) => {
-            calls.completeSlot.push(tsVal);
+          completeNotificationSlotNative: (token, tsVal) => {
+            calls.completeSlot.push([token, tsVal]);
+            return true;
           },
-          releaseNotificationSlotNative: () => {
+          releaseNotificationSlotNative: (token) => {
             calls.releaseSlot += 1;
+            calls.releasedTokens = calls.releasedTokens || [];
+            calls.releasedTokens.push(token);
+            return true;
           },
           getWidgetLastNotifiedTimestampNative: () => nativeLastNotified,
           getWidgetStatusNative: () => ({
@@ -244,14 +248,14 @@ test("clearAndroidWidgetSession propagates native failure and notification slot 
   assert.equal(widgets.clearAndroidWidgetSession(), false);
 
   setJsLastNotified(1700001000000);
-  assert.equal(widgets.tryReserveAndroidNotificationSlot(1700005000000), true);
+  assert.equal(widgets.tryReserveAndroidNotificationSlot(1700005000000), 7);
   assert.deepEqual(calls.reserveSlot, [[1700005000000, 1700001000000]]);
 
-  setReserveSlotResult(false);
-  assert.equal(widgets.tryReserveAndroidNotificationSlot(1700005001000), false);
+  setReserveSlotResult(null);
+  assert.equal(widgets.tryReserveAndroidNotificationSlot(1700005001000), null);
 
-  widgets.completeAndroidNotificationSlot(1700005002000);
-  widgets.releaseAndroidNotificationSlot();
-  assert.deepEqual(calls.completeSlot, [1700005002000]);
+  assert.equal(widgets.completeAndroidNotificationSlot(7, 1700005002000), true);
+  assert.equal(widgets.releaseAndroidNotificationSlot(7), true);
+  assert.deepEqual(calls.completeSlot, [[7, 1700005002000]]);
   assert.equal(calls.releaseSlot, 1);
 });

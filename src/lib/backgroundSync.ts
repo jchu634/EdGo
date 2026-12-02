@@ -155,17 +155,23 @@ function defineBackgroundTask() {
             if (!(await isSessionValid())) {
               return BackgroundTask.BackgroundTaskResult.Failed;
             }
-            if (tryReserveAndroidNotificationSlot()) {
+            const reservationToken = tryReserveAndroidNotificationSlot();
+            if (reservationToken !== null) {
               try {
                 await sendNewThreadNotification(
                   course.code,
                   newThreads.length,
                   course.id,
+                  {
+                    shouldRecordTimestamp: () =>
+                      getThreadWriteSessionEpoch() === sessionEpoch,
+                    skipNativeTimestampSync: true,
+                  },
                 );
-                completeAndroidNotificationSlot(Date.now());
+                completeAndroidNotificationSlot(reservationToken, Date.now());
                 hasNotifiedInRun = true;
               } catch (notifErr) {
-                releaseAndroidNotificationSlot();
+                releaseAndroidNotificationSlot(reservationToken);
                 throw notifErr;
               }
             }

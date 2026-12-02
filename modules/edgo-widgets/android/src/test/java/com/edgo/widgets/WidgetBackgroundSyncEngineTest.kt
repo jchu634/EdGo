@@ -789,9 +789,10 @@ class WidgetBackgroundSyncEngineTest {
     val noon = localTime(12, 0)
 
     // JS reserves the notification slot at 12:00
-    assertTrue(WidgetPreferences.tryReserveNotificationSlot(context, noon, 0L))
+    val token1 = WidgetPreferences.tryReserveNotificationSlot(context, noon, 0L)
+    assertTrue(token1 > 0L)
     // A second concurrent reservation is rejected
-    assertFalse(WidgetPreferences.tryReserveNotificationSlot(context, noon + 1_000L, 0L))
+    assertEquals(0L, WidgetPreferences.tryReserveNotificationSlot(context, noon + 1_000L, 0L))
 
     // Native sync at 12:00:05 while JS holds the slot must not post a duplicate notification
     var nativePosts = 0
@@ -816,7 +817,7 @@ class WidgetBackgroundSyncEngineTest {
     assertEquals(0, nativePosts)
 
     // Completing JS slot at 12:00:06 records cooldown so native still suppresses at 12:15
-    WidgetPreferences.completeNotificationSlot(context, noon + 6_000L)
+    assertTrue(WidgetPreferences.completeNotificationSlot(context, token1, noon + 6_000L))
     val withinCooldown = WidgetBackgroundSyncEngine.sync(
       context = context,
       force = true,
@@ -857,5 +858,36 @@ class WidgetBackgroundSyncEngineTest {
     )
     assertTrue(afterCooldown.notified)
     assertEquals(1, nativePosts)
+  }
+
+  @Test
+  fun staleReservationTokenCannotClearReplacementOrRestoreSignOutCooldown() {
+    val noon = localTime(12, 0)
+    val oldToken = WidgetPreferences.tryReserveNotificationSlot(context, noon, 0L)
+    assertTrue(oldToken > 0L)
+
+    // Sign-out invalidates the old reservation and clears cooldown
+    WidgetPreferences.clearUserSessionData(context)
+
+    // New session acquires a new reservation token
+    val newToken = WidgetPreferences.tryReserveNotificationSlot(context, noon + 1_000L, 0L)
+    assertTrue(newToken > 0L)
+    assertTrue(newToken != oldToken)
+
+    // Stale completion/release from the signed-out session must be ignored
+    assertFalse(WidgetPreferences.completeNotificationSlot(context, oldToken, noon + 2_000L))
+    assertFalse(WidgetPreferences.releaseNotificationSlot(context, oldToken))
+    assertTrue(WidgetPreferences.isNotificationSlotReserved(noon + 2_000L))
+    assertEquals(0L, WidgetPreferences.getLastNotifiedTimestamp(context))
+
+    // Valid owner can release, and after expiry + replacement a late stale release cannot clear replacement
+    assertTrue(WidgetPreferences.releaseNotificationSlot(context, newToken))
+    val expiredToken = WidgetPreferences.tryReserveNotificationSlot(context, noon + 3_000L, 0L)
+    assertTrue(expiredToken > 0L)
+    val replacementToken = WidgetPreferences.tryReserveNotificationSlot(context, noon + 40_000L, 0L)
+    assertTrue(replacementToken > 0L)
+    assertFalse(WidgetPreferences.releaseNotificationSlot(context, expiredToken))
+    assertTrue(WidgetPreferences.isNotificationSlotReserved(noon + 45_000L))
+    assertTrue(WidgetPreferences.releaseNotificationSlot(context, replacementToken))
   }
 }

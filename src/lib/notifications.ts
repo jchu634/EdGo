@@ -73,6 +73,10 @@ export async function sendNewThreadNotification(
   courseCode: string,
   count: number,
   courseId: number,
+  options?: {
+    shouldRecordTimestamp?: () => boolean;
+    skipNativeTimestampSync?: boolean;
+  },
 ): Promise<void> {
   await Notifications.scheduleNotificationAsync({
     identifier: `course-${courseId}`,
@@ -83,9 +87,14 @@ export async function sendNewThreadNotification(
     },
     trigger: null,
   });
+  if (options?.shouldRecordTimestamp && !options.shouldRecordTimestamp()) {
+    return;
+  }
   const now = Date.now();
   setLastNotifiedTimestamp(now);
-  syncWidgetConfig({ lastNotifiedTimestamp: now });
+  if (!options?.skipNativeTimestampSync) {
+    syncWidgetConfig({ lastNotifiedTimestamp: now });
+  }
 }
 
 export async function sendTestNotification(): Promise<void> {

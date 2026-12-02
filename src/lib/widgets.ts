@@ -125,8 +125,10 @@ export function clearAndroidWidgetSession(): boolean {
   }
 }
 
-export function tryReserveAndroidNotificationSlot(nowMs = Date.now()): boolean {
-  if (!isAndroidWidgetsSupported()) return true;
+export function tryReserveAndroidNotificationSlot(
+  nowMs = Date.now(),
+): number | null {
+  if (!isAndroidWidgetsSupported()) return 0;
   let jsTs = 0;
   try {
     jsTs = getLastNotifiedTimestamp();
@@ -137,25 +139,30 @@ export function tryReserveAndroidNotificationSlot(nowMs = Date.now()): boolean {
     return tryReserveNotificationSlotNative(nowMs, jsTs);
   } catch (err) {
     console.warn("[widgets] Failed to reserve notification slot:", err);
-    return true;
+    return 0;
   }
 }
 
-export function completeAndroidNotificationSlot(timestampMs: number): void {
-  if (!isAndroidWidgetsSupported()) return;
+export function completeAndroidNotificationSlot(
+  token: number,
+  timestampMs: number,
+): boolean {
+  if (token <= 0 || !isAndroidWidgetsSupported()) return false;
   try {
-    completeNotificationSlotNative(timestampMs);
+    return completeNotificationSlotNative(token, timestampMs);
   } catch (err) {
     console.warn("[widgets] Failed to complete notification slot:", err);
+    return false;
   }
 }
 
-export function releaseAndroidNotificationSlot(): void {
-  if (!isAndroidWidgetsSupported()) return;
+export function releaseAndroidNotificationSlot(token: number): boolean {
+  if (token <= 0 || !isAndroidWidgetsSupported()) return false;
   try {
-    releaseNotificationSlotNative();
+    return releaseNotificationSlotNative(token);
   } catch (err) {
     console.warn("[widgets] Failed to release notification slot:", err);
+    return false;
   }
 }
 
