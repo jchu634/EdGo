@@ -115,6 +115,7 @@ function fixture() {
   const Frame = module.exports.default;
   const children = React.createElement(Navigator);
   const header = React.createElement("Header");
+  const floatingAction = React.createElement("FloatingAction");
   let renderer;
   const render = () =>
     React.createElement(
@@ -123,7 +124,7 @@ function fixture() {
         id: "frame",
         onRender: () => counts.commits++,
       },
-      React.createElement(Frame, { header }, children),
+      React.createElement(Frame, { header, floatingAction }, children),
     );
   act(() => {
     renderer = create(render());
@@ -173,6 +174,17 @@ function fixture() {
     finish,
     fraction,
     divider,
+    hasFloatingAction: () =>
+      renderer.root.findAllByType("FloatingAction").length === 1,
+    floatingActionInsideSidebar: () => {
+      const sidebarPanes = renderer.root.findAllByProps({
+        className:
+          "border-r border-gray-200 bg-white dark:border-neutral-700 dark:bg-black",
+      });
+      return sidebarPanes.some(
+        (pane) => pane.findAllByType("FloatingAction").length > 0,
+      );
+    },
     gestureEnabled: () => gestures.at(-1).enabled,
     update: () => act(() => renderer.update(render())),
     close: () => act(() => renderer.unmount()),
@@ -254,21 +266,31 @@ test("fullscreen and compact layouts preserve the navigator and resized pane", (
   assert.equal(f.divider().props.style.display, "none");
   assert.equal(f.gestureEnabled(), false);
   assert.equal(f.counts.sidebarMounts, 1);
+  assert.equal(f.hasFloatingAction(), true);
+  assert.equal(f.floatingActionInsideSidebar(), false);
   f.layout.isFullscreen = false;
   f.update();
   assert.equal(f.gestureEnabled(), true);
   assert.equal(f.divider().props.accessibilityValue.now, 30);
   assert.equal(f.fraction(), 0.3);
+  assert.equal(f.hasFloatingAction(), true);
+  assert.equal(f.floatingActionInsideSidebar(), false);
   f.layout.isWide = false;
   f.update();
   assert.equal(f.divider().props.style.display, "none");
   assert.equal(f.gestureEnabled(), false);
+  assert.equal(f.hasFloatingAction(), false);
   f.layout.isWide = true;
   f.update();
   assert.equal(f.counts.navigatorMounts, 1);
   assert.equal(f.fraction(), 0.3);
+  assert.equal(f.hasFloatingAction(), true);
+  f.layout.courseId = null;
+  f.update();
+  assert.equal(f.hasFloatingAction(), false);
   f.layout.courseId = 2;
   f.update();
+  assert.equal(f.hasFloatingAction(), true);
   assert.equal(f.counts.sidebarMounts, 3);
   assert.equal(f.counts.navigatorMounts, 1);
 });

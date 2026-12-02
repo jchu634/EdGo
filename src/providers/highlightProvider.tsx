@@ -28,6 +28,16 @@ interface HighlighterContextValue {
     lang: string,
     theme: HighlightTheme,
   ) => Promise<ThemedToken[][] | null>;
+  /**
+   * Synchronously tokenize code if the highlighter is initialized and the
+   * language grammar is already loaded (or plain text). Returns null if the
+   * grammar still needs to be loaded asynchronously via `tokenize`.
+   */
+  tokenizeSync: (
+    code: string,
+    lang: string,
+    theme: HighlightTheme,
+  ) => ThemedToken[][] | null;
 }
 
 const HighlighterContext = createContext<HighlighterContextValue | null>(null);
@@ -234,6 +244,10 @@ export function useHighlighter(): HighlighterContextValue {
   return ctx;
 }
 
+export function useOptionalHighlighter(): HighlighterContextValue | null {
+  return useContext(HighlighterContext);
+}
+
 export function HighlighterProvider({
   children,
 }: {
@@ -268,6 +282,25 @@ export function HighlighterProvider({
         const shikiLang = resolveShikiLang(lang);
         await ensureLangLoaded(shikiLang);
         if (!highlighterInstance) return null;
+        return highlighterInstance.codeToTokensBase(code, {
+          lang: shikiLang,
+          theme,
+        });
+      } catch {
+        return null;
+      }
+    },
+    tokenizeSync: (code, lang, theme) => {
+      try {
+        if (!highlighterInstance) return null;
+        const shikiLang = resolveShikiLang(lang);
+        if (
+          shikiLang !== "text" &&
+          SHIKI_LANG_MODULES[shikiLang] &&
+          !loadedLangs.has(shikiLang)
+        ) {
+          return null;
+        }
         return highlighterInstance.codeToTokensBase(code, {
           lang: shikiLang,
           theme,

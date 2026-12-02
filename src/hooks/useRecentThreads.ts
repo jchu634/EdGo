@@ -3,7 +3,13 @@ import { useLiveQuery } from "drizzle-orm/expo-sqlite/async";
 import { Effect } from "effect";
 import { useEffect, useState } from "react";
 import { threadsTable } from "@/src/db/schema";
-import { fetchThreadsFromApi, syncThreadsToDb } from "@/src/lib/threads";
+import {
+  fetchThreadsFromApi,
+  getThreadWriteSessionEpoch,
+  isThreadAccessError,
+  syncThreadsToDb,
+} from "@/src/lib/threads";
+import { refreshAndroidWidgets } from "@/src/lib/widgets";
 import { useDb } from "@/src/providers/dbProvider";
 
 export function useRecentThreads(
@@ -47,6 +53,7 @@ export function useRecentThreads(
       perCourseLimit,
     });
 
+    const sessionEpoch = getThreadWriteSessionEpoch();
     Promise.all(
       courses.map((course) =>
         Effect.runPromise(
@@ -61,13 +68,23 @@ export function useRecentThreads(
                 courseId: course.id,
                 threadCount: response.threads.length,
               });
-              return syncThreadsToDb(db, course.id, response.threads as any[]);
+              return syncThreadsToDb(db, course.id, response.threads as any[], {
+                sessionEpoch,
+              });
             }
             console.debug("[useRecentThreads] no threads for course", {
               courseId: course.id,
             });
           })
           .catch((err) => {
+            if (isThreadAccessError(err)) {
+              console.warn(
+                "[useRecentThreads] Skipping inaccessible course:",
+                course.id,
+                err instanceof Error ? err.message : err,
+              );
+              return;
+            }
             console.error(
               "[useRecentThreads] Failed to sync course:",
               course.id,
@@ -76,6 +93,9 @@ export function useRecentThreads(
           }),
       ),
     ).finally(() => {
+      if (getThreadWriteSessionEpoch() === sessionEpoch) {
+        refreshAndroidWidgets();
+      }
       if (!cancelled) setLoading(false);
       console.debug("[useRecentThreads] all fetches complete", { cancelled });
     });

@@ -1,6 +1,7 @@
 allowBuilds:
   esbuild: true
   msgpackr-extract: true
+  react-native-enriched-markdown: true
   unrs-resolver: true
 minimumReleaseAgeExclude:
   - expo-dev-client@57.0.9 || 57.0.10

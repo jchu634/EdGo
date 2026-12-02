@@ -41,12 +41,23 @@ import {
 } from "react";
 import { Uniwind } from "uniwind";
 import {
+  clearCourseCache,
+  clearLastNotifiedTimestamp,
   clearApiKey as clearStoredApiKey,
+  clearThreadCache,
   getApiKey as getStoredApiKey,
   getThemePreference,
   initStorage,
+  isPendingWidgetSessionReset,
+  setPendingWidgetSessionReset,
   setApiKey as setStoredApiKey,
 } from "@/src/lib/storage";
+import { invalidateThreadWriteSession } from "@/src/lib/threads";
+import {
+  clearAndroidWidgetSession,
+  reconcileLastNotifiedTimestamp,
+  syncWidgetConfig,
+} from "@/src/lib/widgets";
 
 interface KeyContextType {
   apiKey: string | null;
@@ -119,22 +130,72 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
   }, [fontError]);
 
   useEffect(() => {
-    Promise.all([initStorage(), getStoredApiKey()]).then(([_, key]) => {
-      Uniwind.setTheme(getThemePreference());
-      setStorageLoaded(true);
-      setApiKeyState(key);
-      setKeyLoaded(true);
-    });
+    Promise.all([initStorage(), getStoredApiKey()])
+      .then(([_, key]) => {
+        Uniwind.setTheme(getThemePreference());
+        if (isPendingWidgetSessionReset()) {
+          if (clearAndroidWidgetSession()) {
+            setPendingWidgetSessionReset(false);
+          }
+        }
+        reconcileLastNotifiedTimestamp();
+        if (key) {
+          syncWidgetConfig(undefined, { refresh: true });
+        }
+        setStorageLoaded(true);
+        setApiKeyState(key);
+        setKeyLoaded(true);
+      })
+      .catch((err) => {
+        console.error("[KeyProvider] Failed to initialize storage/key:", err);
+        setStorageLoaded(true);
+        setKeyLoaded(true);
+      });
   }, []);
 
   const handleSetApiKey = useCallback(async (key: string) => {
+    // Always clear any prior native widget session before storing a new key so sign-in
+    // fails closed even if a previous sign-out could not persist any reset marker.
+    if (!clearAndroidWidgetSession()) {
+      throw new Error(
+        "Failed to clear previous session widget data before sign-in",
+      );
+    }
+    try {
+      setPendingWidgetSessionReset(false);
+    } catch {
+      // Storage may not be initialized yet
+    }
     await setStoredApiKey(key);
     setApiKeyState(key);
+    syncWidgetConfig(undefined, { refresh: true });
   }, []);
 
   const handleClearApiKey = useCallback(async () => {
+    try {
+      setPendingWidgetSessionReset(true);
+    } catch {
+      // Storage may not be initialized yet
+    }
     await clearStoredApiKey();
+    await invalidateThreadWriteSession();
+    try {
+      clearCourseCache();
+      clearThreadCache();
+      clearLastNotifiedTimestamp();
+    } catch {
+      // Storage may not be initialized yet
+    }
     setApiKeyState(null);
+    let cleared = clearAndroidWidgetSession();
+    if (!cleared) {
+      cleared = clearAndroidWidgetSession();
+    }
+    try {
+      setPendingWidgetSessionReset(!cleared);
+    } catch {
+      // Storage may not be initialized yet
+    }
   }, []);
 
   if ((!fontsLoaded && !fontError) || !keyLoaded || !storageLoaded) {

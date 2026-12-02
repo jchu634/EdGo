@@ -1,10 +1,10 @@
 import { and, eq, inArray, not, sql } from "drizzle-orm";
-import { Effect, Schedule, type Schema } from "effect";
+import { Effect, Schedule, Schema } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
   HttpClientRequest,
-  HttpClientResponse,
+  type HttpClientResponse,
 } from "effect/http";
 
 import { type NewThread, threadsTable } from "@/src/db/schema";
@@ -35,6 +35,90 @@ const getApiKeyEffect = Effect.tryPromise({
   ),
 );
 
+export class ThreadApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "ThreadApiError";
+    this.status = status;
+    this.code = code;
+  }
+
+  get isAccessError(): boolean {
+    return (
+      this.status === 403 ||
+      this.status === 404 ||
+      this.message.trim().toLowerCase() === "forbidden"
+    );
+  }
+}
+
+export function isThreadAccessError(error: unknown): boolean {
+  if (error instanceof ThreadApiError) {
+    return error.isAccessError;
+  }
+  if (error && typeof error === "object" && "cause" in error) {
+    return isThreadAccessError((error as { cause?: unknown }).cause);
+  }
+  return false;
+}
+
+function failWithThreadApiError(
+  response: HttpClientResponse.HttpClientResponse,
+  fallbackMessage: string,
+): Effect.Effect<never, ThreadApiError> {
+  return Effect.gen(function* () {
+    const rawText = yield* response.text.pipe(
+      Effect.catch(() => Effect.succeed("")),
+    );
+    let message = `${fallbackMessage} (HTTP ${response.status})`;
+    let code: string | undefined;
+
+    if (rawText) {
+      try {
+        const parsed = JSON.parse(rawText) as Record<string, unknown>;
+        if (typeof parsed.message === "string" && parsed.message.trim()) {
+          message = parsed.message.trim();
+        }
+        if (typeof parsed.code === "string") {
+          code = parsed.code;
+        }
+      } catch {
+        // Keep fallback message when body is not JSON
+      }
+    }
+
+    return yield* Effect.fail(
+      new ThreadApiError(message, response.status, code),
+    );
+  });
+}
+
+function extractInlineApiError(
+  rawJson: unknown,
+  status: number,
+  expectedKey: string,
+): ThreadApiError | null {
+  if (
+    rawJson &&
+    typeof rawJson === "object" &&
+    !(expectedKey in rawJson) &&
+    "message" in rawJson
+  ) {
+    const obj = rawJson as { message?: unknown; code?: unknown };
+    if (typeof obj.message === "string" && obj.message.trim().length > 0) {
+      return new ThreadApiError(
+        obj.message.trim(),
+        status,
+        typeof obj.code === "string" ? obj.code : undefined,
+      );
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // API calls
 
@@ -48,9 +132,22 @@ export function fetchThreadDetail(courseId: number, threadNumber: number) {
     ).pipe(HttpClientRequest.bearerToken(apiKey), HttpClientRequest.acceptJson);
 
     const response = yield* client.execute(request);
-    return yield* HttpClientResponse.schemaBodyJson(ThreadDetailResponse)(
-      response,
+    if (response.status < 200 || response.status >= 300) {
+      return yield* failWithThreadApiError(
+        response,
+        `Failed to fetch thread #${threadNumber} in course ${courseId}`,
+      );
+    }
+    const rawJson = yield* response.json;
+    const inlineError = extractInlineApiError(
+      rawJson,
+      response.status,
+      "thread",
     );
+    if (inlineError) {
+      return yield* Effect.fail(inlineError);
+    }
+    return yield* Schema.decodeUnknownEffect(ThreadDetailResponse)(rawJson);
   }).pipe(Effect.provide(FetchHttpClient.layer));
 }
 
@@ -107,25 +204,46 @@ function searchThreads(
       `https://edstem.org/api/courses/${courseId}/threads/search?${params.toString()}`,
     ).pipe(HttpClientRequest.bearerToken(apiKey), HttpClientRequest.acceptJson);
 
-    return yield* client
-      .execute(request)
-      .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ThreadResponse)));
+    const response = yield* client.execute(request);
+    if (response.status < 200 || response.status >= 300) {
+      return yield* failWithThreadApiError(
+        response,
+        `Failed to search threads in course ${courseId}`,
+      );
+    }
+    const rawJson = yield* response.json;
+    const inlineError = extractInlineApiError(
+      rawJson,
+      response.status,
+      "threads",
+    );
+    if (inlineError) {
+      return yield* Effect.fail(inlineError);
+    }
+    return yield* Schema.decodeUnknownEffect(ThreadResponse)(rawJson);
   }).pipe(Effect.provide(FetchHttpClient.layer));
 }
 
-export function fetchThreadsFromApi(
+export function fetchThreadsFromApiEffect(
   courseId: number,
   options?: {
     category?: string;
     offset?: number;
     sort?: string;
     limit?: number;
+    apiKey?: string;
   },
 ) {
-  const { category, offset, sort = "new", limit = PAGE_SIZE } = options ?? {};
+  const {
+    category,
+    offset,
+    sort = "new",
+    limit = PAGE_SIZE,
+    apiKey: explicitApiKey,
+  } = options ?? {};
 
   return Effect.gen(function* () {
-    const apiKey = yield* getApiKeyEffect;
+    const apiKey = explicitApiKey ? explicitApiKey : yield* getApiKeyEffect;
     const client = yield* HttpClient.HttpClient;
 
     const params = new URLSearchParams({ sort, limit: String(limit) });
@@ -137,8 +255,37 @@ export function fetchThreadsFromApi(
     ).pipe(HttpClientRequest.bearerToken(apiKey), HttpClientRequest.acceptJson);
 
     const response = yield* client.execute(request);
-    return yield* HttpClientResponse.schemaBodyJson(ThreadResponse)(response);
-  }).pipe(Effect.provide(FetchHttpClient.layer));
+    if (response.status < 200 || response.status >= 300) {
+      return yield* failWithThreadApiError(
+        response,
+        `Failed to fetch threads for course ${courseId}`,
+      );
+    }
+    const rawJson = yield* response.json;
+    const inlineError = extractInlineApiError(
+      rawJson,
+      response.status,
+      "threads",
+    );
+    if (inlineError) {
+      return yield* Effect.fail(inlineError);
+    }
+    return yield* Schema.decodeUnknownEffect(ThreadResponse)(rawJson);
+  });
+}
+
+export function fetchThreadsFromApi(
+  courseId: number,
+  options?: {
+    category?: string;
+    offset?: number;
+    sort?: string;
+    limit?: number;
+  },
+) {
+  return fetchThreadsFromApiEffect(courseId, options).pipe(
+    Effect.provide(FetchHttpClient.layer),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -244,31 +391,74 @@ const upsertConflict = {
   },
 } as const;
 
+let threadWriteSessionEpoch = 0;
+const activeThreadDbWrites = new Set<Promise<unknown>>();
+
+export function getThreadWriteSessionEpoch(): number {
+  return threadWriteSessionEpoch;
+}
+
+export async function invalidateThreadWriteSession(): Promise<void> {
+  threadWriteSessionEpoch += 1;
+  while (activeThreadDbWrites.size > 0) {
+    await Promise.allSettled([...activeThreadDbWrites]);
+  }
+}
+
 export async function syncThreadsToDb(
   db: Db,
   courseId: number,
   apiThreads: Schema.Schema.Type<typeof ThreadUser>[],
-) {
+  options?: { sessionEpoch?: number },
+): Promise<boolean> {
+  const expectedEpoch = options?.sessionEpoch ?? threadWriteSessionEpoch;
+  if (expectedEpoch !== threadWriteSessionEpoch) return false;
+
   const rows = apiThreads.map((t) => toDbThread(courseId, t));
-  if (rows.length === 0) return;
+  if (rows.length === 0) return expectedEpoch === threadWriteSessionEpoch;
 
   if (USE_ASYNC_DRIZZLE) {
     const BATCH_SIZE = 39;
     // SQLite limits variables per statement to ~999. With ~25 columns per row,
     // batch size of 39 stays safely under this limit (39 * 25 = 975).
     for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+      if (expectedEpoch !== threadWriteSessionEpoch) {
+        return false;
+      }
       const batch = rows.slice(i, i + BATCH_SIZE);
-      await db
-        .insert(threadsTable)
-        .values(batch as NewThread[])
-        .onConflictDoUpdate(upsertConflict);
+      // Start the query once; each `.then()` call on a Drizzle builder re-executes it.
+      const writePromise = Promise.resolve(
+        db
+          .insert(threadsTable)
+          .values(batch as NewThread[])
+          .onConflictDoUpdate(upsertConflict),
+      );
+      activeThreadDbWrites.add(writePromise);
+      try {
+        await writePromise;
+      } finally {
+        activeThreadDbWrites.delete(writePromise);
+      }
     }
   } else {
-    await db
-      .insert(threadsTable)
-      .values(rows as NewThread[])
-      .onConflictDoUpdate(upsertConflict);
+    if (expectedEpoch !== threadWriteSessionEpoch) {
+      return false;
+    }
+    const writePromise = Promise.resolve(
+      db
+        .insert(threadsTable)
+        .values(rows as NewThread[])
+        .onConflictDoUpdate(upsertConflict),
+    );
+    activeThreadDbWrites.add(writePromise);
+    try {
+      await writePromise;
+    } finally {
+      activeThreadDbWrites.delete(writePromise);
+    }
   }
+
+  return expectedEpoch === threadWriteSessionEpoch;
 }
 
 // Mark threads as hidden when the "new" sort omits them from a covered range.
@@ -325,16 +515,21 @@ export const searchAndSyncThreads = (
   courseId: number,
   query: string,
   options?: { sort?: string; limit?: number },
-) =>
-  searchThreads(courseId, query, options).pipe(
+) => {
+  const sessionEpoch = getThreadWriteSessionEpoch();
+  return searchThreads(courseId, query, options).pipe(
     Effect.flatMap((response) =>
       Effect.tryPromise({
-        try: () => syncThreadsToDb(db, courseId, Array.from(response.threads)),
+        try: () =>
+          syncThreadsToDb(db, courseId, Array.from(response.threads), {
+            sessionEpoch,
+          }),
         catch: (error) =>
           new Error("Failed to sync threads to DB", { cause: error }),
       }).pipe(Effect.as(response)),
     ),
   );
+};
 
 export const fetchAndSyncThreads = (
   db: Db,
@@ -345,22 +540,28 @@ export const fetchAndSyncThreads = (
     sort?: string;
     limit?: number;
   },
-) =>
-  fetchThreadsFromApi(courseId, options).pipe(
+) => {
+  const sessionEpoch = getThreadWriteSessionEpoch();
+  return fetchThreadsFromApi(courseId, options).pipe(
     Effect.flatMap((response) =>
       Effect.tryPromise({
-        try: () =>
-          syncThreadsToDb(db, courseId, Array.from(response.threads)).then(() =>
-            markHiddenThreads(db, courseId, Array.from(response.threads), {
-              category: options?.category,
-              sort: options?.sort,
-            }),
-          ),
+        try: async () => {
+          const threads = Array.from(response.threads);
+          const wrote = await syncThreadsToDb(db, courseId, threads, {
+            sessionEpoch,
+          });
+          if (!wrote) return;
+          await markHiddenThreads(db, courseId, threads, {
+            category: options?.category,
+            sort: options?.sort,
+          });
+        },
         catch: (error) =>
           new Error("Failed to sync threads to DB", { cause: error }),
       }).pipe(Effect.as(response)),
     ),
   );
+};
 
 interface SyncPageResult {
   threadCount: number;
@@ -388,6 +589,19 @@ export function syncPageProgram(
     }),
     Effect.mapError((err) =>
       err instanceof Error ? err : new Error(String(err)),
+    ),
+    Effect.catchIf(
+      (err) => isThreadAccessError(err),
+      (err) =>
+        Effect.logWarning(
+          `[syncPageProgram] course ${courseId} is inaccessible (${err.message}), skipping`,
+        ).pipe(
+          Effect.as<SyncPageResult>({
+            threadCount: 0,
+            nextOffset: offset,
+            endOfPages: true,
+          }),
+        ),
     ),
     Effect.tap((result) =>
       result.endOfPages

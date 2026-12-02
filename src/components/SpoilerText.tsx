@@ -12,10 +12,15 @@ export default function SpoilerText({
   return (
     <Pressable
       onPress={() => {
-        setIsBlurred(!isBlurred);
+        setIsBlurred((prev) => !prev);
       }}
     >
-      <View className={cn("mb-2", isBlurred && "blur-sm")}>{children}</View>
+      <View
+        pointerEvents={isBlurred ? "none" : "auto"}
+        className={cn("mb-2", isBlurred && "blur-sm")}
+      >
+        {children}
+      </View>
     </Pressable>
   );
 }

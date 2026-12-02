@@ -15,12 +15,15 @@ import RecentThreadCard from "@/src/components/RecentThreadCard";
 import { useRecentThreads } from "@/src/hooks/useRecentThreads";
 import { type Course, RegionResponse, UserResponse } from "@/src/lib/schema";
 import {
+  cacheCourseRoles,
   cacheCourses,
   getApiKey,
   getCachedCourses,
+  setCurrentUser,
   settings,
 } from "@/src/lib/storage";
 import { getUnreadCounts, type UnreadCountEntry } from "@/src/lib/stream";
+import { syncWidgetConfig } from "@/src/lib/widgets";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useNetwork } from "@/src/providers/networkProvider";
 
@@ -154,6 +157,31 @@ export default function Index() {
             mappedCourses.sort((a, b) => a.id - b.id);
             setCourses(mappedCourses);
             cacheCourses(mappedCourses);
+            syncWidgetConfig(
+              {
+                courses: mappedCourses.map((c) => ({
+                  id: c.id,
+                  code: c.code,
+                  name: c.name,
+                  status: c.status,
+                })),
+              },
+              { refresh: true },
+            );
+            const roles: Record<
+              number,
+              (typeof response.courses)[number]["role"]["role"]
+            > = {};
+            for (const entry of response.courses) {
+              roles[entry.course.id] = entry.role.role;
+            }
+            cacheCourseRoles(roles);
+            setCurrentUser({
+              id: response.user.id,
+              name: response.user.name,
+              email: response.user.email,
+              avatar: response.user.avatar,
+            });
           }),
         ),
         Effect.tapError((error) =>

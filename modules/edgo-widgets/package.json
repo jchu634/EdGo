@@ -1,0 +1,7 @@
+{
+  "name": "edgo-widgets",
+  "version": "1.0.0",
+  "description": "Native Android home screen widgets and background sync agent for EdGo",
+  "main": "index.ts",
+  "private": true
+}

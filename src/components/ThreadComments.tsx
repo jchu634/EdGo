@@ -1,7 +1,13 @@
 import type { Schema } from "effect";
 import * as Haptics from "expo-haptics";
 import { Link } from "expo-router";
-import { HeartIcon, MedalIcon } from "phosphor-react-native";
+import {
+  ArrowBendUpLeftIcon,
+  HeartIcon,
+  LockIcon,
+  MedalIcon,
+  PencilSimpleIcon,
+} from "phosphor-react-native";
 import type React from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import Animated, {
@@ -10,7 +16,8 @@ import Animated, {
   withSequence,
   withSpring,
 } from "react-native-reanimated";
-import { renderXmlNode, type XmlNode } from "@/src/lib/renderXML";
+import MarkdownContent from "@/src/components/MarkdownContent";
+import type { XmlNode } from "@/src/lib/renderXML";
 import type { EdComment as CommentSchema } from "@/src/lib/schema";
 import { settings } from "@/src/lib/storage";
 
@@ -76,6 +83,15 @@ export function findCommentById(
   return null;
 }
 
+export interface CommentActions {
+  canReply?: boolean;
+  canEdit?: (comment: CommentType) => boolean;
+  onReply?: (comment: CommentType, authorName: string) => void;
+  onEdit?: (comment: CommentType) => void;
+  hasReplyDraft?: (commentId: number) => boolean;
+  hasEditDraft?: (commentId: number) => boolean;
+}
+
 export function renderComment(
   comment: CommentType,
   usersMap: Map<number, { name: string; avatar: string | null }>,
@@ -87,12 +103,20 @@ export function renderComment(
   commentVoteCounts: Map<number, number>,
   onVoteToggle: (commentId: number, currentVoted: boolean) => void,
   maxThreadNumber?: number,
+  actions?: CommentActions,
 ): React.ReactNode {
   const author = usersMap.get(comment.user_id);
+  const authorName = comment.is_anonymous
+    ? "Anonymous"
+    : (author?.name ?? "Unknown");
   const xmlKey = `comment-${comment.id}`;
   const parsedXml = parsedXmlMap.get(xmlKey);
   const isVoted = commentVotes.get(comment.id) ?? false;
   const voteCount = commentVoteCounts.get(comment.id) ?? comment.vote_count;
+  const canEditThis = Boolean(actions?.onEdit && actions.canEdit?.(comment));
+  const canReplyThis = Boolean(actions?.canReply && actions.onReply);
+  const hasReplyDraft = Boolean(actions?.hasReplyDraft?.(comment.id));
+  const hasEditDraft = Boolean(actions?.hasEditDraft?.(comment.id));
 
   const hasReplies = comment.comments.length > 0;
   const shouldTruncate = hasReplies && depth >= MAX_DEPTH;
@@ -137,14 +161,25 @@ export function renderComment(
               </Text>
             </View>
           )}
+          {comment.is_private && (
+            <View className="flex-row items-center gap-x-1 rounded-full bg-amber-500/15 px-2 py-0.5">
+              <LockIcon size={11} color="#d97706" weight="bold" />
+              <Text className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                Private
+              </Text>
+            </View>
+          )}
         </View>
 
         {parsedXml ? (
           <View className="mb-2">
-            {renderXmlNode(parsedXml, `cxml-${comment.id}`, 1, {
-              courseId,
-              maxThreadNumber,
-            })}
+            <MarkdownContent
+              node={parsedXml}
+              context={{
+                courseId,
+                maxThreadNumber,
+              }}
+            />
           </View>
         ) : (
           <Text className="font-display mb-2 text-sm text-gray-700 dark:text-gray-300">
@@ -152,7 +187,7 @@ export function renderComment(
           </Text>
         )}
 
-        <View className="flex-row items-center gap-x-2">
+        <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
           <AnimatedToggleIcon
             isOn={isVoted}
             onPress={() => onVoteToggle(comment.id, isVoted)}
@@ -164,7 +199,56 @@ export function renderComment(
           />
           <Text className="text-xs text-gray-400">
             {new Date(comment.created_at).toLocaleDateString()}
+            {comment.updated_at && comment.updated_at !== comment.created_at
+              ? " (edited)"
+              : ""}
           </Text>
+          {canReplyThis && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Reply to ${authorName}`}
+              hitSlop={6}
+              onPress={() => actions?.onReply?.(comment, authorName)}
+              className="flex-row items-center gap-x-1 rounded-md px-1.5 py-0.5 active:bg-gray-200 dark:active:bg-gray-700"
+            >
+              <ArrowBendUpLeftIcon
+                size={13}
+                color={hasReplyDraft ? "#70069e" : "#6b7280"}
+              />
+              <Text
+                className={`font-display-semibold text-xs ${
+                  hasReplyDraft
+                    ? "text-[#70069e] dark:text-purple-400"
+                    : "text-gray-500 dark:text-gray-400"
+                }`}
+              >
+                Reply
+              </Text>
+            </Pressable>
+          )}
+          {canEditThis && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Edit comment"
+              hitSlop={6}
+              onPress={() => actions?.onEdit?.(comment)}
+              className="flex-row items-center gap-x-1 rounded-md px-1.5 py-0.5 active:bg-gray-200 dark:active:bg-gray-700"
+            >
+              <PencilSimpleIcon
+                size={13}
+                color={hasEditDraft ? "#70069e" : "#6b7280"}
+              />
+              <Text
+                className={`font-display-semibold text-xs ${
+                  hasEditDraft
+                    ? "text-[#70069e] dark:text-purple-400"
+                    : "text-gray-500 dark:text-gray-400"
+                }`}
+              >
+                Edit
+              </Text>
+            </Pressable>
+          )}
         </View>
       </View>
 
@@ -215,6 +299,7 @@ export function renderComment(
                     commentVoteCounts,
                     onVoteToggle,
                     maxThreadNumber,
+                    actions,
                   )}
                 </View>
               );

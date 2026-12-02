@@ -1,0 +1,46 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <application>
+    <receiver
+      android:name=".RecentThreadsWidgetProvider"
+      android:exported="true"
+      android:label="@string/widget_recent_threads_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/recent_threads_widget_info" />
+    </receiver>
+
+    <receiver
+      android:name=".CompactThreadsWidgetProvider"
+      android:exported="true"
+      android:label="@string/widget_compact_threads_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/compact_threads_widget_info" />
+    </receiver>
+
+    <service
+      android:name=".RecentThreadsRemoteViewsService"
+      android:exported="false"
+      android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+    <activity
+      android:name=".WidgetConfigActivity"
+      android:exported="true"
+      android:label="@string/widget_config_title"
+      android:theme="@android:style/Theme.DeviceDefault.DayNight">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

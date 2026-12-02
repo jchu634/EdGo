@@ -1,9 +1,12 @@
 import * as Notifications from "expo-notifications";
 import {
-  getLastNotifiedTimestamp,
   getNotificationSettings,
   setLastNotifiedTimestamp,
 } from "@/src/lib/storage";
+import {
+  reconcileLastNotifiedTimestamp,
+  syncWidgetConfig,
+} from "@/src/lib/widgets";
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -39,7 +42,7 @@ export function shouldSendNotification(): boolean {
   if (!s.enabled) return false;
 
   const now = Date.now();
-  const last = getLastNotifiedTimestamp();
+  const last = reconcileLastNotifiedTimestamp();
 
   switch (s.frequency) {
     case "hourly":
@@ -70,6 +73,10 @@ export async function sendNewThreadNotification(
   courseCode: string,
   count: number,
   courseId: number,
+  options?: {
+    shouldRecordTimestamp?: () => boolean;
+    skipNativeTimestampSync?: boolean;
+  },
 ): Promise<void> {
   await Notifications.scheduleNotificationAsync({
     identifier: `course-${courseId}`,
@@ -80,7 +87,14 @@ export async function sendNewThreadNotification(
     },
     trigger: null,
   });
-  setLastNotifiedTimestamp(Date.now());
+  if (options?.shouldRecordTimestamp && !options.shouldRecordTimestamp()) {
+    return;
+  }
+  const now = Date.now();
+  setLastNotifiedTimestamp(now);
+  if (!options?.skipNativeTimestampSync) {
+    syncWidgetConfig({ lastNotifiedTimestamp: now });
+  }
 }
 
 export async function sendTestNotification(): Promise<void> {
@@ -92,6 +106,48 @@ export async function sendTestNotification(): Promise<void> {
     },
     trigger: null,
   });
+}
+
+export interface SubmissionFailedNotificationParams {
+  actionLabel: string;
+  courseId: number;
+  threadNumber?: number;
+  draftKey: string;
+}
+
+export async function sendSubmissionFailedNotification(
+  params: SubmissionFailedNotificationParams,
+): Promise<boolean> {
+  const title = `Failed to send ${params.actionLabel}`;
+  const body =
+    "Network failed after 3 retries. Your message has been returned to drafts.";
+  try {
+    const permissions = await Notifications.getPermissionsAsync();
+    if (!permissions.granted) {
+      return false;
+    }
+    await Notifications.scheduleNotificationAsync({
+      identifier: `failed-submission-${params.draftKey}`,
+      content: {
+        title,
+        body,
+        data: {
+          type: "submission_failed",
+          courseId: params.courseId,
+          threadNumber: params.threadNumber,
+          draftKey: params.draftKey,
+        },
+      },
+      trigger: null,
+    });
+    return true;
+  } catch (err) {
+    console.warn(
+      "[notifications] Failed to schedule submission failure notification:",
+      err,
+    );
+    return false;
+  }
 }
 
 export function addNotificationResponseListener(

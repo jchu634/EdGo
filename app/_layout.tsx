@@ -1,6 +1,8 @@
+import "@/global.css";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useGlobalSearchParams, useRouter } from "expo-router";
-import { Suspense } from "react";
+import { NotePencilIcon } from "phosphor-react-native";
+import { Suspense, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -13,7 +15,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUniwind } from "uniwind";
 import CourseFrame from "@/src/components/CourseFrame";
 import OfflineBanner from "@/src/components/OfflineBanner";
-import { getCachedCourses } from "@/src/lib/storage";
+import ThreadComposerModal from "@/src/components/ThreadComposerModal";
+import UserAvatar from "@/src/components/UserAvatar";
+import type { PostThreadResponseThreadT } from "@/src/lib/mutations";
+import {
+  getCachedCourse,
+  getCachedCourseRole,
+  getCachedCourses,
+  isStaffRole,
+} from "@/src/lib/storage";
 import {
   CourseLayoutProvider,
   useCourseLayout,
@@ -24,7 +34,6 @@ import { KeyProvider, useApiKey } from "@/src/providers/keyProvider";
 import { ModalProvider, useSearchModal } from "@/src/providers/modalProvider";
 import { NetworkProvider } from "@/src/providers/networkProvider";
 import { NotificationProvider } from "@/src/providers/notificationProvider";
-import "@/global.css";
 
 function HeaderLeft() {
   const cached = getCachedCourses();
@@ -60,7 +69,7 @@ function HeaderRight() {
   const isInCourse = !isNaN(normalizedCourseId);
 
   return (
-    <>
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
       {isInCourse && (
         <Pressable
           accessibilityRole="button"
@@ -78,9 +87,9 @@ function HeaderRight() {
         accessibilityLabel="Settings"
         onPress={() => router.navigate("/settings")}
       >
-        <Ionicons name="person" size={24} color="white" />
+        <UserAvatar size={30} variant="header" />
       </Pressable>
-    </>
+    </View>
   );
 }
 
@@ -134,6 +143,72 @@ function WideCourseHeader() {
   );
 }
 
+function WideCourseNewThreadFab() {
+  const { courseId, categories, selectedThread } = useCourseLayout();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const [composerOpen, setComposerOpen] = useState(false);
+
+  const course = useMemo(
+    () => (courseId !== null ? getCachedCourse(courseId) : undefined),
+    [courseId],
+  );
+  const courseRole = useMemo(
+    () => (courseId !== null ? getCachedCourseRole(courseId) : undefined),
+    [courseId],
+  );
+  const isCourseReadonly =
+    Boolean(course?.settings.discussion.readonly) && !isStaffRole(courseRole);
+
+  const handleThreadCreated = useCallback(
+    (created: PostThreadResponseThreadT) => {
+      setComposerOpen(false);
+      if (courseId === null) return;
+      const targetUrl = `/courses/${courseId}/${created.number}` as const;
+      if (selectedThread !== undefined) {
+        router.replace(targetUrl);
+      } else {
+        router.navigate(targetUrl);
+      }
+    },
+    [courseId, router, selectedThread],
+  );
+
+  if (courseId === null || isCourseReadonly) return null;
+
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="New thread"
+        onPress={() => setComposerOpen(true)}
+        className="absolute size-14 items-center justify-center rounded-2xl bg-[#70069e] active:bg-purple-900"
+        style={{
+          right: 16 + insets.right,
+          bottom: 20 + insets.bottom,
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: 3 },
+          shadowOpacity: 0.25,
+          shadowRadius: 5,
+          elevation: 6,
+        }}
+      >
+        <NotePencilIcon size={24} color="white" weight="fill" />
+      </Pressable>
+      {composerOpen && (
+        <ThreadComposerModal
+          visible
+          mode="create"
+          courseId={courseId}
+          initialCategory={categories[courseId]}
+          onClose={() => setComposerOpen(false)}
+          onSuccess={handleThreadCreated}
+        />
+      )}
+    </>
+  );
+}
+
 function AppNavigator() {
   const insets = useSafeAreaInsets();
   const { isWide } = useCourseLayout();
@@ -141,7 +216,10 @@ function AppNavigator() {
   const { apiKey } = useApiKey();
 
   return (
-    <CourseFrame header={<WideCourseHeader />}>
+    <CourseFrame
+      header={<WideCourseHeader />}
+      floatingAction={<WideCourseNewThreadFab />}
+    >
       <Stack
         screenOptions={({ route }) => {
           const isWideCourse = isWide && route.name.startsWith("courses/");
@@ -155,7 +233,8 @@ function AppNavigator() {
             headerLeft: () => <HeaderLeft />,
             headerRight: () => <HeaderRight />,
             contentStyle: {
-              ...(route.name.startsWith("courses/") && {
+              ...((route.name.startsWith("courses/") ||
+                route.name.startsWith("settings/")) && {
                 backgroundColor: theme === "dark" ? "#000000" : "#ffffff",
               }),
               paddingBottom: Platform.OS === "android" ? insets.bottom : 0,
@@ -168,7 +247,32 @@ function AppNavigator() {
           <Stack.Screen name="courses/[courseid]/index" />
           <Stack.Screen name="courses/[courseid]/[thread]/index" />
           <Stack.Screen name="courses/[courseid]/[thread]/[commentid]" />
-          <Stack.Screen name="settings/index" />
+          <Stack.Screen
+            name="settings/index"
+            options={{
+              headerTitle: "Settings",
+              headerTitleStyle: {
+                fontFamily: "Rokkitt_700Bold",
+                fontSize: 22,
+                color: "white",
+              },
+              headerLeft: undefined,
+              headerRight: () => null,
+            }}
+          />
+          <Stack.Screen
+            name="settings/developer"
+            options={{
+              headerTitle: "Developer Settings",
+              headerTitleStyle: {
+                fontFamily: "Rokkitt_700Bold",
+                fontSize: 22,
+                color: "white",
+              },
+              headerLeft: undefined,
+              headerRight: () => null,
+            }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={!apiKey}>
           <Stack.Screen name="api-key" options={{ headerShown: false }} />

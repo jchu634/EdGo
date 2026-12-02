@@ -46,9 +46,54 @@ const userSettings = Schema.Struct({
 
 export const CourseCategory = Schema.Struct({
   name: Schema.String,
-  // Don't want to deal with those yet, those are a pita
-  // subcategories:
+  subcategories: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
+  thread_template: Schema.optional(Schema.NullOr(Schema.String)),
 });
+
+export interface NormalizedCategory {
+  name: string;
+  subcategories: NormalizedCategory[];
+  threadTemplate: string | null;
+}
+
+function normalizeCategoryList(raw: unknown): NormalizedCategory[] {
+  if (!Array.isArray(raw)) return [];
+  const result: NormalizedCategory[] = [];
+  for (const item of raw) {
+    if (typeof item === "string") {
+      if (item.trim().length > 0) {
+        result.push({ name: item, subcategories: [], threadTemplate: null });
+      }
+    } else if (item && typeof item === "object") {
+      const obj = item as Record<string, unknown>;
+      if (typeof obj.name === "string" && obj.name.trim().length > 0) {
+        result.push({
+          name: obj.name,
+          subcategories: normalizeCategoryList(obj.subcategories),
+          threadTemplate:
+            typeof obj.thread_template === "string"
+              ? obj.thread_template
+              : null,
+        });
+      }
+    }
+  }
+  return result;
+}
+
+export function getNormalizedCourseCategories(
+  course: Schema.Schema.Type<typeof Course> | null | undefined,
+): NormalizedCategory[] {
+  if (!course) return [];
+  const discussion = course.settings.discussion;
+  if (
+    Array.isArray(discussion.categories_new) &&
+    discussion.categories_new.length > 0
+  ) {
+    return normalizeCategoryList(discussion.categories_new);
+  }
+  return normalizeCategoryList(discussion.categories);
+}
 
 export const UserResponseUser = Schema.Struct({
   ..._baseUser.fields,
@@ -71,6 +116,17 @@ export const Course = Schema.Struct({
       thread_numbers: Schema.Boolean,
       readonly: Schema.Boolean,
       categories: Schema.NullOr(Schema.Array(CourseCategory)),
+      categories_new: Schema.optional(
+        Schema.NullOr(Schema.Array(Schema.Unknown)),
+      ),
+      private: Schema.optional(Schema.NullOr(Schema.Boolean)),
+      private_threads_only: Schema.optional(Schema.NullOr(Schema.Boolean)),
+      anonymous: Schema.optional(Schema.NullOr(Schema.Boolean)),
+      anonymous_comments: Schema.optional(Schema.NullOr(Schema.Boolean)),
+      anonymous_comments_override: Schema.optional(
+        Schema.NullOr(Schema.Boolean),
+      ),
+      category_unselected: Schema.optional(Schema.NullOr(Schema.Boolean)),
     }),
     theme: Schema.Struct({
       logo: Schema.String,
@@ -155,6 +211,11 @@ const Thread = Schema.Struct({
   is_staff_answered: Schema.Boolean,
   is_endorsed: Schema.optional(Schema.Boolean),
   is_anonymous: Schema.Boolean,
+  is_private: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  is_locked: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  is_megathread: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  anonymous_comments: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  editor_id: Schema.optional(Schema.NullOr(Schema.Number)),
   created_at: Schema.String,
   updated_at: Schema.NullOr(Schema.String),
   is_starred: Schema.Boolean,
@@ -173,10 +234,100 @@ export const ThreadDetail = Schema.Struct({
   answers: Schema.Array(EdComment),
 });
 
+export const RoleName = Schema.Literals([
+  "student",
+  "mentor",
+  "tutor",
+  "staff",
+  "admin",
+]);
+export type CourseRoleName = Schema.Schema.Type<typeof RoleName>;
+
 const Role = Schema.Struct({
   user_id: Schema.Number,
   course_id: Schema.Number,
-  role: Schema.Literals(["student", "mentor", "tutor", "staff", "admin"]),
+  role: RoleName,
+});
+
+// Mutation response schemas
+
+export const PostThreadResponseThread = Schema.Struct({
+  id: Schema.Number,
+  user_id: Schema.Number,
+  course_id: Schema.optional(Schema.Number),
+  number: Schema.Number,
+  type: Schema.String,
+  title: Schema.String,
+  content: Schema.String,
+  document: Schema.optional(Schema.String),
+  category: Schema.String,
+  subcategory: Schema.optional(Schema.String),
+  subsubcategory: Schema.optional(Schema.String),
+  star_count: Schema.optional(Schema.Number),
+  view_count: Schema.optional(Schema.Number),
+  unique_view_count: Schema.optional(Schema.Number),
+  vote_count: Schema.optional(Schema.Number),
+  reply_count: Schema.optional(Schema.Number),
+  is_pinned: Schema.Boolean,
+  is_private: Schema.optional(Schema.Boolean),
+  is_locked: Schema.optional(Schema.Boolean),
+  is_answered: Schema.optional(Schema.Boolean),
+  is_student_answered: Schema.optional(Schema.Boolean),
+  is_staff_answered: Schema.optional(Schema.Boolean),
+  is_endorsed: Schema.optional(Schema.Boolean),
+  is_anonymous: Schema.Boolean,
+  is_megathread: Schema.optional(Schema.Boolean),
+  anonymous_comments: Schema.optional(Schema.Boolean),
+  editor_id: Schema.optional(Schema.NullOr(Schema.Number)),
+  created_at: Schema.String,
+  updated_at: Schema.optional(Schema.NullOr(Schema.String)),
+  is_starred: Schema.optional(Schema.Boolean),
+  vote: Schema.optional(Schema.NullOr(Schema.Number)),
+  is_seen: Schema.optional(Schema.Boolean),
+  user: Schema.optional(Schema.NullOr(_baseUser)),
+});
+
+export const PostThreadResponse = Schema.Struct({
+  status: Schema.optional(Schema.String),
+  thread: PostThreadResponseThread,
+});
+
+export const PutThreadResponse = Schema.Struct({
+  status: Schema.optional(Schema.String),
+  thread: PostThreadResponseThread,
+});
+
+export const MutationComment = Schema.Struct({
+  id: Schema.Number,
+  user_id: Schema.Number,
+  course_id: Schema.optional(Schema.Number),
+  thread_id: Schema.Number,
+  original_id: Schema.optional(Schema.NullOr(Schema.Number)),
+  parent_id: Schema.optional(Schema.NullOr(Schema.Number)),
+  editor_id: Schema.optional(Schema.NullOr(Schema.Number)),
+  number: Schema.optional(Schema.Number),
+  type: Schema.Literals(["comment", "answer"]),
+  kind: Schema.optional(Schema.String),
+  content: Schema.String,
+  document: Schema.optional(Schema.String),
+  flag_count: Schema.optional(Schema.Number),
+  vote_count: Schema.optional(Schema.Number),
+  is_endorsed: Schema.optional(Schema.Boolean),
+  is_anonymous: Schema.Boolean,
+  is_private: Schema.Boolean,
+  is_resolved: Schema.optional(Schema.Boolean),
+  created_by_bot_id: Schema.optional(Schema.NullOr(Schema.Number)),
+  created_at: Schema.String,
+  updated_at: Schema.optional(Schema.NullOr(Schema.String)),
+  deleted_at: Schema.optional(Schema.NullOr(Schema.String)),
+  anonymous_id: Schema.optional(Schema.NullOr(Schema.Number)),
+  vote: Schema.optional(Schema.NullOr(Schema.Number)),
+  comments: Schema.optional(Schema.Array(EdComment)),
+});
+
+export const CommentMutationResponse = Schema.Struct({
+  status: Schema.optional(Schema.String),
+  comment: MutationComment,
 });
 
 // API Responses Schemas

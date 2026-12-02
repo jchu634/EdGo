@@ -41,7 +41,9 @@ import RecentThreadCard from "@/src/components/RecentThreadCard";
 import { requestNotificationPermissions } from "@/src/lib/notifications";
 import { RegionResponse, UserResponse } from "@/src/lib/schema";
 import {
+  cacheCourseRoles,
   getThemePreference,
+  setCurrentUser,
   setNotificationSetting,
   setThemePreference,
   settings,
@@ -186,8 +188,20 @@ export default function OnboardingScreen() {
       }
       const user =
         yield* HttpClientResponse.schemaBodyJson(UserResponse)(response);
-      settings?.set("user.name", user.user.name);
-      settings?.set("user.email", user.user.email);
+      setCurrentUser({
+        id: user.user.id,
+        name: user.user.name,
+        email: user.user.email,
+        avatar: user.user.avatar,
+      });
+      const roles: Record<
+        number,
+        (typeof user.courses)[number]["role"]["role"]
+      > = {};
+      for (const entry of user.courses) {
+        roles[entry.course.id] = entry.role.role;
+      }
+      cacheCourseRoles(roles);
       settings?.set("user.default_region", region);
       if (settings && !settings.contains("user.country_code")) {
         settings.set("user.country_code", region.toUpperCase());

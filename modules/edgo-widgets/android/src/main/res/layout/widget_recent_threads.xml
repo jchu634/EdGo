@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/widget_bg"
+  android:orientation="vertical">
+
+  <!-- Header -->
+  <LinearLayout
+    android:id="@+id/widget_header"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/widget_header_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="10dp">
+
+    <LinearLayout
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:orientation="vertical">
+
+      <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/widget_title_default"
+        android:textColor="@color/widget_header_text"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+      <TextView
+        android:id="@+id/widget_subtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/widget_header_subtext"
+        android:textSize="11sp" />
+    </LinearLayout>
+
+    <ImageButton
+      android:id="@+id/widget_refresh_btn"
+      android:layout_width="32dp"
+      android:layout_height="32dp"
+      android:background="@drawable/widget_refresh_bg"
+      android:contentDescription="@string/widget_refresh_cd"
+      android:padding="7dp"
+      android:scaleType="fitCenter"
+      android:src="@drawable/ic_widget_refresh" />
+  </LinearLayout>
+
+  <!-- Body -->
+  <FrameLayout
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:paddingStart="8dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="8dp">
+
+    <ListView
+      android:id="@+id/widget_list"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:clipToPadding="false"
+      android:divider="@android:color/transparent"
+      android:dividerHeight="6dp"
+      android:scrollbars="none" />
+
+    <TextView
+      android:id="@+id/widget_empty"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:gravity="center"
+      android:padding="16dp"
+      android:text="@string/widget_empty_no_threads"
+      android:textColor="@color/widget_text_secondary"
+      android:textSize="13sp"
+      android:visibility="gone" />
+  </FrameLayout>
+</LinearLayout>

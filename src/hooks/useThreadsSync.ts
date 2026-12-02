@@ -2,6 +2,7 @@ import { Effect, Fiber } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { syncPageProgram } from "@/src/lib/threads";
 import { interruptFiber } from "@/src/lib/utils";
+import { refreshAndroidWidgets } from "@/src/lib/widgets";
 import { useDb } from "@/src/providers/dbProvider";
 
 type SyncMode = "initial" | "refresh" | "page";
@@ -42,6 +43,9 @@ export function useThreadsSync(courseId: number, category?: string) {
         actualOffset,
       );
       yield* Effect.sync(() => {
+        if (result.threadCount > 0) {
+          refreshAndroidWidgets();
+        }
         if (result.endOfPages) {
           setEndOfPages(true);
         } else {
