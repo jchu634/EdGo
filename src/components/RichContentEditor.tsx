@@ -880,6 +880,7 @@ export interface RichContentEditorProps {
   minHeight?: number;
   autoFocus?: boolean;
   editable?: boolean;
+  externalSyncVersion?: number;
 }
 
 export default function RichContentEditor({
@@ -901,6 +902,7 @@ export default function RichContentEditor({
   minHeight = 160,
   autoFocus = false,
   editable = true,
+  externalSyncVersion = 0,
 }: RichContentEditorProps) {
   const { theme } = useUniwind();
   const isDark = theme === "dark";
@@ -955,6 +957,7 @@ export default function RichContentEditor({
 
   const latestValuePropRef = useRef(value);
   latestValuePropRef.current = value;
+  const lastExternalSyncVersionRef = useRef(externalSyncVersion);
   const lastSyncedMarkdownRef = useRef(value);
   const emittedMarkdownQueueRef = useRef<string[]>([]);
   const blocksRef = useRef(blocks);
@@ -1039,18 +1042,29 @@ export default function RichContentEditor({
   // Sync external value changes (Undo/Redo, category template, draft restore)
   useEffect(() => {
     const queue = emittedMarkdownQueueRef.current;
-    if (value === lastSyncedMarkdownRef.current) {
+    const isForcedExternalSync =
+      externalSyncVersion !== lastExternalSyncVersionRef.current;
+    lastExternalSyncVersionRef.current = externalSyncVersion;
+
+    if (isForcedExternalSync) {
       queue.length = 0;
-      return;
-    }
-    if (queue.length > 0) {
-      const matchIdx = queue.lastIndexOf(value);
-      if (matchIdx !== -1) {
-        queue.splice(0, matchIdx + 1);
+      if (value === lastSyncedMarkdownRef.current) {
         return;
       }
+    } else {
+      if (value === lastSyncedMarkdownRef.current) {
+        queue.length = 0;
+        return;
+      }
+      if (queue.length > 0) {
+        const matchIdx = queue.lastIndexOf(value);
+        if (matchIdx !== -1) {
+          queue.splice(0, matchIdx + 1);
+          return;
+        }
+      }
+      queue.length = 0;
     }
-    queue.length = 0;
     lastSyncedMarkdownRef.current = value;
     const nextBlocks = ensureTrailingRichBlock(
       parseMarkdownToEditorBlocks(value),
@@ -1059,7 +1073,7 @@ export default function RichContentEditor({
     setBlocks(nextBlocks);
     focusedBlockIdRef.current = nextBlocks[nextBlocks.length - 1]?.id ?? null;
     setSyncVersion((v) => v + 1);
-  }, [value]);
+  }, [value, externalSyncVersion]);
 
   // Re-parse blocks cleanly when switching between Preview and Edit/Raw modes
   useEffect(() => {

@@ -1264,6 +1264,30 @@ test("RichContentEditor Undo restores earlier text even after batched edits retu
     root.find((n) => n.type === "TextInput" && n.props.value === "A"),
     "Undo to A must not be swallowed after batched edits ending on ABCD",
   );
+
+  // Also cover parent="A" -> batched emits "ABCD" then "AB" -> Undo sets "ABCD" with bumped externalSyncVersion
+  act(() => {
+    const aInput = root.find(
+      (n) => n.type === "TextInput" && n.props.value === "A",
+    );
+    aInput.props.onChangeText("ABCD");
+    aInput.props.onChangeText("AB");
+  });
+  act(() => {
+    renderer.update(
+      React.createElement(RichContentEditor, {
+        value: "ABCD",
+        externalSyncVersion: 1,
+        onChangeValue: (next) => {
+          emitted.push(next);
+        },
+      }),
+    );
+  });
+  assert.ok(
+    root.find((n) => n.type === "TextInput" && n.props.value === "ABCD"),
+    "Undo to ABCD with bumped externalSyncVersion must replace AB instead of treating ABCD as a stale echo",
+  );
 });
 
 test("RichContentEditor focuses the merged surviving rich block when unwrapping a quote before a code block", () => {

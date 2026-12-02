@@ -192,6 +192,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
   const [bodyHistory, setBodyHistory] = useState<EditorHistoryState>(() =>
     createEditorHistory(""),
   );
+  const [externalSyncVersion, setExternalSyncVersion] = useState(0);
   const body = bodyHistory.present;
   const canUndo = bodyHistory.past.length > 0;
   const canRedo = bodyHistory.future.length > 0;
@@ -337,6 +338,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
       }
     }
 
+    setExternalSyncVersion((v) => v + 1);
     initializedRef.current = true;
   }, [
     visible,
@@ -551,10 +553,12 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
 
   const handleUndo = () => {
     setBodyHistory((prev) => undoEditorHistory(prev));
+    setExternalSyncVersion((v) => v + 1);
   };
 
   const handleRedo = () => {
     setBodyHistory((prev) => redoEditorHistory(prev));
+    setExternalSyncVersion((v) => v + 1);
   };
 
   const selectedCategoryObj = useMemo(
@@ -1251,6 +1255,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
                             forceCheckpoint: true,
                           }),
                         );
+                        setExternalSyncVersion((v) => v + 1);
                       }}
                       className="self-start rounded-lg bg-purple-100 px-2.5 py-1 dark:bg-purple-950"
                     >
@@ -1295,6 +1300,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
             <RichContentEditor
               ref={editorRef}
               value={body}
+              externalSyncVersion={externalSyncVersion}
               courseId={courseId}
               viewMode={editorViewMode}
               onChangeViewMode={setEditorViewMode}
