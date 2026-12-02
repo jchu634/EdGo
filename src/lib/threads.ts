@@ -515,16 +515,21 @@ export const searchAndSyncThreads = (
   courseId: number,
   query: string,
   options?: { sort?: string; limit?: number },
-) =>
-  searchThreads(courseId, query, options).pipe(
+) => {
+  const sessionEpoch = getThreadWriteSessionEpoch();
+  return searchThreads(courseId, query, options).pipe(
     Effect.flatMap((response) =>
       Effect.tryPromise({
-        try: () => syncThreadsToDb(db, courseId, Array.from(response.threads)),
+        try: () =>
+          syncThreadsToDb(db, courseId, Array.from(response.threads), {
+            sessionEpoch,
+          }),
         catch: (error) =>
           new Error("Failed to sync threads to DB", { cause: error }),
       }).pipe(Effect.as(response)),
     ),
   );
+};
 
 export const fetchAndSyncThreads = (
   db: Db,
