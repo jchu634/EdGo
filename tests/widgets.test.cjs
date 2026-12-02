@@ -259,3 +259,114 @@ test("clearAndroidWidgetSession propagates native failure and notification slot 
   assert.deepEqual(calls.completeSlot, [[7, 1700005002000]]);
   assert.equal(calls.releaseSlot, 1);
 });
+
+test("KeyProvider setApiKey unconditionally clears native widget session and fails closed when cleanup fails", async () => {
+  const React = require("react");
+  const { act, create } = require("react-test-renderer");
+
+  const filename = path.resolve("src/providers/keyProvider.tsx");
+  const code = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.React,
+    },
+    fileName: filename,
+  }).outputText;
+
+  let clearWidgetResult = false;
+  const calls = {
+    clearWidgetSession: 0,
+    setStoredApiKey: [],
+    syncWidgetConfig: 0,
+    setPendingReset: [],
+  };
+
+  const mod = { exports: {} };
+  vm.runInNewContext(code, {
+    exports: mod.exports,
+    module: mod,
+    console,
+    React,
+    require: (id) => {
+      if (id === "react") return React;
+      if (id.startsWith("@expo-google-fonts/")) return {};
+      if (id === "expo-font") return { useFonts: () => [true, null] };
+      if (id === "uniwind") return { Uniwind: { setTheme: () => {} } };
+      if (id === "@/src/lib/storage") {
+        return {
+          initStorage: async () => {},
+          getApiKey: async () => null,
+          setApiKey: async (key) => {
+            calls.setStoredApiKey.push(key);
+          },
+          clearApiKey: async () => {},
+          clearCourseCache: () => {},
+          clearThreadCache: () => {},
+          clearLastNotifiedTimestamp: () => {},
+          getThemePreference: () => "system",
+          isPendingWidgetSessionReset: () => {
+            throw new Error("storage unreadable");
+          },
+          setPendingWidgetSessionReset: (val) => {
+            calls.setPendingReset.push(val);
+          },
+        };
+      }
+      if (id === "@/src/lib/threads") {
+        return { invalidateThreadWriteSession: async () => {} };
+      }
+      if (id === "@/src/lib/widgets") {
+        return {
+          clearAndroidWidgetSession: () => {
+            calls.clearWidgetSession += 1;
+            return clearWidgetResult;
+          },
+          reconcileLastNotifiedTimestamp: () => 0,
+          syncWidgetConfig: () => {
+            calls.syncWidgetConfig += 1;
+          },
+        };
+      }
+      return require(id);
+    },
+  });
+
+  const { KeyProvider, useApiKey } = mod.exports;
+  let api;
+  function Consumer() {
+    api = useApiKey();
+    return null;
+  }
+
+  let renderer;
+  await act(async () => {
+    renderer = create(
+      React.createElement(KeyProvider, null, React.createElement(Consumer)),
+    );
+  });
+
+  // Cleanup fails -> setApiKey MUST reject without storing the new key
+  await assert.rejects(async () => {
+    await act(async () => {
+      await api.setApiKey("account-b-key");
+    });
+  }, /Failed to clear previous session widget data/);
+  assert.equal(calls.clearWidgetSession, 1);
+  assert.deepEqual(calls.setStoredApiKey, []);
+  assert.equal(calls.syncWidgetConfig, 0);
+
+  // Cleanup succeeds -> setApiKey stores the new key and syncs widget config
+  clearWidgetResult = true;
+  await act(async () => {
+    await api.setApiKey("account-b-key");
+  });
+  assert.equal(calls.clearWidgetSession, 2);
+  assert.deepEqual(calls.setStoredApiKey, ["account-b-key"]);
+  assert.equal(calls.syncWidgetConfig, 1);
+  assert.deepEqual(calls.setPendingReset, [false]);
+
+  act(() => {
+    renderer.unmount();
+  });
+});

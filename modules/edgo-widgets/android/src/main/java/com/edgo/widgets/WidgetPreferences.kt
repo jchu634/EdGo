@@ -54,10 +54,14 @@ internal object WidgetPreferences {
   const val ALL_COURSES_ID = -1
 
   private val sessionLock = Any()
+  private val inMemoryCleanupPendingPackages = mutableSetOf<String>()
   private var nextNotificationReservationToken: Long = 1L
   private var activeNotificationReservationToken: Long = 0L
   private var activeNotificationReservationSessionGen: Long = -1L
   private var jsNotificationReservedUntilMs: Long = 0L
+
+  private fun packageKey(context: Context): String =
+    context.applicationContext.packageName
 
   private fun cleanupSentinelFile(context: Context): File =
     File(context.applicationContext.filesDir, CLEANUP_SENTINEL_FILE)
@@ -291,7 +295,8 @@ internal object WidgetPreferences {
   }
 
   fun isThreadsCleanupPending(context: Context): Boolean = synchronized(sessionLock) {
-    prefs(context).getBoolean(KEY_THREADS_CLEANUP_PENDING, false) ||
+    inMemoryCleanupPendingPackages.contains(packageKey(context)) ||
+      prefs(context).getBoolean(KEY_THREADS_CLEANUP_PENDING, false) ||
       cleanupSentinelFile(context).exists()
   }
 
@@ -300,20 +305,23 @@ internal object WidgetPreferences {
     clearThreads: (Context) -> Boolean = { ThreadsDatabaseHelper.clearAllThreads(it) },
   ): Boolean = synchronized(sessionLock) {
     val p = prefs(context)
+    val pkg = packageKey(context)
     val prefsPending = p.getBoolean(KEY_THREADS_CLEANUP_PENDING, false)
     val sentinel = cleanupSentinelFile(context)
     val sentinelPending = sentinel.exists()
-    if (!prefsPending && !sentinelPending) {
+    val inMemoryPending = inMemoryCleanupPendingPackages.contains(pkg)
+    if (!prefsPending && !sentinelPending && !inMemoryPending) {
       return true
     }
-    if (sentinelPending && !prefsPending) {
-      // A prior clearUserSessionData failed to persist prefs before a restart; retry full reset.
+    if ((sentinelPending || inMemoryPending) && !prefsPending) {
+      // A prior clearUserSessionData failed to persist prefs (and possibly sentinel); retry full reset.
       return clearUserSessionData(context, clearThreads)
     }
     val cleared = clearThreads(context)
     if (cleared) {
       val committed = p.edit().putBoolean(KEY_THREADS_CLEANUP_PENDING, false).commit()
       if (committed) {
+        inMemoryCleanupPendingPackages.remove(pkg)
         try {
           sentinel.delete()
         } catch (_: Exception) {
@@ -407,11 +415,15 @@ internal object WidgetPreferences {
     activeNotificationReservationSessionGen = -1L
     jsNotificationReservedUntilMs = 0L
 
+    val pkg = packageKey(context)
+    inMemoryCleanupPendingPackages.add(pkg)
+
     val sentinel = cleanupSentinelFile(context)
-    try {
+    val sentinelReady = try {
       sentinel.parentFile?.mkdirs()
-      sentinel.createNewFile()
+      sentinel.exists() || sentinel.createNewFile()
     } catch (_: Exception) {
+      false
     }
 
     val p = prefs(context)
@@ -435,9 +447,12 @@ internal object WidgetPreferences {
     if (cleared) {
       val clearedCommitted = p.edit().putBoolean(KEY_THREADS_CLEANUP_PENDING, false).commit()
       if (clearedCommitted) {
-        try {
-          sentinel.delete()
-        } catch (_: Exception) {
+        inMemoryCleanupPendingPackages.remove(pkg)
+        if (sentinelReady) {
+          try {
+            sentinel.delete()
+          } catch (_: Exception) {
+          }
         }
       }
     }

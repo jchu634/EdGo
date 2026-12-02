@@ -13,6 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 import java.io.IOException
 import java.util.Calendar
 import java.util.TimeZone
@@ -779,6 +780,67 @@ class WidgetBackgroundSyncEngineTest {
     assertTrue(ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).isEmpty())
     assertFalse(WidgetPreferences.isThreadsCleanupPending(context))
     assertTrue(WidgetPreferences.getCourses(context).isEmpty())
+  }
+
+  @Test
+  fun sentinelCreationFailureWithFailedCommitAndDeleteFailsClosed() {
+    createMigratedAppDb()
+    val dbFile = ThreadsDatabaseHelper.getDatabaseFile(context)
+    val course = WidgetCourse(101, "CS101", "Intro CS", "active")
+    WidgetPreferences.saveCourses(context, listOf(course))
+    ThreadsDatabaseHelper.syncCourseThreads(
+      context = context,
+      courseId = 101,
+      apiThreads = listOf(sampleThread(931, 101, 1, "Account A secret row")),
+    )
+    assertEquals(1, ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).size)
+
+    // Create a regular file to stand in for filesDir so sentinel.createNewFile() throws IOException
+    val blockedFilesDir = File(context.cacheDir, "blocked_files_dir_${System.nanoTime()}")
+    assertTrue(blockedFilesDir.createNewFile())
+    try {
+      val realPrefs = context.getSharedPreferences("edgo_widget_prefs", Context.MODE_PRIVATE)
+      val failingPrefs = object : SharedPreferences by realPrefs {
+        override fun edit(): SharedPreferences.Editor {
+          val delegate = realPrefs.edit()
+          return object : SharedPreferences.Editor by delegate {
+            override fun putString(key: String?, value: String?): SharedPreferences.Editor = this
+            override fun putInt(key: String?, value: Int): SharedPreferences.Editor = this
+            override fun putLong(key: String?, value: Long): SharedPreferences.Editor = this
+            override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = this
+            override fun remove(key: String?): SharedPreferences.Editor = this
+            override fun commit(): Boolean = false
+          }
+        }
+      }
+      val failingContext = object : ContextWrapper(context) {
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = blockedFilesDir
+        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = failingPrefs
+      }
+
+      // All three fail: sentinel creation, SharedPreferences commit, and SQLite delete
+      assertFalse(WidgetPreferences.clearUserSessionData(failingContext) { false })
+      assertFalse(realPrefs.getBoolean("threads_cleanup_pending", false))
+      assertFalse(File(context.filesDir, "edgo_widget_cleanup_pending").exists())
+
+      // Reads MUST fail closed while storage remains unwritable
+      assertTrue(WidgetPreferences.isThreadsCleanupPending(failingContext))
+      assertTrue(dbFile.setReadOnly())
+      try {
+        assertTrue(ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).isEmpty())
+        assertTrue(WidgetPreferences.isThreadsCleanupPending(context))
+      } finally {
+        assertTrue(dbFile.setWritable(true))
+      }
+
+      // Once storage recovers, next native read retries full reset and wipes old courses + rows
+      assertTrue(ThreadsDatabaseHelper.queryRecentThreads(context, 101, 10).isEmpty())
+      assertFalse(WidgetPreferences.isThreadsCleanupPending(context))
+      assertTrue(WidgetPreferences.getCourses(context).isEmpty())
+    } finally {
+      blockedFilesDir.delete()
+    }
   }
 
   @Test
