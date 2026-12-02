@@ -426,10 +426,13 @@ export async function syncThreadsToDb(
         return false;
       }
       const batch = rows.slice(i, i + BATCH_SIZE);
-      const writePromise = db
-        .insert(threadsTable)
-        .values(batch as NewThread[])
-        .onConflictDoUpdate(upsertConflict);
+      // Start the query once; each `.then()` call on a Drizzle builder re-executes it.
+      const writePromise = Promise.resolve(
+        db
+          .insert(threadsTable)
+          .values(batch as NewThread[])
+          .onConflictDoUpdate(upsertConflict),
+      );
       activeThreadDbWrites.add(writePromise);
       try {
         await writePromise;
@@ -441,10 +444,12 @@ export async function syncThreadsToDb(
     if (expectedEpoch !== threadWriteSessionEpoch) {
       return false;
     }
-    const writePromise = db
-      .insert(threadsTable)
-      .values(rows as NewThread[])
-      .onConflictDoUpdate(upsertConflict);
+    const writePromise = Promise.resolve(
+      db
+        .insert(threadsTable)
+        .values(rows as NewThread[])
+        .onConflictDoUpdate(upsertConflict),
+    );
     activeThreadDbWrites.add(writePromise);
     try {
       await writePromise;

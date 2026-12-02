@@ -566,3 +566,51 @@ test("syncThreadsToDb aborts remaining batches on sign-out and invalidateThreadW
   assert.equal(ok, true);
   assert.deepEqual(freshBatches, [39, 1]);
 });
+
+test("invalidateThreadWriteSession does not re-execute a cold Drizzle thenable query builder", async () => {
+  const threadsMod = loadThreadsModule();
+  let executeCount = 0;
+  let releaseExec;
+  let execStartedResolve;
+  const execStarted = new Promise((resolve) => {
+    execStartedResolve = resolve;
+  });
+
+  // Cold thenable mimicking Drizzle's query builder where each `.then()` calls execute()
+  const coldBuilder = {
+    // biome-ignore lint/suspicious/noThenProperty: intentional cold thenable test double for Drizzle query builder
+    then(onFulfilled, onRejected) {
+      executeCount += 1;
+      execStartedResolve();
+      return new Promise((resolve) => {
+        releaseExec = resolve;
+      }).then(onFulfilled, onRejected);
+    },
+  };
+
+  const coldDb = {
+    insert: () => ({
+      values: () => ({
+        onConflictDoUpdate: () => coldBuilder,
+      }),
+    }),
+  };
+
+  const epoch = threadsMod.getThreadWriteSessionEpoch();
+  const syncPromise = threadsMod.syncThreadsToDb(
+    coldDb,
+    101,
+    makeFakeApiThreads(5),
+    { sessionEpoch: epoch },
+  );
+
+  await execStarted;
+  const invalidatePromise = threadsMod.invalidateThreadWriteSession();
+  await Promise.resolve();
+
+  releaseExec();
+  await Promise.all([syncPromise, invalidatePromise]);
+
+  // Must have executed strictly once despite both syncThreadsToDb and invalidateThreadWriteSession awaiting it
+  assert.equal(executeCount, 1);
+});
