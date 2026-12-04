@@ -85,6 +85,7 @@ export default {
         ],
       },
     ],
+    "expo-web-browser",
     "expo-background-task",
     [
       "expo-notifications",
