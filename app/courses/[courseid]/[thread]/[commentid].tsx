@@ -33,7 +33,6 @@ import {
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useDb } from "@/src/providers/dbProvider";
 
-import "@/global.css";
 
 export default function CommentThreadPage() {
   const { isWide } = useCourseLayout();

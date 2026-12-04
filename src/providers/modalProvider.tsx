@@ -73,12 +73,10 @@ export function useSearchModal() {
 
 interface ImageViewerContextValue {
   openImage: (image: ViewedImage) => void;
-  closeImage: () => void;
 }
 
 const ImageViewerContext = createContext<ImageViewerContextValue>({
   openImage: () => {},
-  closeImage: () => {},
 });
 
 export function useImageViewer() {
@@ -107,12 +105,10 @@ export function useSearchQuery() {
 
 interface DialogContextValue {
   showDialog: (config: ConfirmDialogConfig) => void;
-  dismissDialog: () => void;
 }
 
 const DialogContext = createContext<DialogContextValue>({
   showDialog: () => {},
-  dismissDialog: () => {},
 });
 
 export function useDialog() {
@@ -466,10 +462,6 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
     [dismissMenu],
   );
 
-  const dismissDialog = useCallback(() => {
-    setDialogConfig(null);
-  }, []);
-
   async function handleCopy() {
     if (!activeHref) return;
     await Clipboard.setStringAsync(activeHref);
@@ -536,10 +528,10 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <DialogContext.Provider value={{ showDialog, dismissDialog }}>
+    <DialogContext.Provider value={{ showDialog }}>
       <LinkTextContext.Provider value={{ openLink: openExternalUrl, showMenu }}>
         <SearchModalContext.Provider value={{ openSearch }}>
-          <ImageViewerContext.Provider value={{ openImage, closeImage }}>
+          <ImageViewerContext.Provider value={{ openImage }}>
             <SearchQueryContext.Provider
               value={{
                 searchQuery,

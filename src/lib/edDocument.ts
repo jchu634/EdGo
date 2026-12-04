@@ -12,7 +12,7 @@ export function escapeXml(text: string): string {
     .replace(/'/g, "&apos;");
 }
 
-export function unescapeXml(text: string): string {
+function unescapeXml(text: string): string {
   return text.replace(
     /&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g,
     (match, entity: string) => {
@@ -199,7 +199,7 @@ export function parseEdXmlToAst(xml: string): XmlElementNode | null {
   };
 }
 
-export function serializeXmlNode(node: XmlNode): string {
+function serializeXmlNode(node: XmlNode): string {
   if (node.type === "text") {
     return escapeXml(node.value);
   }

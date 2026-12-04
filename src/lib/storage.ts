@@ -80,10 +80,6 @@ export function getDraftsStore(): MMKV {
   return requireStore(draftsStore, "draftsStore");
 }
 
-export function clearDraftsStore(): void {
-  requireStore(draftsStore, "draftsStore").clearAll();
-}
-
 export async function getApiKey(): Promise<string | null> {
   return SecureStore.getItemAsync(API_KEY_KEY);
 }
@@ -399,11 +395,3 @@ export function setThemePreference(theme: ThemePreference): void {
 export const DEVELOPER_SETTINGS_KEY = "user.developer_settings";
 export const EXPERIMENTAL_WYSIWYG_EDITOR_KEY =
   "dev.experimental_wysiwyg_editor";
-
-export function getExperimentalWysiwygEditor(): boolean {
-  if (!settings) return false;
-  return (
-    Boolean(settings.getBoolean(DEVELOPER_SETTINGS_KEY)) &&
-    Boolean(settings.getBoolean(EXPERIMENTAL_WYSIWYG_EDITOR_KEY))
-  );
-}

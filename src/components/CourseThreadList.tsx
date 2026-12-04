@@ -45,7 +45,6 @@ import {
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useSearchQuery } from "@/src/providers/modalProvider";
 
-import "@/global.css";
 
 const categoryColours = [
   "0d74da",

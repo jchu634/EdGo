@@ -16,10 +16,6 @@ export function useRecentThreads(
   courses: { id: number }[] | undefined,
   limit = 5,
 ) {
-  console.debug("[useRecentThreads] called", {
-    courseCount: courses?.length,
-    limit,
-  });
   const db = useDb();
   const [loading, setLoading] = useState(false);
 
@@ -42,16 +38,11 @@ export function useRecentThreads(
 
   useEffect(() => {
     if (!courses || courses.length === 0) {
-      console.debug("[useRecentThreads] no courses, skipping fetch");
       return;
     }
     let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Loading State will not trigger cascading render
     setLoading(true);
-    console.debug("[useRecentThreads] fetching for courses", {
-      courseIds: courses.map((c) => c.id),
-      perCourseLimit,
-    });
 
     const sessionEpoch = getThreadWriteSessionEpoch();
     Promise.all(
@@ -64,17 +55,10 @@ export function useRecentThreads(
         )
           .then((response) => {
             if (response?.threads?.length) {
-              console.debug("[useRecentThreads] synced course", {
-                courseId: course.id,
-                threadCount: response.threads.length,
-              });
               return syncThreadsToDb(db, course.id, response.threads as any[], {
                 sessionEpoch,
               });
             }
-            console.debug("[useRecentThreads] no threads for course", {
-              courseId: course.id,
-            });
           })
           .catch((err) => {
             if (isThreadAccessError(err)) {
@@ -97,7 +81,6 @@ export function useRecentThreads(
         refreshAndroidWidgets();
       }
       if (!cancelled) setLoading(false);
-      console.debug("[useRecentThreads] all fetches complete", { cancelled });
     });
 
     return () => {
@@ -105,12 +88,6 @@ export function useRecentThreads(
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dedupe by course IDs so equivalent sets don't refetch
   }, [db, courseKey, perCourseLimit]);
-
-  console.debug("[useRecentThreads] render", {
-    courseCount: courses?.length,
-    threadCount: (threads ?? []).length,
-    loading,
-  });
 
   return {
     threads: threads ?? [],

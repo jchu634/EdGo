@@ -149,7 +149,7 @@ export function splitEmails(text: string): TextSegment[] {
   return segments.length > 0 ? segments : [{ kind: "text", text }];
 }
 
-export function splitThreadRefs(
+function splitThreadRefs(
   text: string,
   maxThreadNumber: number,
 ): TextSegment[] {
@@ -181,7 +181,7 @@ export function splitThreadRefs(
   return segments.length > 0 ? segments : [{ kind: "text", text }];
 }
 
-export function validateAndCleanLaTeX(input: unknown): string {
+function validateAndCleanLaTeX(input: unknown): string {
   if (typeof input !== "string") return "";
   const latex = input.slice(0, 5_000).trim();
   return BLOCKED_LATEX_RE.test(latex)

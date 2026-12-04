@@ -89,7 +89,7 @@ const CodeRunReceiptResponse = Schema.Struct({
   ticket: Schema.String,
 });
 
-export const CodeRunResult = Schema.Struct({
+const CodeRunResult = Schema.Struct({
   stdout: Schema.String,
   stderr: Schema.String,
   exit_code: Schema.Number, // 0 = success, 1 = error
@@ -132,7 +132,7 @@ interface LangRunConfig {
   file_name?: string;
 }
 
-export const LANG_RUN_CONFIG: Record<string, LangRunConfig> = {
+const LANG_RUN_CONFIG: Record<string, LangRunConfig> = {
   x86: {
     run_command: 'bash -c "nasm main.x86 -felf64 && ld main.o && ./a.out"',
   },
@@ -339,7 +339,6 @@ function streamCodeRunResult(ticket: string) {
           try {
             msg = JSON.parse(event.data as string);
           } catch {
-            console.debug("Non-JSON message ignored:");
             return;
           }
           switch (msg.type) {

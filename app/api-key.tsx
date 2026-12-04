@@ -51,7 +51,6 @@ import {
 } from "@/src/lib/storage";
 import { useApiKey } from "@/src/providers/keyProvider";
 
-import "@/global.css";
 
 type OnboardingStep = 1 | 2 | 3;
 

@@ -37,7 +37,7 @@ import {
   tryReserveAndroidNotificationSlot,
 } from "@/src/lib/widgets";
 
-export const TASK_NAME = "background-thread-sync";
+const TASK_NAME = "background-thread-sync";
 
 let isTaskDefined = false;
 
@@ -228,13 +228,5 @@ export async function unregisterBackgroundSyncTask(): Promise<void> {
     }
   } catch (err) {
     console.error("[backgroundSync] Failed to unregister task:", err);
-  }
-}
-
-export async function isBackgroundSyncRegistered(): Promise<boolean> {
-  try {
-    return await TaskManager.isTaskRegisteredAsync(TASK_NAME);
-  } catch {
-    return false;
   }
 }

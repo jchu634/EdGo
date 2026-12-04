@@ -28,7 +28,7 @@ export interface ThreadDetailData {
 
 type NestedComment = ThreadDetail["comments"][number];
 
-export function buildUsersMap(users: ThreadDetailResponseT["users"]): UsersMap {
+function buildUsersMap(users: ThreadDetailResponseT["users"]): UsersMap {
   const map: UsersMap = new Map();
   for (const u of users) {
     map.set(u.id, { name: u.name, avatar: u.avatar });
@@ -160,10 +160,6 @@ export function loadFreshThreadDetailData(
     for (const p of parsed) {
       if (p) parsedXmlMap.set(p.key, p.node);
     }
-
-    console.log(
-      `[XML] Parsed ${parsedXmlMap.size}/${targets.length} XML entries`,
-    );
 
     return {
       thread: response.thread,

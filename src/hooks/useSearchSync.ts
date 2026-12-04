@@ -8,7 +8,6 @@ export function useSearchSync(
   courseId: number,
   params: { query: string; sort: string } | null,
 ) {
-  console.debug("[useSearchSync] called", { courseId, params });
   const db = useDb();
   const [isSearching, setIsSearching] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -35,11 +34,9 @@ export function useSearchSync(
       return;
     }
 
-    console.debug("[useSearchSync] debouncing search", { trimmed, sort });
     setIsSearching(true);
     debounceRef.current = setTimeout(() => {
       debounceRef.current = null;
-      console.debug("[useSearchSync] executing search", { trimmed, sort });
 
       const program = searchAndSyncThreads(db, courseId, trimmed, {
         sort,
@@ -66,13 +63,6 @@ export function useSearchSync(
       interruptFiber(fiberRef);
     };
   }, [courseId, trimmed, sort, db, isActive]);
-
-  console.debug("[useSearchSync] render", {
-    courseId,
-    query: trimmed,
-    isActive,
-    isSearching: isActive && isSearching,
-  });
 
   return {
     isSearching: isActive && isSearching,

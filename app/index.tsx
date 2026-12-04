@@ -27,7 +27,6 @@ import { syncWidgetConfig } from "@/src/lib/widgets";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useNetwork } from "@/src/providers/networkProvider";
 
-import "@/global.css";
 
 const courseColours = ["#16DB93", "#F72585", "#014d3a", "#6A66A3", "#FF7F11"];
 
@@ -89,7 +88,6 @@ export default function Index() {
 
       const response = yield* client.execute(request);
       return yield* HttpClientResponse.schemaBodyJson(UserResponse)(response);
-      // return yield* response.json;
     }).pipe(Effect.provide(FetchHttpClient.layer));
 
   const loadRegion = () =>

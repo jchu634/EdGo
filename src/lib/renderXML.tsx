@@ -1,11 +1,7 @@
 import type React from "react";
 import MarkdownContent from "@/src/components/MarkdownContent";
 
-export {
-  splitEmails,
-  splitLinks,
-  splitThreadRefs,
-} from "@/src/lib/readerMarkdown";
+export { splitEmails, splitLinks } from "@/src/lib/readerMarkdown";
 
 export interface XmlTextNode {
   type: "text";

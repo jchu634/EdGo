@@ -5,7 +5,6 @@ import { getCachedThreadDetail } from "@/src/lib/storage";
 import { useDb } from "@/src/providers/dbProvider";
 
 export function useThreadsDbQuery(courseId: number, category?: string) {
-  console.debug("[useThreadsDbQuery] called", { courseId, category });
   const db = useDb();
 
   const conditions = [eq(threadsTable.courseId, courseId)];
@@ -31,15 +30,6 @@ export function useThreadsDbQuery(courseId: number, category?: string) {
   );
   const pinnedThreads = allThreads.filter((t) => t.isPinned);
   const regularThreads = allThreads.filter((t) => !t.isPinned);
-
-  console.debug("[useThreadsDbQuery] render", {
-    courseId,
-    totalThreads: allThreads.length,
-    hiddenCount: allThreads.filter((t) => t.isHidden).length,
-    pinnedCount: pinnedThreads.length,
-    regularCount: regularThreads.length,
-    queryError: queryError?.message ?? null,
-  });
 
   return {
     threads: allThreads,

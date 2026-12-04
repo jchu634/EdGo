@@ -103,13 +103,6 @@ export function getCodeLanguageLabel(code: string): string {
   return LANG_LABEL_MAP.get(normalized) ?? normalized.toUpperCase();
 }
 
-export const CALLOUT_CYCLE: EdCalloutType[] = [
-  "info",
-  "warning",
-  "success",
-  "error",
-];
-
 export const CALLOUT_LABELS: Record<EdCalloutType, string> = {
   info: "Info",
   warning: "Warning",

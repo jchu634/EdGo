@@ -1,6 +1,5 @@
-import "@/global.css";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -48,12 +47,6 @@ export default function DeveloperSettingsScreen() {
     getAndroidWidgetStatus(),
   );
   const [widgetSyncing, setWidgetSyncing] = useState(false);
-
-  useEffect(() => {
-    if (widgetsSupported) {
-      setWidgetStatus(getAndroidWidgetStatus());
-    }
-  }, [widgetsSupported]);
 
   const handleRunWidgetSync = useCallback(async () => {
     if (widgetSyncing) return;

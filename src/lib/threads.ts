@@ -160,7 +160,6 @@ export function sendThreadViewed(threadNumber: number) {
     ).pipe(HttpClientRequest.bearerToken(apiKey), HttpClientRequest.acceptJson);
 
     const response = yield* client.execute(request);
-    console.log(`SEND VIEWED`, { threadNumber, status: response.status });
     return response.status >= 200 && response.status < 300;
   }).pipe(Effect.provide(FetchHttpClient.layer));
 }
@@ -443,7 +442,7 @@ export async function syncThreadsToDb(
 }
 
 // Mark threads as hidden when the "new" sort omits them from a covered range.
-export async function markHiddenThreads(
+async function markHiddenThreads(
   db: Db,
   courseId: number,
   apiThreads: Schema.Schema.Type<typeof ThreadUser>[],
@@ -512,7 +511,7 @@ export const searchAndSyncThreads = (
   );
 };
 
-export const fetchAndSyncThreads = (
+const fetchAndSyncThreads = (
   db: Db,
   courseId: number,
   options?: {

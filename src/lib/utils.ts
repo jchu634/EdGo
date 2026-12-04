@@ -1,11 +1,6 @@
 import { Effect, Fiber } from "effect";
 import type { MutableRefObject } from "react";
 
-export { cn } from "cn";
-export function absoluteUrl(path: string) {
-  return `${process.env.NEXT_PUBLIC_APP_URL}${path}`;
-}
-
 export function escapeLike(str: string): string {
   return str.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 }

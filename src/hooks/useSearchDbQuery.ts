@@ -10,7 +10,6 @@ export function useSearchDbQuery(
   query: string,
   sort: string,
 ) {
-  console.debug("[useSearchDbQuery] called", { courseId, query, sort });
   const db = useDb();
 
   const trimmed = query.trim();
@@ -31,7 +30,7 @@ export function useSearchDbQuery(
       .where(
         and(
           eq(threadsTable.courseId, courseId),
-          sql`${threadsTable.title} LIKE ${"%" + escapeLike(trimmed) + "%"} ESCAPE '\\'`,
+          sql`${threadsTable.title} LIKE ${`%${escapeLike(trimmed)}%`} ESCAPE '\\'`,
         ),
       )
       .orderBy(...orderByClause),
@@ -46,13 +45,6 @@ export function useSearchDbQuery(
       (t) => !t.isHidden || getCachedThreadDetail(courseId, t.number) !== null,
     )
     .slice(0, 50);
-
-  console.debug("[useSearchDbQuery] render", {
-    courseId,
-    query: trimmed,
-    resultCount: results.length,
-    queryError: queryError?.message ?? null,
-  });
 
   return {
     searchResults: results,

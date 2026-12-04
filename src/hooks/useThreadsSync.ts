@@ -8,7 +8,6 @@ import { useDb } from "@/src/providers/dbProvider";
 type SyncMode = "initial" | "refresh" | "page";
 
 export function useThreadsSync(courseId: number, category?: string) {
-  console.debug("[useThreadsSync] called", { courseId, category });
   const db = useDb();
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -17,8 +16,6 @@ export function useThreadsSync(courseId: number, category?: string) {
   const fiberRef = useRef<Fiber.Fiber<any, any> | null>(null);
 
   function fetchAndSync(mode: SyncMode, offset?: number) {
-    console.debug("[useThreadsSync] fetchAndSync", { mode, offset });
-
     const previousFiber = fiberRef.current;
     fiberRef.current = null;
 
@@ -65,7 +62,6 @@ export function useThreadsSync(courseId: number, category?: string) {
   }
 
   useEffect(() => {
-    console.debug("[useThreadsSync] initial fetch effect");
     offsetRef.current = 0;
     fetchAndSync("initial", 0);
     return () => interruptFiber(fiberRef);
@@ -73,27 +69,13 @@ export function useThreadsSync(courseId: number, category?: string) {
   }, []);
 
   function refresh() {
-    console.debug("[useThreadsSync] refresh");
     fetchAndSync("refresh", 0);
   }
 
   function fetchMore() {
-    console.debug("[useThreadsSync] fetchMore", {
-      offset: offsetRef.current,
-      endOfPages,
-      loading,
-      refreshing,
-    });
     if (endOfPages || loading || refreshing) return;
     fetchAndSync("page");
   }
-
-  console.debug("[useThreadsSync] render", {
-    courseId,
-    loading,
-    refreshing,
-    endOfPages,
-  });
 
   return {
     loading,

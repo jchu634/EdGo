@@ -1,4 +1,3 @@
-import "@/global.css";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { useRouter } from "expo-router";
 import {

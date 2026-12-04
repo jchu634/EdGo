@@ -29,7 +29,7 @@ export function isAndroidWidgetsSupported(): boolean {
   return Platform.OS === "android" && isEdGoWidgetsAvailable();
 }
 
-export function buildWidgetConfigFromStorage(
+function buildWidgetConfigFromStorage(
   overrides?: Partial<WidgetConfigPayload>,
 ): WidgetConfigPayload {
   const payload: WidgetConfigPayload = {};
