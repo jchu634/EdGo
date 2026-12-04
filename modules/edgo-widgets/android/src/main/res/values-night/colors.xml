@@ -1,17 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <color name="widget_brand_purple">#70069E</color>
-  <color name="widget_brand_purple_pressed">#58057D</color>
   <color name="widget_surface">#121212</color>
   <color name="widget_surface_border">#262626</color>
   <color name="widget_card_bg">#262626</color>
   <color name="widget_text_primary">#FFFFFF</color>
   <color name="widget_text_secondary">#CBD5E1</color>
-  <color name="widget_text_muted">#94A3B8</color>
   <color name="widget_header_text">#FFFFFF</color>
   <color name="widget_header_subtext">#E9D5FF</color>
   <color name="widget_divider">#262626</color>
-  <color name="widget_answered_badge_bg">#14532D</color>
-  <color name="widget_answered_badge_text">#86EFAC</color>
   <color name="widget_config_bg">#000000</color>
 </resources>

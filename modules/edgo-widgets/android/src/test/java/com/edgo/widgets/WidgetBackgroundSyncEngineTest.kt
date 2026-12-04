@@ -177,7 +177,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(threads.size, emptyList(), CourseSyncDbStatus.OK)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
         fastPathTimeoutMs = 100L,
       ),
     )
@@ -202,7 +201,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(threads.size, emptyList(), CourseSyncDbStatus.OK)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
 
@@ -253,7 +251,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(threads.size, emptyList(), CourseSyncDbStatus.OK)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
         fastPathTimeoutMs = 200L,
       ),
     )
@@ -288,7 +285,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(threads.size, emptyList(), CourseSyncDbStatus.OK)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
 
@@ -315,7 +311,6 @@ class WidgetBackgroundSyncEngineTest {
         fetchCourses = { listOf(course) },
         fetchThreads = { _, _, _ -> throw EdApiException("Service Unavailable", 503) },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertEquals("error", transientOutcome.status)
@@ -333,7 +328,6 @@ class WidgetBackgroundSyncEngineTest {
         fetchCourses = { listOf(course) },
         fetchThreads = { _, _, _ -> throw EdApiException("Forbidden", 403) },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertEquals("error", accessOutcome.status)
@@ -357,7 +351,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(0, emptyList(), CourseSyncDbStatus.SCHEMA_NOT_READY)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertEquals("schema_not_ready", schemaOutcome.status)
@@ -376,7 +369,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(0, emptyList(), CourseSyncDbStatus.FAILED)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertEquals("db_error", dbFailOutcome.status)
@@ -408,7 +400,6 @@ class WidgetBackgroundSyncEngineTest {
           allowPost
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertFalse(sleepSync.notified)
@@ -430,7 +421,6 @@ class WidgetBackgroundSyncEngineTest {
           false
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertFalse(deniedSync.notified)
@@ -453,7 +443,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertTrue(deliveredSync.notified)
@@ -526,7 +515,6 @@ class WidgetBackgroundSyncEngineTest {
         fetchCourses = { listOf(course) },
         fetchThreads = { _, _, _ -> throw IOException("Connection reset") },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertEquals("error", outcome.status)
@@ -566,7 +554,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
 
@@ -610,7 +597,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
 
@@ -872,7 +858,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertFalse(blockedOutcome.notified)
@@ -894,7 +879,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertFalse(withinCooldown.notified)
@@ -915,7 +899,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertTrue(afterCooldown.notified)

@@ -1,4 +1,4 @@
-import { type EventSubscription, requireOptionalNativeModule } from "expo";
+import { requireOptionalNativeModule } from "expo";
 
 export interface WidgetCoursePayload {
   id: number;
@@ -7,7 +7,7 @@ export interface WidgetCoursePayload {
   status: string;
 }
 
-export interface WidgetNotificationConfigPayload {
+interface WidgetNotificationConfigPayload {
   enabled: boolean;
   frequency: "hourly" | "every_4_hours" | "daily_6pm";
   sleepHoursEnabled: boolean;
@@ -39,13 +39,6 @@ export interface WidgetSyncOutcome {
   notified: boolean;
 }
 
-export interface WidgetSyncCompletedEvent {
-  status: string;
-  syncedCourses: number;
-  newThreadsCount: number;
-  notified: boolean;
-}
-
 interface EdGoWidgetsNativeModule {
   syncConfig(configJson: string): void;
   refreshWidgets(): void;
@@ -56,10 +49,6 @@ interface EdGoWidgetsNativeModule {
   getLastNotifiedTimestamp(): number;
   getWidgetStatus(): WidgetStatus;
   triggerBackgroundSync(force: boolean): Promise<WidgetSyncOutcome>;
-  addListener?(
-    eventName: "onWidgetSyncCompleted",
-    listener: (event: WidgetSyncCompletedEvent) => void,
-  ): EventSubscription;
 }
 
 const nativeModule =
@@ -120,11 +109,4 @@ export async function triggerWidgetBackgroundSyncNative(
 ): Promise<WidgetSyncOutcome | null> {
   if (!nativeModule) return null;
   return nativeModule.triggerBackgroundSync(force);
-}
-
-export function addWidgetSyncCompletedListener(
-  listener: (event: WidgetSyncCompletedEvent) => void,
-): EventSubscription | null {
-  if (!nativeModule?.addListener) return null;
-  return nativeModule.addListener("onWidgetSyncCompleted", listener);
 }
