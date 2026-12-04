@@ -1,8 +1,8 @@
 # EdGo
 
-A UNOFFICIAL app for Ed Discussion written in React-Native
+An unofficial app for Ed Discussion written in React Native.
 
-<img src="/assets/images/icon.png" alt="EdGo Log" width="100" height="100">
+<img src="/assets/images/icon.png" alt="EdGo Logo" width="100" height="100">
 
 <table>
   <tr>
