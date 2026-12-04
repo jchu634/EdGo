@@ -194,6 +194,9 @@ importers:
       '@expo-google-fonts/intel-one-mono':
         specifier: ^0.4.0
         version: 0.4.0
+      '@expo-google-fonts/pt-serif':
+        specifier: ^0.4.1
+        version: 0.4.1
       '@expo-google-fonts/rokkitt':
         specifier: ^0.4.2
         version: 0.4.2
@@ -852,6 +855,9 @@ packages:
 
   '@expo-google-fonts/material-symbols@0.4.38':
     resolution: {integrity: sha512-IJkBtN1o8u9BW5fvSii1MyHPQ7Q0HxbWcVBvOrOzgMLpVtZw7R2w94wBTVR7kZwv3w1JNTESMmLA5Sqn1+Z36A==}
+
+  '@expo-google-fonts/pt-serif@0.4.1':
+    resolution: {integrity: sha512-XziSzDDcyNvNehbsGMFw06SfC46GQf5Or4nH4XX8PEVTl+HI3xKKDmgGeatL37LAdEeEJ8xg2TTYKFE8FdPcOQ==}
 
   '@expo-google-fonts/rokkitt@0.4.2':
     resolution: {integrity: sha512-Qow/T158xm1ESDzyIcJ4LFHFenq989oh9xVedZsrrVOBahgd7ppouP8H4jd0oA2jEvil5avamxBvmCXz3SDWDQ==}
@@ -4620,6 +4626,8 @@ snapshots:
 
   '@expo-google-fonts/material-symbols@0.4.38':
     optional: true
+
+  '@expo-google-fonts/pt-serif@0.4.1': {}
 
   '@expo-google-fonts/rokkitt@0.4.2': {}
 
