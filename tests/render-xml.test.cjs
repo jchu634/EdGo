@@ -749,16 +749,6 @@ test("READER_BLOCK_RENDERERS replaces runnable code blocks, images, files, video
   assert.equal(videoEl.type, "VideoComponent");
   assert.equal(videoEl.props.node.attrs.width, "1600");
 
-  const webEl = READER_BLOCK_RENDERERS.link({
-    id: "b5",
-    kind: "link",
-    placement: "root",
-    url: "https://edstem.org",
-    label: "Web snippet",
-    title: "ed-web-snippet",
-  });
-  assert.equal(webEl.type, "WebSnippetComponent");
-
   // Ordinary standalone links stay native (renderer returns undefined)
   const regularLink = READER_BLOCK_RENDERERS.link({
     id: "b6",

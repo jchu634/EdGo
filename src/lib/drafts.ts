@@ -6,7 +6,7 @@ export type DraftKind =
   | "new-comment"
   | "edit-comment";
 
-export type EditorMode = "markdown" | "xml";
+export type EditorMode = "markdown";
 export type ThreadPostType = "question" | "post" | "announcement";
 export type CommentPostType = "comment" | "answer";
 
@@ -165,7 +165,7 @@ function isValidDraft(val: unknown): val is Draft {
     typeof obj.courseId !== "number" ||
     typeof obj.body !== "string" ||
     typeof obj.updatedAt !== "number" ||
-    (obj.editorMode !== "markdown" && obj.editorMode !== "xml")
+    obj.editorMode !== "markdown"
   ) {
     return false;
   }

@@ -150,7 +150,7 @@ test("saves, lists, sorts, and deletes drafts across courses and threads", () =>
     commentId: 888,
     commentType: "answer",
     body: "Updated answer",
-    editorMode: "xml",
+    editorMode: "markdown",
     isAnonymous: false,
     isPrivate: false,
     updatedAt: 5000,

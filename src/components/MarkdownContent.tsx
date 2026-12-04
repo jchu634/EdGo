@@ -91,9 +91,6 @@ export const READER_BLOCK_RENDERERS: MarkdownRenderers = {
         />
       );
     }
-    if (title === "ed-web-snippet") {
-      return <WebSnippetComponent />;
-    }
     return undefined;
   },
 };

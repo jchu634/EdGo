@@ -249,16 +249,12 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
       const nextDraftId = initialCreateDraft?.draftId ?? createDraftId();
       draftIdRef.current = nextDraftId;
       if (initialCreateDraft) {
-        const initialBody =
-          initialCreateDraft.editorMode === "xml"
-            ? edXmlToMarkdown(initialCreateDraft.body)
-            : initialCreateDraft.body;
         setThreadType(initialCreateDraft.threadType);
         setTitle(initialCreateDraft.title);
         setCategory(initialCreateDraft.category);
         setSubcategory(initialCreateDraft.subcategory);
         setSubsubcategory(initialCreateDraft.subsubcategory);
-        setBodyHistory(createEditorHistory(initialBody));
+        setBodyHistory(createEditorHistory(initialCreateDraft.body));
         setIsPrivate(privateThreadsOnly ? true : initialCreateDraft.isPrivate);
         setIsAnonymous(initialCreateDraft.isAnonymous);
         setIsPinned(initialCreateDraft.isPinned);
@@ -296,16 +292,12 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
         makeEditThreadDraftKey(courseId, existingThread.id),
       );
       if (existingDraft && existingDraft.kind === "edit-thread") {
-        const initialBody =
-          existingDraft.editorMode === "xml"
-            ? edXmlToMarkdown(existingDraft.body)
-            : existingDraft.body;
         setThreadType(lockedType);
         setTitle(existingDraft.title);
         setCategory(existingDraft.category);
         setSubcategory(existingDraft.subcategory);
         setSubsubcategory(existingDraft.subsubcategory);
-        setBodyHistory(createEditorHistory(initialBody));
+        setBodyHistory(createEditorHistory(existingDraft.body));
         setIsPrivate(lockedPrivate);
         setIsAnonymous(lockedAnonymous);
         setIsPinned(staff ? existingDraft.isPinned : existingThread.is_pinned);

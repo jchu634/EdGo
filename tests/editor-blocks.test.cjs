@@ -252,11 +252,10 @@ test("parseMarkdownToEditorBlocks and serializeEditorBlocksToMarkdown round-trip
   assert.equal(roundTripped, md);
 });
 
-test("toInputMarkdown passes inline code natively and fromInputMarkdown unescapes legacy escaped backticks", () => {
-  const { toInputMarkdown, fromInputMarkdown } = loadEditorBlocks();
+test("fromInputMarkdown preserves inline code and unescapes legacy escaped backticks", () => {
+  const { fromInputMarkdown } = loadEditorBlocks();
 
   const original = "Run `npm test` and check `foo_bar()` for **results**.";
-  assert.equal(toInputMarkdown(original), original);
   assert.equal(fromInputMarkdown(original), original);
   assert.equal(
     fromInputMarkdown(

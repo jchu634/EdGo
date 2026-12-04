@@ -63,14 +63,12 @@ interface KeyContextType {
   apiKey: string | null;
   setApiKey: (key: string) => Promise<void>;
   clearApiKey: () => Promise<void>;
-  isLoading: boolean;
 }
 
 const KeyContext = createContext<KeyContextType>({
   apiKey: null,
   setApiKey: async () => {},
   clearApiKey: async () => {},
-  isLoading: true,
 });
 
 export function useApiKey() {
@@ -208,7 +206,6 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
         apiKey,
         setApiKey: handleSetApiKey,
         clearApiKey: handleClearApiKey,
-        isLoading: (!fontsLoaded && !fontError) || !keyLoaded || !storageLoaded,
       }}
     >
       {children}

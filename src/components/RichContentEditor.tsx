@@ -83,7 +83,6 @@ import {
   sanitizeUrl,
   sanitizeVideoUrl,
   serializeEditorBlocksToMarkdown,
-  toInputMarkdown,
 } from "@/src/lib/editorBlocks";
 import {
   ED_FONTS,
@@ -1476,7 +1475,6 @@ export default function RichContentEditor({
           if (isRawTextBlock) wrapRaw("||", "||", "spoiler");
           else richInst?.toggleSpoiler();
           break;
-        case "heading":
         case "heading1":
           if (isRawTextBlock) prefixRawLine("# ", "Heading");
           else richInst?.toggleHeading(1);
@@ -1825,7 +1823,7 @@ export default function RichContentEditor({
                     <EnrichedMarkdownTextInput
                       key={`${block.id}-preview-${syncVersion}`}
                       ref={getRichRefObject(block.id)}
-                      defaultValue={toInputMarkdown(block.markdown)}
+                      defaultValue={block.markdown}
                       placeholder={index === 0 ? placeholder : ""}
                       placeholderTextColor={palette.muted}
                       editable={editable}
@@ -1940,7 +1938,7 @@ export default function RichContentEditor({
                           <EnrichedMarkdownTextInput
                             key={`${block.id}-preview-${syncVersion}`}
                             ref={getRichRefObject(block.id)}
-                            defaultValue={toInputMarkdown(block.markdown)}
+                            defaultValue={block.markdown}
                             placeholder="Quoted text..."
                             placeholderTextColor={palette.muted}
                             editable={editable}
@@ -2102,7 +2100,7 @@ export default function RichContentEditor({
                           <EnrichedMarkdownTextInput
                             key={`${block.id}-preview-${syncVersion}`}
                             ref={getRichRefObject(block.id)}
-                            defaultValue={toInputMarkdown(block.markdown)}
+                            defaultValue={block.markdown}
                             placeholder="Callout message..."
                             placeholderTextColor={palette.muted}
                             editable={editable}

@@ -296,16 +296,6 @@ export function isLikelyBrokenLatex(latex: string): boolean {
 }
 
 /**
- * Prepares Markdown for `EnrichedMarkdownTextInput`.
- * Inline code spans (`` `...` ``) are natively parsed, styled, and serialized
- * by our patched `EnrichedMarkdownTextInput`, so backticks pass through cleanly
- * without escaping (preventing literal backticks from appearing in Preview mode).
- */
-export function toInputMarkdown(markdown: string): string {
-  return markdown;
-}
-
-/**
  * Normalizes Markdown emitted by `EnrichedMarkdownTextInput` back to canonical
  * editor Markdown (also unescaping any legacy `\`...\`` spans if present).
  */

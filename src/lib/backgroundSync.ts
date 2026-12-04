@@ -1,4 +1,4 @@
-import { inArray, sql } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/expo-sqlite/async";
 import { Effect } from "effect";
 import {
@@ -121,11 +121,7 @@ function defineBackgroundTask() {
           const existing = await db
             .select({ id: schema.threadsTable.id })
             .from(schema.threadsTable)
-            .where(
-              apiIds.length > 0
-                ? inArray(schema.threadsTable.id, apiIds)
-                : sql`1 = 0`,
-            )
+            .where(inArray(schema.threadsTable.id, apiIds))
             .execute();
 
           const existingIds = new Set(existing.map((t) => t.id));

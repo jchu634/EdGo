@@ -21,7 +21,6 @@ import type { Db } from "@/src/providers/dbProvider";
 
 const PAGE_SIZE = 100;
 const MAX_RETRIES = 5;
-const USE_ASYNC_DRIZZLE = true;
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -417,37 +416,19 @@ export async function syncThreadsToDb(
   const rows = apiThreads.map((t) => toDbThread(courseId, t));
   if (rows.length === 0) return expectedEpoch === threadWriteSessionEpoch;
 
-  if (USE_ASYNC_DRIZZLE) {
-    const BATCH_SIZE = 39;
-    // SQLite limits variables per statement to ~999. With ~25 columns per row,
-    // batch size of 39 stays safely under this limit (39 * 25 = 975).
-    for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-      if (expectedEpoch !== threadWriteSessionEpoch) {
-        return false;
-      }
-      const batch = rows.slice(i, i + BATCH_SIZE);
-      // Start the query once; each `.then()` call on a Drizzle builder re-executes it.
-      const writePromise = Promise.resolve(
-        db
-          .insert(threadsTable)
-          .values(batch as NewThread[])
-          .onConflictDoUpdate(upsertConflict),
-      );
-      activeThreadDbWrites.add(writePromise);
-      try {
-        await writePromise;
-      } finally {
-        activeThreadDbWrites.delete(writePromise);
-      }
-    }
-  } else {
+  const BATCH_SIZE = 39;
+  // SQLite limits variables per statement to ~999. With ~25 columns per row,
+  // batch size of 39 stays safely under this limit (39 * 25 = 975).
+  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     if (expectedEpoch !== threadWriteSessionEpoch) {
       return false;
     }
+    const batch = rows.slice(i, i + BATCH_SIZE);
+    // Start the query once; each `.then()` call on a Drizzle builder re-executes it.
     const writePromise = Promise.resolve(
       db
         .insert(threadsTable)
-        .values(rows as NewThread[])
+        .values(batch as NewThread[])
         .onConflictDoUpdate(upsertConflict),
     );
     activeThreadDbWrites.add(writePromise);

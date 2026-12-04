@@ -96,7 +96,7 @@ function isSupportedRegion(value: string): value is EdRegion {
 
 export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
-  const { setApiKey, isLoading } = useApiKey();
+  const { setApiKey } = useApiKey();
   const { theme } = useUniwind();
   const isDark = theme === "dark";
 
@@ -446,7 +446,7 @@ export default function OnboardingScreen() {
                     autoCapitalize="none"
                     autoCorrect={false}
                     secureTextEntry={!showKey}
-                    editable={!verifying && !isLoading}
+                    editable={!verifying}
                     returnKeyType="done"
                     onSubmitEditing={handleVerifyKey}
                   />
@@ -475,12 +475,12 @@ export default function OnboardingScreen() {
 
               <Pressable
                 className={`mt-1 flex-row items-center justify-center gap-x-2 rounded-xl p-4 ${
-                  verifying || isLoading
+                  verifying
                     ? "bg-purple-400"
                     : "bg-[#71059f] active:bg-purple-900"
                 }`}
                 onPress={handleVerifyKey}
-                disabled={verifying || isLoading}
+                disabled={verifying}
               >
                 {verifying && <ActivityIndicator size="small" color="white" />}
                 <Text className="font-display-semibold text-lg text-white">

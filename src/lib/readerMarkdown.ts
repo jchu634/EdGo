@@ -742,9 +742,6 @@ function renderMediaBlockToMarkdown(node: XmlElementNode): string {
           : ' "ed-video"';
       return `[Video](${formatMarkdownDestination(src)}${title})`;
     }
-    case "web-snippet": {
-      return '[Web snippet](https://edstem.org "ed-web-snippet")';
-    }
     default:
       return "";
   }
@@ -1321,7 +1318,7 @@ export function needsGfmFlavor(markdown: string): boolean {
   }
   if (/(?:^|[^\\])\$\$/.test(markdown)) return true;
   if (/(?:^|\n)!\[/.test(markdown)) return true;
-  if (/"ed-(?:img|file|video|web-snippet)/.test(markdown)) return true;
+  if (/"ed-(?:img|file|video)/.test(markdown)) return true;
   if (/(?:^|\n)\|[^\n]+\|\n\|\s*---/.test(markdown)) return true;
   return false;
 }

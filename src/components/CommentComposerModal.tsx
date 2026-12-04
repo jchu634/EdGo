@@ -236,10 +236,8 @@ export default function CommentComposerModal({
 
     if (target.mode === "create") {
       if (saved && saved.kind === "new-comment") {
-        const initialBody =
-          saved.editorMode === "xml" ? edXmlToMarkdown(saved.body) : saved.body;
         setCommentType(target.parentComment ? "comment" : saved.commentType);
-        setBodyHistory(createEditorHistory(initialBody));
+        setBodyHistory(createEditorHistory(saved.body));
         setIsAnonymous(saved.isAnonymous);
         setIsPrivate(saved.isPrivate);
         setRestoredFromDraft(true);
@@ -259,10 +257,8 @@ export default function CommentComposerModal({
       const lockedPrivate = target.existingComment.is_private;
 
       if (saved && saved.kind === "edit-comment") {
-        const initialBody =
-          saved.editorMode === "xml" ? edXmlToMarkdown(saved.body) : saved.body;
         setCommentType(lockedType);
-        setBodyHistory(createEditorHistory(initialBody));
+        setBodyHistory(createEditorHistory(saved.body));
         setIsAnonymous(lockedAnonymous);
         setIsPrivate(lockedPrivate);
         setRestoredFromDraft(true);
