@@ -38,6 +38,8 @@ function loadBackgroundSyncModule({
     reserveSlot: 0,
     completeSlot: [],
     releaseSlot: 0,
+    openDatabaseSync: 0,
+    execSync: [],
   };
 
   const fakeEffect = {
@@ -106,7 +108,16 @@ function loadBackgroundSyncModule({
         };
       }
       if (id === "expo-sqlite") {
-        return { openDatabaseSync: () => ({}) };
+        return {
+          openDatabaseSync: () => {
+            calls.openDatabaseSync += 1;
+            return {
+              execSync: (sql) => {
+                calls.execSync.push(sql);
+              },
+            };
+          },
+        };
       }
       if (id === "expo-task-manager") {
         return {
@@ -613,4 +624,19 @@ test("invalidateThreadWriteSession does not re-execute a cold Drizzle thenable q
 
   // Must have executed strictly once despite both syncThreadsToDb and invalidateThreadWriteSession awaiting it
   assert.equal(executeCount, 1);
+});
+
+test("backgroundSync enables WAL + busy_timeout and reuses a single DB handle across runs", async () => {
+  const { runTask, calls } = loadBackgroundSyncModule({
+    initialCachedCourses: [],
+    onFetchCourses: async () => ({ courses: [] }),
+  });
+
+  await runTask();
+  await runTask();
+
+  assert.equal(calls.openDatabaseSync, 1);
+  assert.equal(calls.execSync.length, 1);
+  assert.match(calls.execSync[0], /PRAGMA journal_mode = WAL/i);
+  assert.match(calls.execSync[0], /PRAGMA busy_timeout = 5000/i);
 });

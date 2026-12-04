@@ -31,11 +31,16 @@ export function useOptionalDb(): Db | null {
   return useContext(DbContext);
 }
 
+const SQLITE_PRAGMAS = "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;";
+
 export function DbProvider({ children }: { children: React.ReactNode }) {
-  const expoDb = useMemo(
-    () => openDatabaseSync("edgo.db", { enableChangeListener: true }),
-    [],
-  );
+  const expoDb = useMemo(() => {
+    const connection = openDatabaseSync("edgo.db", {
+      enableChangeListener: true,
+    });
+    connection.execSync(SQLITE_PRAGMAS);
+    return connection;
+  }, []);
   const db = useMemo(() => drizzle(expoDb), [expoDb]);
 
   useDrizzleStudio(expoDb);

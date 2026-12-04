@@ -39,11 +39,17 @@ import {
 
 const TASK_NAME = "background-thread-sync";
 
+const SQLITE_PRAGMAS = "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;";
+
 let isTaskDefined = false;
+let cachedBackgroundDb: ReturnType<typeof drizzle> | null = null;
 
 function getBackgroundDb() {
+  if (cachedBackgroundDb) return cachedBackgroundDb;
   const expoDb = openDatabaseSync("edgo.db", { enableChangeListener: true });
-  return drizzle(expoDb);
+  expoDb.execSync(SQLITE_PRAGMAS);
+  cachedBackgroundDb = drizzle(expoDb);
+  return cachedBackgroundDb;
 }
 
 function fetchCoursesFromApi(apiKey: string) {
