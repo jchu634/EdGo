@@ -160,8 +160,9 @@ export default function CourseThreadList({
     searchCourseId === courseIdNum;
   const { searchResults } = useSearchDbQuery(
     courseIdNum,
-    searchQuery ?? "",
+    isSearchMode ? searchQuery : "",
     searchSort,
+    isSearchMode,
   );
   const { isSearching } = useSearchSync(
     courseIdNum,
