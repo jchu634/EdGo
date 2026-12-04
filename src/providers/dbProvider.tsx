@@ -27,6 +27,10 @@ export function useDb() {
   return db;
 }
 
+export function useOptionalDb(): Db | null {
+  return useContext(DbContext);
+}
+
 export function DbProvider({ children }: { children: React.ReactNode }) {
   const expoDb = useMemo(
     () => openDatabaseSync("edgo.db", { enableChangeListener: true }),

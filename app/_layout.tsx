@@ -284,8 +284,8 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <Suspense fallback={<ActivityIndicator size="large" />}>
-        <KeyProvider>
-          <DbProvider>
+        <DbProvider>
+          <KeyProvider>
             <NotificationProvider>
               <NetworkProvider>
                 <HighlighterProvider>
@@ -300,8 +300,8 @@ export default function RootLayout() {
                 </HighlighterProvider>
               </NetworkProvider>
             </NotificationProvider>
-          </DbProvider>
-        </KeyProvider>
+          </KeyProvider>
+        </DbProvider>
       </Suspense>
     </GestureHandlerRootView>
   );

@@ -41,11 +41,14 @@ import {
   useState,
 } from "react";
 import { Uniwind } from "uniwind";
+import { threadsTable } from "@/src/db/schema";
+import { clearAllDrafts } from "@/src/lib/drafts";
 import {
   clearCourseCache,
   clearLastNotifiedTimestamp,
   clearApiKey as clearStoredApiKey,
   clearThreadCache,
+  clearUserProfile,
   getApiKey as getStoredApiKey,
   getThemePreference,
   initStorage,
@@ -59,6 +62,7 @@ import {
   reconcileLastNotifiedTimestamp,
   syncWidgetConfig,
 } from "@/src/lib/widgets";
+import { useOptionalDb } from "@/src/providers/dbProvider";
 
 interface KeyContextType {
   apiKey: string | null;
@@ -77,6 +81,7 @@ export function useApiKey() {
 }
 
 export function KeyProvider({ children }: { children: React.ReactNode }) {
+  const db = useOptionalDb();
   const [apiKey, setApiKeyState] = useState<string | null>(null);
   const [keyLoaded, setKeyLoaded] = useState(false);
   const [storageLoaded, setStorageLoaded] = useState(false);
@@ -178,10 +183,23 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
     }
     await clearStoredApiKey();
     await invalidateThreadWriteSession();
+    if (db) {
+      try {
+        await db.delete(threadsTable);
+      } catch (err) {
+        console.error("[KeyProvider] Failed to clear threads table:", err);
+      }
+    }
+    try {
+      clearAllDrafts();
+    } catch {
+      // Storage may not be initialized yet
+    }
     try {
       clearCourseCache();
       clearThreadCache();
       clearLastNotifiedTimestamp();
+      clearUserProfile();
     } catch {
       // Storage may not be initialized yet
     }
@@ -195,7 +213,7 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Storage may not be initialized yet
     }
-  }, []);
+  }, [db]);
 
   const contextValue = useMemo(
     () => ({

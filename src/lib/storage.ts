@@ -190,6 +190,16 @@ export function setCurrentUser(user: {
   }
 }
 
+export function clearUserProfile(): void {
+  const s = requireStore(settings, "settings");
+  s.remove("user.id");
+  s.remove("user.name");
+  s.remove("user.email");
+  s.remove("user.avatar");
+  s.remove("user.default_region");
+  s.remove("user.country_code");
+}
+
 export function getCurrentUserId(): number | null {
   if (!settings) return null;
   const id = settings.getNumber("user.id");

@@ -293,6 +293,15 @@ test("KeyProvider setApiKey unconditionally clears native widget session and fai
       if (id.startsWith("@expo-google-fonts/")) return {};
       if (id === "expo-font") return { useFonts: () => [true, null] };
       if (id === "uniwind") return { Uniwind: { setTheme: () => {} } };
+      if (id === "@/src/db/schema") {
+        return { threadsTable: { __name: "threads" } };
+      }
+      if (id === "@/src/lib/drafts") {
+        return { clearAllDrafts: () => {} };
+      }
+      if (id === "@/src/providers/dbProvider") {
+        return { useOptionalDb: () => null };
+      }
       if (id === "@/src/lib/storage") {
         return {
           initStorage: async () => {},
@@ -304,6 +313,7 @@ test("KeyProvider setApiKey unconditionally clears native widget session and fai
           clearCourseCache: () => {},
           clearThreadCache: () => {},
           clearLastNotifiedTimestamp: () => {},
+          clearUserProfile: () => {},
           getThemePreference: () => "system",
           isPendingWidgetSessionReset: () => {
             throw new Error("storage unreadable");
@@ -365,6 +375,141 @@ test("KeyProvider setApiKey unconditionally clears native widget session and fai
   assert.deepEqual(calls.setStoredApiKey, ["account-b-key"]);
   assert.equal(calls.syncWidgetConfig, 1);
   assert.deepEqual(calls.setPendingReset, [false]);
+
+  act(() => {
+    renderer.unmount();
+  });
+});
+
+test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on iOS and Android", async () => {
+  const React = require("react");
+  const { act, create } = require("react-test-renderer");
+
+  const filename = path.resolve("src/providers/keyProvider.tsx");
+  const code = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.React,
+    },
+    fileName: filename,
+  }).outputText;
+
+  const threadsTableSentinel = { __name: "threads" };
+  const calls = {
+    deletedTables: [],
+    clearAllDrafts: 0,
+    clearUserProfile: 0,
+    clearCourseCache: 0,
+    clearThreadCache: 0,
+    clearLastNotifiedTimestamp: 0,
+    invalidateThreadWriteSession: 0,
+    clearStoredApiKey: 0,
+  };
+
+  const mockDb = {
+    delete: async (table) => {
+      calls.deletedTables.push(table);
+    },
+  };
+
+  const mod = { exports: {} };
+  vm.runInNewContext(code, {
+    exports: mod.exports,
+    module: mod,
+    console,
+    React,
+    require: (id) => {
+      if (id === "react") return React;
+      if (id.startsWith("@expo-google-fonts/")) return {};
+      if (id === "expo-font") return { useFonts: () => [true, null] };
+      if (id === "uniwind") return { Uniwind: { setTheme: () => {} } };
+      if (id === "@/src/db/schema") {
+        return { threadsTable: threadsTableSentinel };
+      }
+      if (id === "@/src/lib/drafts") {
+        return {
+          clearAllDrafts: () => {
+            calls.clearAllDrafts += 1;
+          },
+        };
+      }
+      if (id === "@/src/providers/dbProvider") {
+        return { useOptionalDb: () => mockDb };
+      }
+      if (id === "@/src/lib/storage") {
+        return {
+          initStorage: async () => {},
+          getApiKey: async () => "existing-key",
+          setApiKey: async () => {},
+          clearApiKey: async () => {
+            calls.clearStoredApiKey += 1;
+          },
+          clearCourseCache: () => {
+            calls.clearCourseCache += 1;
+          },
+          clearThreadCache: () => {
+            calls.clearThreadCache += 1;
+          },
+          clearLastNotifiedTimestamp: () => {
+            calls.clearLastNotifiedTimestamp += 1;
+          },
+          clearUserProfile: () => {
+            calls.clearUserProfile += 1;
+          },
+          getThemePreference: () => "system",
+          isPendingWidgetSessionReset: () => false,
+          setPendingWidgetSessionReset: () => {},
+        };
+      }
+      if (id === "@/src/lib/threads") {
+        return {
+          invalidateThreadWriteSession: async () => {
+            calls.invalidateThreadWriteSession += 1;
+          },
+        };
+      }
+      if (id === "@/src/lib/widgets") {
+        // Simulates iOS where clearAndroidWidgetSession is a no-op returning true
+        return {
+          clearAndroidWidgetSession: () => true,
+          reconcileLastNotifiedTimestamp: () => 0,
+          syncWidgetConfig: () => {},
+        };
+      }
+      return require(id);
+    },
+  });
+
+  const { KeyProvider, useApiKey } = mod.exports;
+  let api;
+  function Consumer() {
+    api = useApiKey();
+    return null;
+  }
+
+  let renderer;
+  await act(async () => {
+    renderer = create(
+      React.createElement(KeyProvider, null, React.createElement(Consumer)),
+    );
+  });
+
+  assert.equal(api.apiKey, "existing-key");
+
+  await act(async () => {
+    await api.clearApiKey();
+  });
+
+  assert.equal(api.apiKey, null);
+  assert.equal(calls.clearStoredApiKey, 1);
+  assert.equal(calls.invalidateThreadWriteSession, 1);
+  assert.deepEqual(calls.deletedTables, [threadsTableSentinel]);
+  assert.equal(calls.clearAllDrafts, 1);
+  assert.equal(calls.clearUserProfile, 1);
+  assert.equal(calls.clearCourseCache, 1);
+  assert.equal(calls.clearThreadCache, 1);
+  assert.equal(calls.clearLastNotifiedTimestamp, 1);
 
   act(() => {
     renderer.unmount();
