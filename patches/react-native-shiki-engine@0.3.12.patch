@@ -1,6 +1,6 @@
-diff --git a/node_modules/react-native-shiki-engine/android/build.gradle b/node_modules/react-native-shiki-engine/android/build.gradle
---- a/node_modules/react-native-shiki-engine/android/build.gradle
-+++ b/node_modules/react-native-shiki-engine/android/build.gradle
+diff --git a/android/build.gradle b/android/build.gradle
+--- a/android/build.gradle
++++ b/android/build.gradle
 @@ -119,7 +119,8 @@ dependencies {
    //noinspection GradleDynamicVersion
    implementation "com.facebook.react:react-native:+"

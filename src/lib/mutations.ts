@@ -323,7 +323,9 @@ function parseErrorResponse(
 // ---------------------------------------------------------------------------
 // Effect API Calls (testable with custom HttpClient layer)
 
-function executeEdMutation<S extends Schema.Top>(
+function executeEdMutation<
+  S extends Schema.Top & { readonly DecodingServices: never },
+>(
   method: "post" | "put",
   path: string,
   payload: unknown,
@@ -334,7 +336,7 @@ function executeEdMutation<S extends Schema.Top>(
     decodeAction: string;
   },
   options?: { apiKey?: string; baseUrl?: string },
-): Effect.Effect<Schema.Schema.Type<S>, EdApiError, HttpClient.HttpClient> {
+): Effect.Effect<S["Type"], EdApiError, HttpClient.HttpClient> {
   const program = Effect.gen(function* () {
     const apiKey = yield* resolveApiKey(options?.apiKey);
     const client = yield* HttpClient.HttpClient;
@@ -367,7 +369,7 @@ function executeEdMutation<S extends Schema.Top>(
       return yield* parseErrorResponse(response, labels.httpError);
     }
 
-    return yield* HttpClientResponse.schemaBodyJson(responseSchema as any)(
+    return yield* HttpClientResponse.schemaBodyJson(responseSchema)(
       response,
     ).pipe(
       Effect.mapError(
@@ -378,11 +380,7 @@ function executeEdMutation<S extends Schema.Top>(
       ),
     );
   });
-  return program as Effect.Effect<
-    Schema.Schema.Type<S>,
-    EdApiError,
-    HttpClient.HttpClient
-  >;
+  return program;
 }
 
 export function postThreadEffect(

@@ -36,6 +36,69 @@ type CourseListItem =
   | { kind: "course"; course: Schema.Schema.Type<typeof Course> }
   | { kind: "archivedHeader"; count: number };
 
+const fetchCourses = () =>
+  Effect.gen(function* () {
+    const apiKey = yield* Effect.promise(() => getApiKey());
+    if (!apiKey) {
+      return yield* Effect.fail(new Error("Missing API Key"));
+    }
+    const client = yield* HttpClient.HttpClient;
+    const request = HttpClientRequest.get(`https://edstem.org/api/user`).pipe(
+      HttpClientRequest.bearerToken(apiKey),
+      HttpClientRequest.acceptJson,
+    );
+
+    const response = yield* client.execute(request);
+    return yield* HttpClientResponse.schemaBodyJson(UserResponse)(response);
+  }).pipe(Effect.provide(FetchHttpClient.layer));
+
+const loadRegion = () =>
+  Effect.gen(function* () {
+    const apiKey = yield* Effect.promise(() => getApiKey());
+
+    if (!apiKey) {
+      return yield* Effect.fail(new Error("Missing API Key"));
+    }
+
+    const client = yield* HttpClient.HttpClient;
+
+    const request = HttpClientRequest.get("https://edstem.org/api/region").pipe(
+      HttpClientRequest.bearerToken(apiKey),
+      HttpClientRequest.acceptJson,
+    );
+
+    const region = yield* Effect.gen(function* () {
+      const response = yield* client.execute(request);
+      return yield* HttpClientResponse.schemaBodyJson(RegionResponse)(response);
+    }).pipe(
+      Effect.retry({
+        schedule: Schedule.exponential(Duration.seconds(1)),
+        times: 5,
+      }),
+    );
+
+    yield* Effect.sync(() => {
+      settings?.set("user.default_region", region.default_region);
+      settings?.set("user.country_code", region.country_code);
+    });
+  }).pipe(
+    Effect.provide(FetchHttpClient.layer),
+    Effect.matchEffect({
+      onSuccess: () => Effect.void,
+      onFailure: (error) =>
+        Effect.sync(() => {
+          console.error("error", error);
+        }),
+    }),
+  );
+
+const wrapNumbers = (num: number) => {
+  if (num > 99) return "99+";
+  return num;
+};
+
+const SKELETON_SLOTS = [0, 1, 2, 3, 4, 5] as const;
+
 export default function Index() {
   const { theme } = useUniwind();
   const { isWide } = useCourseLayout();
@@ -53,7 +116,7 @@ export default function Index() {
   const router = useRouter();
   const [courses, setCourses] = useState<
     Schema.Schema.Type<typeof Course>[] | undefined
-  >();
+  >(() => getCachedCourses() ?? undefined);
 
   const [unreadCounts, setUnreadCounts] = useState<
     Record<string, UnreadCountEntry> | undefined
@@ -73,79 +136,7 @@ export default function Index() {
     return map;
   }, [courses]);
 
-  const fetchCourses = () =>
-    Effect.gen(function* () {
-      const apiKey = yield* Effect.promise(() => getApiKey());
-      if (!apiKey) {
-        return yield* Effect.fail(new Error("Missing API Key"));
-      }
-      const client = yield* HttpClient.HttpClient;
-      const request = HttpClientRequest.get(`https://edstem.org/api/user`).pipe(
-        HttpClientRequest.bearerToken(apiKey),
-        HttpClientRequest.acceptJson,
-      );
-
-      const response = yield* client.execute(request);
-      return yield* HttpClientResponse.schemaBodyJson(UserResponse)(response);
-    }).pipe(Effect.provide(FetchHttpClient.layer));
-
-  const loadRegion = () =>
-    Effect.gen(function* () {
-      const apiKey = yield* Effect.promise(() => getApiKey());
-
-      if (!apiKey) {
-        return yield* Effect.fail(new Error("Missing API Key"));
-      }
-
-      const client = yield* HttpClient.HttpClient;
-
-      const request = HttpClientRequest.get(
-        "https://edstem.org/api/region",
-      ).pipe(
-        HttpClientRequest.bearerToken(apiKey),
-        HttpClientRequest.acceptJson,
-      );
-
-      const region = yield* Effect.gen(function* () {
-        const response = yield* client.execute(request);
-        return yield* HttpClientResponse.schemaBodyJson(RegionResponse)(
-          response,
-        );
-      }).pipe(
-        Effect.retry({
-          schedule: Schedule.exponential(Duration.seconds(1)),
-          times: 5,
-        }),
-      );
-
-      yield* Effect.sync(() => {
-        settings!.set("user.default_region", region.default_region);
-        settings!.set("user.country_code", region.country_code);
-      });
-    }).pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.matchEffect({
-        onSuccess: () => Effect.void,
-        onFailure: (error) =>
-          Effect.sync(() => {
-            console.error("error", error);
-          }),
-      }),
-    );
-
-  const wrapNumbers = (num: number) => {
-    if (num > 99) return "99+";
-    else return num;
-  };
-
   useEffect(() => {
-    // Load cached courses from MMKV for instant display
-    const cached = getCachedCourses();
-    if (cached) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- cached data for instant display
-      setCourses(cached);
-    }
-
     const coursesFiber = Effect.runFork(
       fetchCourses().pipe(
         Effect.flatMap((response) =>
@@ -375,11 +366,11 @@ export default function Index() {
       </Text>
       {recentLoading && recentThreads.length === 0 ? (
         <View className="flex gap-y-2 px-4">
-          {Array.from({ length: isWide ? 6 : 3 }).map((_, i) => (
+          {SKELETON_SLOTS.slice(0, isWide ? 6 : 3).map((slot) => (
             <View
-              key={i}
+              key={`skeleton-${slot}`}
               className="h-20 rounded-2xl bg-gray-200 dark:bg-neutral-800"
-              style={{ opacity: Math.max(0.2, 1 - i * 0.15) }}
+              style={{ opacity: Math.max(0.2, 1 - slot * 0.15) }}
             />
           ))}
         </View>

@@ -215,8 +215,9 @@ function ensureLangLoaded(shikiLang: string): Promise<void> {
   if (existing) return existing;
 
   const loader = SHIKI_LANG_MODULES[shikiLang];
+  const highlighter = highlighterInstance;
   // No loader means plain text or unsupported — nothing to register.
-  if (!loader || !highlighterInstance) return Promise.resolve();
+  if (!loader || !highlighter) return Promise.resolve();
 
   const promise = Effect.runPromise(
     Effect.gen(function* () {
@@ -226,7 +227,7 @@ function ensureLangLoaded(shikiLang: string): Promise<void> {
           error instanceof Error ? error : new Error(String(error)),
       });
       yield* Effect.tryPromise({
-        try: () => highlighterInstance!.loadLanguage(mod.default),
+        try: () => highlighter.loadLanguage(mod.default),
         catch: (error) =>
           error instanceof Error ? error : new Error(String(error)),
       });

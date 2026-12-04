@@ -146,7 +146,7 @@ function SearchModal({
       : [desc(threadsTable.isPinned), desc(threadsTable.id)];
 
   const [isSearchingApi, setIsSearchingApi] = useState(false);
-  const fiberRef = useRef<Fiber.Fiber<any, any> | null>(null);
+  const fiberRef = useRef<Fiber.Fiber<unknown, unknown> | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function triggerApiSearch(searchQuery: string, sortOverride?: string) {
@@ -203,7 +203,7 @@ function SearchModal({
           .where(
             and(
               eq(threadsTable.courseId, courseId),
-              sql`${threadsTable.title} LIKE ${"%" + escapeLike(query.trim()) + "%"} ESCAPE '\\'`,
+              sql`${threadsTable.title} LIKE ${`%${escapeLike(query.trim())}%`} ESCAPE '\\'`,
             ),
           )
           .orderBy(...orderByClause)

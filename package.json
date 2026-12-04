@@ -6,11 +6,11 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "lint": "biome check .",
+    "lint": "biome check --error-on-warnings .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
-    "test": "node --test tests/*.test.cjs",
-    "postinstall": "patch-package"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.cjs"
   },
   "dependencies": {
     "@expo-google-fonts/intel-one-mono": "^0.4.0",
@@ -22,8 +22,6 @@
     "@shikijs/langs": "4.6.0",
     "@shikijs/themes": "4.6.0",
     "@shikijs/types": "4.6.0",
-    "babel-plugin-inline-import": "^3.0.0",
-    "babel-preset-expo": "~58.0.26",
     "cn": "^0.5.2",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "^4.1.5",
@@ -34,7 +32,6 @@
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-dev-client": "~58.0.22",
-    "expo-drizzle-studio-plugin": "^0.2.1",
     "expo-font": "~58.0.12",
     "expo-haptics": "~58.0.8",
     "expo-image": "~58.0.19",
@@ -50,7 +47,6 @@
     "expo-system-ui": "~58.0.7",
     "expo-task-manager": "~58.0.14",
     "expo-web-browser": "~58.1.0",
-    "patch-package": "^8.0.1",
     "phosphor-react-native": "^3.0.4",
     "react": "19.3.0",
     "react-native": "0.88.1",
@@ -66,14 +62,17 @@
     "react-native-turboxml": "1.0.3",
     "react-native-webview": "14.0.1",
     "react-native-worklets": "0.13.0",
-    "tailwindcss": "^4.3.5",
     "uniwind": "1.14.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "@types/react": "~19.3.0",
+    "babel-plugin-inline-import": "^3.0.0",
+    "babel-preset-expo": "~58.0.26",
     "drizzle-kit": "1.0.0-rc.6",
+    "expo-drizzle-studio-plugin": "^0.2.1",
     "react-test-renderer": "19.3.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3"
   },
   "private": true,

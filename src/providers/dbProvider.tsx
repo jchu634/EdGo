@@ -4,7 +4,7 @@ import {
 } from "drizzle-orm/expo-sqlite/async";
 import { migrate } from "drizzle-orm/expo-sqlite/async/migrator";
 import { useDrizzleStudio } from "expo-drizzle-studio-plugin";
-import { openDatabaseSync } from "expo-sqlite";
+import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
 import type React from "react";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
@@ -33,6 +33,11 @@ export function useOptionalDb(): Db | null {
 
 const SQLITE_PRAGMAS = "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;";
 
+function DrizzleStudioDevTools({ expoDb }: { expoDb: SQLiteDatabase }) {
+  useDrizzleStudio(expoDb);
+  return null;
+}
+
 export function DbProvider({ children }: { children: React.ReactNode }) {
   const expoDb = useMemo(() => {
     const connection = openDatabaseSync("edgo.db", {
@@ -43,7 +48,6 @@ export function DbProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const db = useMemo(() => drizzle(expoDb), [expoDb]);
 
-  useDrizzleStudio(expoDb);
   const [migrationState, setMigrationState] = useState<{
     success: boolean;
     error?: Error;
@@ -87,5 +91,10 @@ export function DbProvider({ children }: { children: React.ReactNode }) {
     );
   }
 
-  return <DbContext.Provider value={db}>{children}</DbContext.Provider>;
+  return (
+    <DbContext.Provider value={db}>
+      {__DEV__ ? <DrizzleStudioDevTools expoDb={expoDb} /> : null}
+      {children}
+    </DbContext.Provider>
+  );
 }

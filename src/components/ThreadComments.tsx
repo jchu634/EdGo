@@ -135,7 +135,7 @@ export function renderComment(
           {!comment.is_anonymous && author?.avatar ? (
             <Image
               source={{
-                uri: `https://static.${settings!.getString("user.default_region")}.edusercontent.com/avatars/${author.avatar}?s=128&fallback=1`,
+                uri: `https://static.${settings?.getString("user.default_region")}.edusercontent.com/avatars/${author.avatar}?s=128&fallback=1`,
               }}
               className="size-6 rounded-full"
             />

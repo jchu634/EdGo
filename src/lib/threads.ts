@@ -432,7 +432,7 @@ export async function invalidateThreadWriteSession(): Promise<void> {
 export async function syncThreadsToDb(
   db: Db,
   courseId: number,
-  apiThreads: Schema.Schema.Type<typeof ThreadUser>[],
+  apiThreads: readonly Schema.Schema.Type<typeof ThreadUser>[],
   options?: { sessionEpoch?: number },
 ): Promise<boolean> {
   const expectedEpoch = options?.sessionEpoch ?? threadWriteSessionEpoch;

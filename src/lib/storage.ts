@@ -116,10 +116,8 @@ export function getCachedCourses(): Schema.Schema.Type<typeof Course>[] | null {
   const raw = cache.getString("courses");
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw);
-    const validated = Schema.decodeUnknownSync(Schema.Array(Course) as any)(
-      parsed,
-    ) as readonly Schema.Schema.Type<typeof Course>[];
+    const parsed: unknown = JSON.parse(raw);
+    const validated = Schema.decodeUnknownSync(Schema.Array(Course))(parsed);
     return [...validated];
   } catch {
     cache.remove("courses");
@@ -244,10 +242,8 @@ export function getCachedThreadDetail(
   const raw = cache.getString(key);
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw);
-    const validated = Schema.decodeUnknownSync(ThreadDetailResponse as any)(
-      parsed,
-    ) as Schema.Schema.Type<typeof ThreadDetailResponse>;
+    const parsed: unknown = JSON.parse(raw);
+    const validated = Schema.decodeUnknownSync(ThreadDetailResponse)(parsed);
     return validated;
   } catch {
     cache.remove(key);

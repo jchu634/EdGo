@@ -34,7 +34,7 @@ function renderLine(
 ): React.ReactNode {
   const gutter = lineNumbers ? (
     <Text className="text-gray-400 dark:text-gray-500">
-      {`${parseInt(lineKey) + 1}`.padStart(3, " ") + " "}
+      {`${String(Number.parseInt(lineKey, 10) + 1).padStart(3, " ")} `}
     </Text>
   ) : null;
   if (line.length === 0) {
@@ -48,9 +48,9 @@ function renderLine(
   return (
     <Text key={lineKey} className={CODE_LINE_CLASSNAME} selectable>
       {gutter}
-      {line.map((token, i) => (
+      {line.map((token) => (
         <Text
-          key={`${lineKey}-${i}`}
+          key={`${lineKey}-${token.offset}`}
           style={{
             ...(token.color ? { color: token.color } : {}),
             ...decodeFontStyle(token.fontStyle),

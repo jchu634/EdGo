@@ -2,7 +2,15 @@ import "@/global.css";
 import { Ionicons } from "@expo/vector-icons";
 import { Stack, useGlobalSearchParams, useRouter } from "expo-router";
 import { NotePencilIcon } from "phosphor-react-native";
-import { Suspense, useCallback, useMemo, useState } from "react";
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useMemo,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -280,29 +288,103 @@ function AppNavigator() {
   );
 }
 
+class RootErrorBoundary extends Component<
+  { children: ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[RootErrorBoundary] Uncaught error:", error, info);
+  }
+
+  handleRetry = () => {
+    this.setState({ error: null });
+  };
+
+  render() {
+    if (this.state.error) {
+      return (
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+            backgroundColor: "#ffffff",
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 20,
+              fontWeight: "700",
+              marginBottom: 8,
+              color: "#111827",
+            }}
+          >
+            Something went wrong
+          </Text>
+          <Text
+            style={{
+              fontSize: 14,
+              color: "#4b5563",
+              textAlign: "center",
+              marginBottom: 20,
+            }}
+          >
+            {this.state.error.message || "An unexpected error occurred."}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={this.handleRetry}
+            style={{
+              backgroundColor: "#70069e",
+              paddingHorizontal: 20,
+              paddingVertical: 10,
+              borderRadius: 10,
+            }}
+          >
+            <Text style={{ color: "#ffffff", fontWeight: "600" }}>
+              Try again
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <Suspense fallback={<ActivityIndicator size="large" />}>
-        <DbProvider>
-          <KeyProvider>
-            <NotificationProvider>
-              <NetworkProvider>
-                <HighlighterProvider>
-                  <CourseLayoutProvider>
-                    <ModalProvider>
-                      <View style={{ flex: 1 }}>
-                        <OfflineBanner />
-                        <AppNavigator />
-                      </View>
-                    </ModalProvider>
-                  </CourseLayoutProvider>
-                </HighlighterProvider>
-              </NetworkProvider>
-            </NotificationProvider>
-          </KeyProvider>
-        </DbProvider>
-      </Suspense>
+      <RootErrorBoundary>
+        <Suspense fallback={<ActivityIndicator size="large" />}>
+          <DbProvider>
+            <KeyProvider>
+              <NotificationProvider>
+                <NetworkProvider>
+                  <HighlighterProvider>
+                    <CourseLayoutProvider>
+                      <ModalProvider>
+                        <View style={{ flex: 1 }}>
+                          <OfflineBanner />
+                          <AppNavigator />
+                        </View>
+                      </ModalProvider>
+                    </CourseLayoutProvider>
+                  </HighlighterProvider>
+                </NetworkProvider>
+              </NotificationProvider>
+            </KeyProvider>
+          </DbProvider>
+        </Suspense>
+      </RootErrorBoundary>
     </GestureHandlerRootView>
   );
 }

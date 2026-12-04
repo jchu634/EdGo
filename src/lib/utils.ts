@@ -6,7 +6,7 @@ export function escapeLike(str: string): string {
 }
 
 export function interruptFiber(
-  fiberRef: MutableRefObject<Fiber.Fiber<any, any> | null>,
+  fiberRef: MutableRefObject<Fiber.Fiber<unknown, unknown> | null>,
 ) {
   const fiber = fiberRef.current;
   if (!fiber) return;

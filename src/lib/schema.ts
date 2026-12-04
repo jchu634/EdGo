@@ -172,11 +172,10 @@ interface EdComment extends Schema.Struct.Type<typeof edCommentFields> {
   readonly comments: readonly EdComment[];
 }
 
-// eslint-disable-next-line @typescript-eslint/no-redeclare
 const EdComment = Schema.Struct({
   ...edCommentFields,
   comments: Schema.Array(
-    Schema.suspend((): Schema.Schema<EdComment> => EdComment),
+    Schema.suspend((): Schema.Codec<EdComment> => EdComment),
   ),
 });
 

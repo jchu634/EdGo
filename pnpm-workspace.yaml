@@ -18,3 +18,7 @@ minimumReleaseAgeExclude:
   - "@expo/ws-tunnel@2.1.0"
   - "@types/react@19.3.2"
 nodeLinker: hoisted
+patchedDependencies:
+  react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
+  react-native-shiki-engine@0.3.12: patches/react-native-shiki-engine@0.3.12.patch
+  react-native-turboxml@1.0.3: patches/react-native-turboxml@1.0.3.patch

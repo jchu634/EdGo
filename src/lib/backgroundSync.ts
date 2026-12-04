@@ -138,12 +138,9 @@ function defineBackgroundTask() {
           if (!(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
-          const wrote = await syncThreadsToDb(
-            db,
-            course.id,
-            response.threads as any,
-            { sessionEpoch },
-          );
+          const wrote = await syncThreadsToDb(db, course.id, response.threads, {
+            sessionEpoch,
+          });
           if (!wrote || !(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }

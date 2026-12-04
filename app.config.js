@@ -38,12 +38,8 @@ export default {
     [
       "expo-sqlite",
       {
-        enableFTS: true,
-        useSQLCipher: true,
-        android: {
-          enableFTS: false,
-          useSQLCipher: false,
-        },
+        enableFTS: false,
+        useSQLCipher: false,
       },
     ],
     "expo-secure-store",
@@ -100,6 +96,8 @@ export default {
       {
         android: {
           minSdkVersion: 30,
+          enableMinifyInReleaseBuilds: true,
+          enableShrinkResourcesInReleaseBuilds: true,
           extraProguardRules:
             "-keep class * extends androidx.room.RoomDatabase { <init>(); }",
         },

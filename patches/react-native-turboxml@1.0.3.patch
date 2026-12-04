@@ -1,7 +1,7 @@
-diff --git a/node_modules/react-native-turboxml/android/src/main/java/com/turboxml/TurboxmlModule.kt b/node_modules/react-native-turboxml/android/src/main/java/com/turboxml/TurboxmlModule.kt
+diff --git a/android/src/main/java/com/turboxml/TurboxmlModule.kt b/android/src/main/java/com/turboxml/TurboxmlModule.kt
 index b1d0cc0..9e91672 100644
---- a/node_modules/react-native-turboxml/android/src/main/java/com/turboxml/TurboxmlModule.kt
-+++ b/node_modules/react-native-turboxml/android/src/main/java/com/turboxml/TurboxmlModule.kt
+--- a/android/src/main/java/com/turboxml/TurboxmlModule.kt
++++ b/android/src/main/java/com/turboxml/TurboxmlModule.kt
 @@ -1,28 +1,18 @@
  package com.turboxml
  
@@ -170,10 +170,10 @@ index b1d0cc0..9e91672 100644
          is List<*> -> output.pushArray(toWritableArray(item))
          is Number -> output.pushDouble(item.toDouble())
          else -> output.pushString(item?.toString() ?: "")
-diff --git a/node_modules/react-native-turboxml/ios/XMLDictionaryParserDelegate.m b/node_modules/react-native-turboxml/ios/XMLDictionaryParserDelegate.m
+diff --git a/ios/XMLDictionaryParserDelegate.m b/ios/XMLDictionaryParserDelegate.m
 index 38ed5cf..cfa55ec 100644
---- a/node_modules/react-native-turboxml/ios/XMLDictionaryParserDelegate.m
-+++ b/node_modules/react-native-turboxml/ios/XMLDictionaryParserDelegate.m
+--- a/ios/XMLDictionaryParserDelegate.m
++++ b/ios/XMLDictionaryParserDelegate.m
 @@ -27,14 +27,23 @@
     namespaceURI:(NSString *)namespaceURI qualifiedName:(NSString *)qName
      attributes:(NSDictionary<NSString *, NSString *> *)attributeDict

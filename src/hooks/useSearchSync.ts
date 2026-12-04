@@ -11,7 +11,7 @@ export function useSearchSync(
   const db = useDb();
   const [isSearching, setIsSearching] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const fiberRef = useRef<Fiber.Fiber<any, any> | null>(null);
+  const fiberRef = useRef<Fiber.Fiber<unknown, unknown> | null>(null);
   const activeRequestIdRef = useRef<symbol | null>(null);
 
   const trimmed = (params?.query ?? "").trim();
@@ -29,7 +29,6 @@ export function useSearchSync(
     activeRequestIdRef.current = requestId;
 
     if (!isActive) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Searching State will not trigger cascading render
       setIsSearching(false);
       return;
     }

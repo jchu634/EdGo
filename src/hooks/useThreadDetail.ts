@@ -24,7 +24,7 @@ export function useThreadDetail(
   const [data, setData] = useState<ThreadDetailData | null>(null);
   const [loading, setLoading] = useState(true);
   const [trackedKey, setTrackedKey] = useState<string | null>(null);
-  const fiberRef = useRef<Fiber.Fiber<any, any> | null>(null);
+  const fiberRef = useRef<Fiber.Fiber<unknown, unknown> | null>(null);
 
   const { row: threadRow, loaded: rowLoaded } = useThreadRow(
     courseId,
@@ -65,7 +65,6 @@ export function useThreadDetail(
     if (!rowLoaded) return;
 
     if (isHidden) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- terminal state: hidden threads skip the async load, so loading is complete
       setLoading(false);
       return;
     }

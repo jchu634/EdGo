@@ -37,25 +37,27 @@ export function useRecentThreads(
   const perCourseLimit = Math.min(limit, 15);
 
   useEffect(() => {
-    if (!courses || courses.length === 0) {
+    const courseIds = courseKey
+      ? courseKey.split(",").map((id) => Number(id))
+      : [];
+    if (courseIds.length === 0) {
       return;
     }
     let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Loading State will not trigger cascading render
     setLoading(true);
 
     const sessionEpoch = getThreadWriteSessionEpoch();
     Promise.all(
-      courses.map((course) =>
+      courseIds.map((courseId) =>
         Effect.runPromise(
-          fetchThreadsFromApi(course.id, {
+          fetchThreadsFromApi(courseId, {
             sort: "new",
             limit: perCourseLimit,
           }),
         )
           .then((response) => {
             if (response?.threads?.length) {
-              return syncThreadsToDb(db, course.id, response.threads as any[], {
+              return syncThreadsToDb(db, courseId, response.threads, {
                 sessionEpoch,
               });
             }
@@ -64,14 +66,14 @@ export function useRecentThreads(
             if (isThreadAccessError(err)) {
               console.warn(
                 "[useRecentThreads] Skipping inaccessible course:",
-                course.id,
+                courseId,
                 err instanceof Error ? err.message : err,
               );
               return;
             }
             console.error(
               "[useRecentThreads] Failed to sync course:",
-              course.id,
+              courseId,
               err,
             );
           }),
@@ -86,7 +88,6 @@ export function useRecentThreads(
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- dedupe by course IDs so equivalent sets don't refetch
   }, [db, courseKey, perCourseLimit]);
 
   return {
