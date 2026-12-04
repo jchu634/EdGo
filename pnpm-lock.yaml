@@ -188,7 +188,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  react-native-enriched-markdown@1.2.0: f5cee8e0b093c16f9fa76ba030a1f48c99694778f8b26e1ddb8d9a3ee57a5db6
+  react-native-enriched-markdown@1.2.0: 706f16ca2b36401c9240e87c17a2b605eded9a280e549465ff1feb1bdeeea513
   react-native-shiki-engine@0.3.12: 60eef4467cf6fb9e084851f956ecd2f49924d4583041226386e8dad5cae3632c
   react-native-turboxml@1.0.3: dd130e33a8846cfefcf1faf412e0f1fb8f68131aca260b5c982b81548aca9feb
 
@@ -199,9 +199,6 @@ importers:
       '@expo-google-fonts/intel-one-mono':
         specifier: ^0.4.0
         version: 0.4.0
-      '@expo-google-fonts/pt-serif':
-        specifier: ^0.4.1
-        version: 0.4.1
       '@expo-google-fonts/rokkitt':
         specifier: ^0.4.2
         version: 0.4.2
@@ -309,7 +306,7 @@ importers:
         version: 0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.2)(react@19.3.0)(supports-color@8.1.1)
       react-native-enriched-markdown:
         specifier: 1.2.0
-        version: 1.2.0(patch_hash=f5cee8e0b093c16f9fa76ba030a1f48c99694778f8b26e1ddb8d9a3ee57a5db6)(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.2)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+        version: 1.2.0(patch_hash=706f16ca2b36401c9240e87c17a2b605eded9a280e549465ff1feb1bdeeea513)(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.2)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       react-native-gesture-handler:
         specifier: ~3.3.0
         version: 3.3.0(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.2)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -866,9 +863,6 @@ packages:
 
   '@expo-google-fonts/material-symbols@0.4.38':
     resolution: {integrity: sha512-IJkBtN1o8u9BW5fvSii1MyHPQ7Q0HxbWcVBvOrOzgMLpVtZw7R2w94wBTVR7kZwv3w1JNTESMmLA5Sqn1+Z36A==}
-
-  '@expo-google-fonts/pt-serif@0.4.1':
-    resolution: {integrity: sha512-XziSzDDcyNvNehbsGMFw06SfC46GQf5Or4nH4XX8PEVTl+HI3xKKDmgGeatL37LAdEeEJ8xg2TTYKFE8FdPcOQ==}
 
   '@expo-google-fonts/rokkitt@0.4.2':
     resolution: {integrity: sha512-Qow/T158xm1ESDzyIcJ4LFHFenq989oh9xVedZsrrVOBahgd7ppouP8H4jd0oA2jEvil5avamxBvmCXz3SDWDQ==}
@@ -4544,8 +4538,6 @@ snapshots:
 
   '@expo-google-fonts/material-symbols@0.4.38': {}
 
-  '@expo-google-fonts/pt-serif@0.4.1': {}
-
   '@expo-google-fonts/rokkitt@0.4.2': {}
 
   '@expo/cli@58.1.22(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-constants@58.0.16)(expo-font@58.0.12)(expo-router@58.0.33)(expo@58.1.0)(react-dom@19.2.3(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.2)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3)':
@@ -7480,7 +7472,7 @@ snapshots:
       react-native-reanimated: 4.7.1(react-native-worklets@0.13.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.2)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.2)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       use-latest-callback: 0.2.6(react@19.3.0)
 
-  react-native-enriched-markdown@1.2.0(patch_hash=f5cee8e0b093c16f9fa76ba030a1f48c99694778f8b26e1ddb8d9a3ee57a5db6)(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.2)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
+  react-native-enriched-markdown@1.2.0(patch_hash=706f16ca2b36401c9240e87c17a2b605eded9a280e549465ff1feb1bdeeea513)(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.2)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.2)(react@19.3.0)(supports-color@8.1.1)

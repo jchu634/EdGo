@@ -9,16 +9,18 @@ test("useThreadsSync triggers fresh API sync and resets pagination when category
   const syncCalls = [];
   let nextResult = { threadCount: 0, nextOffset: 0, endOfPages: true };
 
-  const fakeDb = { tag: "db-1" };
+  const fakeRuntime = {
+    runFork: (program) => Effect.runFork(program),
+  };
   const utils = loadTsModule("src/lib/utils.ts");
   const { useThreadsSync } = loadTsModule("src/hooks/useThreadsSync.ts", {
     react: React,
     "@/src/lib/utils": utils,
-    "@/src/providers/dbProvider": { useDb: () => fakeDb },
+    "@/src/lib/effect/runtime": { useAppRuntime: () => fakeRuntime },
     "@/src/lib/widgets": { refreshAndroidWidgets: () => {} },
     "@/src/lib/threads": {
-      syncPageProgram: (db, courseId, category, offset) => {
-        syncCalls.push({ db, courseId, category, offset });
+      syncPageProgram: (courseId, category, offset) => {
+        syncCalls.push({ courseId, category, offset });
         return Effect.succeed(nextResult);
       },
     },
@@ -42,7 +44,6 @@ test("useThreadsSync triggers fresh API sync and resets pagination when category
 
     assert.equal(syncCalls.length, 1);
     assert.deepEqual(syncCalls[0], {
-      db: fakeDb,
       courseId: 101,
       category: "General",
       offset: 0,
@@ -63,7 +64,6 @@ test("useThreadsSync triggers fresh API sync and resets pagination when category
 
     assert.equal(syncCalls.length, 2);
     assert.deepEqual(syncCalls[1], {
-      db: fakeDb,
       courseId: 101,
       category: "Assignments",
       offset: 0,
@@ -88,7 +88,6 @@ test("useThreadsSync triggers fresh API sync and resets pagination when category
     });
     assert.equal(syncCalls.length, 4);
     assert.deepEqual(syncCalls[3], {
-      db: fakeDb,
       courseId: 202,
       category: undefined,
       offset: 0,

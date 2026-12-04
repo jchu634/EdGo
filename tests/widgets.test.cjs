@@ -322,14 +322,24 @@ test("KeyProvider setApiKey unconditionally clears native widget session and fai
           },
         };
       }
+      if (id === "@/src/lib/effect/runtime") {
+        return { useOptionalAppRuntime: () => null };
+      }
+      if (id === "@/src/lib/effect/session") {
+        return {
+          SessionService: { use: () => null },
+          setLiveSessionApiKey: () => 0,
+          invalidateLiveSession: () => 1,
+        };
+      }
+      if (id === "@/src/lib/effect/threadStore") {
+        return { ThreadStore: { use: () => null } };
+      }
       if (id === "@/src/lib/threadDetailStore") {
         return {
           clearParsedXmlCache: () => {},
           clearThreadDetailsCache: async () => {},
         };
-      }
-      if (id === "@/src/lib/threads") {
-        return { invalidateThreadWriteSession: async () => {} };
       }
       if (id === "@/src/lib/widgets") {
         return {
@@ -464,18 +474,27 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
           setPendingWidgetSessionReset: () => {},
         };
       }
+      if (id === "@/src/lib/effect/runtime") {
+        return { useOptionalAppRuntime: () => null };
+      }
+      if (id === "@/src/lib/effect/session") {
+        return {
+          SessionService: { use: () => null },
+          setLiveSessionApiKey: () => 0,
+          invalidateLiveSession: () => {
+            calls.invalidateThreadWriteSession += 1;
+            return 1;
+          },
+        };
+      }
+      if (id === "@/src/lib/effect/threadStore") {
+        return { ThreadStore: { use: () => null } };
+      }
       if (id === "@/src/lib/threadDetailStore") {
         return {
           clearParsedXmlCache: () => {},
           clearThreadDetailsCache: async () => {
             calls.clearThreadDetailsCache += 1;
-          },
-        };
-      }
-      if (id === "@/src/lib/threads") {
-        return {
-          invalidateThreadWriteSession: async () => {
-            calls.invalidateThreadWriteSession += 1;
           },
         };
       }

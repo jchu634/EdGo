@@ -19,7 +19,7 @@ type Db = ExpoSQLiteAsyncDatabase;
 
 export type { Db };
 
-const DbContext = createContext<Db | null>(null);
+export const DbContext = createContext<Db | null>(null);
 
 export function useDb() {
   const db = useContext(DbContext);

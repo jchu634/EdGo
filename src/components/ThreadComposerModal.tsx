@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import {
   FloppyDiskIcon,
   PaperPlaneTiltIcon,
@@ -67,13 +66,14 @@ import {
   redoEditorHistory,
   undoEditorHistory,
 } from "@/src/lib/editorHistory";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
 import {
   DEFAULT_NETWORK_RETRIES,
   editThread,
   type PostThreadParams,
   type PostThreadResponseThreadT,
   postThread,
-  submitWithDraftFallback,
+  submitWithDraftFallbackEffect,
   syncCreatedThreadToDb,
   syncEditedThreadToDb,
 } from "@/src/lib/mutations";
@@ -83,11 +83,9 @@ import {
   getCachedCourse,
   getCachedCourseRole,
   isStaffRole,
-  settings,
 } from "@/src/lib/storage";
 import type { ThreadDetail } from "@/src/lib/thread-detail";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
-import { useDb } from "@/src/providers/dbProvider";
 import { useDialog } from "@/src/providers/modalProvider";
 import { useNetwork } from "@/src/providers/networkProvider";
 
@@ -129,7 +127,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
   const { height: windowHeight } = useWindowDimensions();
   const { theme } = useUniwind();
   const isDark = theme === "dark";
-  const db = useDb();
+  const runtime = useAppRuntime();
   const { showDialog } = useDialog();
   const { isOnline } = useNetwork();
   const { isWide } = useCourseLayout();
@@ -327,7 +325,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     discussionSettings?.category_unselected,
     categories,
     staff,
-    experimentalWysiwyg,
   ]);
 
   const hasEditDiff = useMemo(() => {
@@ -671,19 +668,20 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     setErrorMessage(null);
 
     try {
-      const outcome = await submitWithDraftFallback(
-        async () => {
-          if (mode === "create") {
-            return await Effect.runPromise(postThread(courseId, payload));
-          }
-          if (!existingThread) {
-            throw new Error("Missing thread to edit.");
-          }
-          return await Effect.runPromise(
-            editThread(existingThread.id, payload),
-          );
-        },
-        {
+      let mutationEffect:
+        | ReturnType<typeof postThread>
+        | ReturnType<typeof editThread>;
+      if (mode === "create") {
+        mutationEffect = postThread(courseId, payload);
+      } else {
+        if (!existingThread) {
+          throw new Error("Missing thread to edit.");
+        }
+        mutationEffect = editThread(existingThread.id, payload);
+      }
+
+      const outcome = await runtime.runPromise(
+        submitWithDraftFallbackEffect(mutationEffect, {
           draft: draftSnapshot,
           maxRetries: DEFAULT_NETWORK_RETRIES,
           onRetry: (attempt) => {
@@ -725,22 +723,22 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
               }
             }
           },
-        },
+        }),
       );
 
       if (outcome.status === "succeeded") {
         if (mode === "create") {
-          await syncCreatedThreadToDb(
-            db,
-            courseId,
-            outcome.result.thread,
-          ).catch((err) => {
-            console.warn("[ThreadComposer] local DB sync failed:", err);
-          });
+          await runtime
+            .runPromise(syncCreatedThreadToDb(courseId, outcome.result.thread))
+            .catch((err) => {
+              console.warn("[ThreadComposer] local DB sync failed:", err);
+            });
         } else {
-          await syncEditedThreadToDb(db, outcome.result.thread).catch((err) => {
-            console.warn("[ThreadComposer] local DB update failed:", err);
-          });
+          await runtime
+            .runPromise(syncEditedThreadToDb(outcome.result.thread))
+            .catch((err) => {
+              console.warn("[ThreadComposer] local DB update failed:", err);
+            });
         }
         submittedRef.current = true;
         onSuccess(outcome.result.thread);
@@ -1257,7 +1255,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
               activeFormats={activeFormats}
               viewMode={editorViewMode}
               onChangeViewMode={setEditorViewMode}
-              experimentalWysiwyg={experimentalWysiwyg}
               allowSplitView={isWide}
               canUndo={canUndo}
               canRedo={canRedo}
@@ -1279,7 +1276,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
               courseId={courseId}
               viewMode={editorViewMode}
               onChangeViewMode={setEditorViewMode}
-              experimentalWysiwyg={experimentalWysiwyg}
               allowSplitView={isWide}
               hideToolbar
               onChangeValue={handleBodyChange}

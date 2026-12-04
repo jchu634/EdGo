@@ -43,6 +43,13 @@ import {
 import { Uniwind } from "uniwind";
 import { threadsTable } from "@/src/db/schema";
 import { clearAllDrafts } from "@/src/lib/drafts";
+import { useOptionalAppRuntime } from "@/src/lib/effect/runtime";
+import {
+  invalidateLiveSession,
+  SessionService,
+  setLiveSessionApiKey,
+} from "@/src/lib/effect/session";
+import { ThreadStore } from "@/src/lib/effect/threadStore";
 import {
   clearCourseCache,
   clearLastNotifiedTimestamp,
@@ -59,7 +66,6 @@ import {
   clearParsedXmlCache,
   clearThreadDetailsCache,
 } from "@/src/lib/threadDetailStore";
-import { invalidateThreadWriteSession } from "@/src/lib/threads";
 import {
   clearAndroidWidgetSession,
   reconcileLastNotifiedTimestamp,
@@ -85,6 +91,7 @@ export function useApiKey() {
 
 export function KeyProvider({ children }: { children: React.ReactNode }) {
   const db = useOptionalDb();
+  const runtime = useOptionalAppRuntime();
   const [apiKey, setApiKeyState] = useState<string | null>(null);
   const [keyLoaded, setKeyLoaded] = useState(false);
   const [storageLoaded, setStorageLoaded] = useState(false);
@@ -146,6 +153,12 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
           }
         }
         reconcileLastNotifiedTimestamp();
+        setLiveSessionApiKey(key);
+        if (runtime) {
+          void runtime.runPromise(
+            SessionService.use((session) => session.setApiKey(key)),
+          );
+        }
         if (key) {
           syncWidgetConfig(undefined, { refresh: true });
         }
@@ -158,25 +171,34 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
         setStorageLoaded(true);
         setKeyLoaded(true);
       });
-  }, []);
+  }, [runtime]);
 
-  const handleSetApiKey = useCallback(async (key: string) => {
-    // Always clear any prior native widget session before storing a new key so sign-in
-    // fails closed even if a previous sign-out could not persist any reset marker.
-    if (!clearAndroidWidgetSession()) {
-      throw new Error(
-        "Failed to clear previous session widget data before sign-in",
-      );
-    }
-    try {
-      setPendingWidgetSessionReset(false);
-    } catch {
-      // Storage may not be initialized yet
-    }
-    await setStoredApiKey(key);
-    setApiKeyState(key);
-    syncWidgetConfig(undefined, { refresh: true });
-  }, []);
+  const handleSetApiKey = useCallback(
+    async (key: string) => {
+      // Always clear any prior native widget session before storing a new key so sign-in
+      // fails closed even if a previous sign-out could not persist any reset marker.
+      if (!clearAndroidWidgetSession()) {
+        throw new Error(
+          "Failed to clear previous session widget data before sign-in",
+        );
+      }
+      try {
+        setPendingWidgetSessionReset(false);
+      } catch {
+        // Storage may not be initialized yet
+      }
+      await setStoredApiKey(key);
+      setLiveSessionApiKey(key);
+      if (runtime) {
+        await runtime.runPromise(
+          SessionService.use((session) => session.setApiKey(key)),
+        );
+      }
+      setApiKeyState(key);
+      syncWidgetConfig(undefined, { refresh: true });
+    },
+    [runtime],
+  );
 
   const handleClearApiKey = useCallback(async () => {
     try {
@@ -185,8 +207,14 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
       // Storage may not be initialized yet
     }
     await clearStoredApiKey();
-    await invalidateThreadWriteSession();
-    if (db) {
+    invalidateLiveSession();
+    if (runtime) {
+      try {
+        await runtime.runPromise(ThreadStore.use((store) => store.clearAll()));
+      } catch (err) {
+        console.error("[KeyProvider] Failed to clear thread store:", err);
+      }
+    } else if (db) {
       try {
         await db.delete(threadsTable);
       } catch (err) {
@@ -225,7 +253,7 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Storage may not be initialized yet
     }
-  }, [db]);
+  }, [db, runtime]);
 
   const contextValue = useMemo(
     () => ({

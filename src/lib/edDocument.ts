@@ -331,7 +331,7 @@ function parseInlineMarkdownToXml(text: string): string {
   const len = text.length;
 
   while (i < len) {
-    // Escaped markdown punctuation (including escapes emitted by EnrichedMarkdownTextInput)
+    // Escaped markdown punctuation
     if (
       text[i] === "\\" &&
       i + 1 < len &&

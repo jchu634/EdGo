@@ -2,6 +2,7 @@ import { Effect, type Fiber } from "effect";
 import { useGlobalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type CodeRunResultT, runCode } from "@/src/lib/codeRunner";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
 import { interruptFiber } from "@/src/lib/utils";
 
 interface UseCodeRunnerOptions {
@@ -19,6 +20,7 @@ export function useCodeRunner({
   enabled,
   logLabel = "Code run failed:",
 }: UseCodeRunnerOptions) {
+  const runtime = useAppRuntime();
   const [runResult, setRunResult] = useState<CodeRunResultT | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -78,11 +80,11 @@ export function useCodeRunner({
         }),
       ),
     );
-    fiber = Effect.runFork(program);
+    fiber = runtime.runFork(program);
     if (!completedDuringFork) {
       runFiberRef.current = fiber;
     }
-  }, [effectiveCourseId, enabled, getCode, lang, logLabel]);
+  }, [runtime, effectiveCourseId, enabled, getCode, lang, logLabel]);
 
   const clearOutput = useCallback(() => {
     setRunResult(null);

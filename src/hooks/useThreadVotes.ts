@@ -1,7 +1,8 @@
-import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { useState } from "react";
-import { threadsTable } from "@/src/db/schema";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
+import { SessionService } from "@/src/lib/effect/session";
+import { ThreadStore } from "@/src/lib/effect/threadStore";
 import type { ThreadDetail } from "@/src/lib/thread-detail";
 import {
   starThread,
@@ -11,7 +12,6 @@ import {
   upvoteComment,
   upvoteThread,
 } from "@/src/lib/threads";
-import type { Db } from "@/src/providers/dbProvider";
 
 export interface VoteState {
   isStarred: boolean;
@@ -55,11 +55,8 @@ const EMPTY_VOTE_STATE: VoteState = {
   commentVoteCounts: new Map(),
 };
 
-export function useThreadVotes(
-  thread: ThreadDetail | null,
-  db: Db,
-  readOnly = false,
-) {
+export function useThreadVotes(thread: ThreadDetail | null, readOnly = false) {
+  const runtime = useAppRuntime();
   const [state, setState] = useState<VoteState>(EMPTY_VOTE_STATE);
   const [trackedThread, setTrackedThread] = useState<ThreadDetail | null>(null);
 
@@ -73,12 +70,17 @@ export function useThreadVotes(
     const next = !state.isStarred;
     const prevStarred = state.isStarred;
     const prevCount = state.starCount;
+    const nextCount = prevCount + (next ? 1 : -1);
     setState((s) => ({
       ...s,
       isStarred: next,
       starCount: s.starCount + (next ? 1 : -1),
     }));
     const program = Effect.gen(function* () {
+      const session = yield* SessionService;
+      const store = yield* ThreadStore;
+      const sessionEpoch = yield* session.getSessionEpoch();
+
       yield* (next ? starThread : unstarThread)(thread.id).pipe(
         Effect.tapError((err) =>
           Effect.sync(() => {
@@ -94,26 +96,19 @@ export function useThreadVotes(
           }),
         ),
       );
-      yield* Effect.tryPromise({
-        try: () =>
-          db
-            .update(threadsTable)
-            .set({
-              isStarred: next,
-              starCount: next ? prevCount + 1 : prevCount - 1,
-            })
-            .where(eq(threadsTable.id, thread.id)),
-        catch: (e) => new Error(`DB star update failed: ${String(e)}`),
-      }).pipe(
-        Effect.tapError((err) =>
-          Effect.logError(
-            `[Star] local DB persist failed for ${thread.id}:`,
-            err,
+
+      yield* store
+        .updateThreadStar(thread.id, next, nextCount, { sessionEpoch })
+        .pipe(
+          Effect.tapError((err) =>
+            Effect.logError(
+              `[Star] local DB persist failed for ${thread.id}:`,
+              err,
+            ),
           ),
-        ),
-      );
+        );
     }).pipe(Effect.ignore);
-    Effect.runFork(program);
+    runtime.runFork(program);
   }
 
   function toggleVote() {
@@ -121,12 +116,17 @@ export function useThreadVotes(
     const next = !state.isVoted;
     const prevVoted = state.isVoted;
     const prevCount = state.voteCount;
+    const nextCount = prevCount + (next ? 1 : -1);
     setState((s) => ({
       ...s,
       isVoted: next,
       voteCount: s.voteCount + (next ? 1 : -1),
     }));
     const program = Effect.gen(function* () {
+      const session = yield* SessionService;
+      const store = yield* ThreadStore;
+      const sessionEpoch = yield* session.getSessionEpoch();
+
       yield* (next ? upvoteThread : unvoteThread)(thread.id).pipe(
         Effect.tapError((err) =>
           Effect.sync(() => {
@@ -142,31 +142,28 @@ export function useThreadVotes(
           }),
         ),
       );
-      yield* Effect.tryPromise({
-        try: () =>
-          db
-            .update(threadsTable)
-            .set({
-              isVoted: next,
-              voteCount: next ? prevCount + 1 : prevCount - 1,
-            })
-            .where(eq(threadsTable.id, thread.id)),
-        catch: (e) => new Error(`DB vote update failed: ${String(e)}`),
-      }).pipe(
-        Effect.tapError((err) =>
-          Effect.logError(
-            `[Vote] local DB persist failed for ${thread.id}:`,
-            err,
+
+      yield* store
+        .updateThreadVote(thread.id, next, nextCount, { sessionEpoch })
+        .pipe(
+          Effect.tapError((err) =>
+            Effect.logError(
+              `[Vote] local DB persist failed for ${thread.id}:`,
+              err,
+            ),
           ),
-        ),
-      );
+        );
     }).pipe(Effect.ignore);
-    Effect.runFork(program);
+    runtime.runFork(program);
   }
 
   function toggleCommentVote(commentId: number, currentVoted: boolean) {
     if (readOnly) return;
     const next = !currentVoted;
+    const prevCount = state.commentVoteCounts.get(commentId) ?? 0;
+    const nextCount = prevCount + (next ? 1 : -1);
+    const threadId = thread?.id ?? null;
+
     setState((s) => {
       const commentVotes = new Map(s.commentVotes);
       commentVotes.set(commentId, next);
@@ -177,28 +174,49 @@ export function useThreadVotes(
       );
       return { ...s, commentVotes, commentVoteCounts };
     });
-    const program = (next ? upvoteComment : unvoteComment)(commentId).pipe(
-      Effect.tapError((err) =>
-        Effect.sync(() => {
-          console.error(
-            `[Vote] failed to ${next ? "upvote" : "unvote"} comment ${commentId}:`,
-            err,
-          );
-          setState((s) => {
-            const commentVotes = new Map(s.commentVotes);
-            commentVotes.set(commentId, !next);
-            const commentVoteCounts = new Map(s.commentVoteCounts);
-            commentVoteCounts.set(
-              commentId,
-              (commentVoteCounts.get(commentId) ?? 0) + (next ? -1 : 1),
+
+    const program = Effect.gen(function* () {
+      const session = yield* SessionService;
+      const store = yield* ThreadStore;
+      const sessionEpoch = yield* session.getSessionEpoch();
+
+      yield* (next ? upvoteComment : unvoteComment)(commentId).pipe(
+        Effect.tapError((err) =>
+          Effect.sync(() => {
+            console.error(
+              `[Vote] failed to ${next ? "upvote" : "unvote"} comment ${commentId}:`,
+              err,
             );
-            return { ...s, commentVotes, commentVoteCounts };
-          });
-        }),
-      ),
-      Effect.ignore,
-    );
-    Effect.runFork(program);
+            setState((s) => {
+              const commentVotes = new Map(s.commentVotes);
+              commentVotes.set(commentId, !next);
+              const commentVoteCounts = new Map(s.commentVoteCounts);
+              commentVoteCounts.set(
+                commentId,
+                (commentVoteCounts.get(commentId) ?? 0) + (next ? -1 : 1),
+              );
+              return { ...s, commentVotes, commentVoteCounts };
+            });
+          }),
+        ),
+      );
+
+      if (threadId !== null) {
+        yield* store
+          .updateCommentVote(threadId, commentId, next, nextCount, {
+            sessionEpoch,
+          })
+          .pipe(
+            Effect.tapError((err) =>
+              Effect.logError(
+                `[Vote] local DB persist failed for comment ${commentId}:`,
+                err,
+              ),
+            ),
+          );
+      }
+    }).pipe(Effect.ignore);
+    runtime.runFork(program);
   }
 
   return {

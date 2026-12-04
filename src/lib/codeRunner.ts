@@ -1,12 +1,8 @@
 import { Effect, Schema } from "effect";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-} from "effect/http";
 import type { TextStyle } from "react-native";
-import { getApiKey, settings } from "@/src/lib/storage";
+import { EdApiClient } from "@/src/lib/effect/edApiClient";
+import type { EdApiFailure } from "@/src/lib/effect/errors";
+import { settings } from "@/src/lib/storage";
 
 export const LANG_TO_READABLE_LANG: Record<string, string> = {
   x86: "x86",
@@ -84,10 +80,6 @@ export function decodeFontStyle(fontStyle?: number): TextStyle {
       : {}),
   };
 }
-
-const CodeRunReceiptResponse = Schema.Struct({
-  ticket: Schema.String,
-});
 
 const CodeRunResult = Schema.Struct({
   stdout: Schema.String,
@@ -229,16 +221,15 @@ export function isLangRunnable(lang: string | undefined): boolean {
   return Boolean(config && config.run_command.length > 0);
 }
 
-const getApiKeyEffect = Effect.tryPromise({
-  try: () => getApiKey(),
-  catch: (error) => new Error(`Failed to read API key: ${String(error)}`),
-}).pipe(
-  Effect.flatMap((apiKey) =>
-    apiKey ? Effect.succeed(apiKey) : Effect.fail(new Error("Missing API Key")),
-  ),
-);
-
-function submitCodeRun(courseId: number, code: string, lang: string) {
+function submitCodeRun(
+  courseId: number,
+  code: string,
+  lang: string,
+): Effect.Effect<
+  { readonly ticket: string },
+  Error | EdApiFailure,
+  EdApiClient
+> {
   return Effect.gen(function* () {
     const config = LANG_RUN_CONFIG[lang];
     if (!config?.run_command) {
@@ -246,37 +237,22 @@ function submitCodeRun(courseId: number, code: string, lang: string) {
         new Error(`Running "${lang}" snippets is not supported.`),
       );
     }
-    const apiKey = yield* getApiKeyEffect;
-    const client = yield* HttpClient.HttpClient;
+    const api = yield* EdApiClient;
     const fileName = config.file_name ?? `main.${lang}`;
-
-    const request = yield* HttpClientRequest.bodyJson(
-      HttpClientRequest.post(
-        `https://edstem.org/api/courses/${courseId}/snippets/run`,
-      ).pipe(
-        HttpClientRequest.bearerToken(apiKey),
-        HttpClientRequest.acceptJson,
-      ),
-      {
-        snippet: {
-          type: "code",
-          run_command: config.run_command,
-          ...(config.build_command
-            ? { build_command: config.build_command }
-            : {}),
-          files: {
-            [fileName]: code,
-          },
-          dump_files: true,
+    return yield* api.submitCodeRun(courseId, {
+      snippet: {
+        type: "code",
+        run_command: config.run_command,
+        ...(config.build_command
+          ? { build_command: config.build_command }
+          : {}),
+        files: {
+          [fileName]: code,
         },
+        dump_files: true,
       },
-    );
-
-    const response = yield* client.execute(request);
-    return yield* HttpClientResponse.schemaBodyJson(CodeRunReceiptResponse)(
-      response,
-    );
-  }).pipe(Effect.provide(FetchHttpClient.layer));
+    });
+  });
 }
 
 type MsgTypes =
@@ -290,7 +266,6 @@ function streamCodeRunResult(ticket: string) {
   return Effect.tryPromise({
     try: (signal: AbortSignal) =>
       new Promise<CodeRunResultT>((resolve, reject) => {
-        // Fail clearly if no region (or no settings store) is available
         const region = settings?.getString("user.default_region");
         if (!region) {
           reject(
@@ -301,7 +276,6 @@ function streamCodeRunResult(ticket: string) {
           return;
         }
 
-        // Ticket acts as OTP
         const socket = new WebSocket(
           `wss://sahara.${region}.edstem.org/run?ticket=${ticket}`,
         );
@@ -309,8 +283,6 @@ function streamCodeRunResult(ticket: string) {
         let stdout = "";
         let stderr = "";
         let exitCode = 0;
-        // Guard against the promise being settled more than once across
-        // run_exit / onerror / onclose / abort handlers.
         let settled = false;
         const settleOnce = (action: () => void) => {
           if (settled) return;
@@ -343,7 +315,6 @@ function streamCodeRunResult(ticket: string) {
           }
           switch (msg.type) {
             case "run_frame": {
-              // data: { type: "stdout" | "stderr", data: "<base64>" }
               try {
                 const frame = Schema.decodeUnknownSync(RunFrameData)(msg.data);
                 const text = decodeB64(frame.data);
@@ -384,7 +355,6 @@ function streamCodeRunResult(ticket: string) {
               });
               return;
             }
-            // Ignore status_created, status_built, dump_files as they are not necessary
           }
         };
 
@@ -413,8 +383,12 @@ function streamCodeRunResult(ticket: string) {
   });
 }
 
-/** Runs code end-to-end: submit, then stream the result. */
-export function runCode(courseId: number, code: string, lang: string) {
+/** Runs code end-to-end: submit via EdApiClient, then stream the result. */
+export function runCode(
+  courseId: number,
+  code: string,
+  lang: string,
+): Effect.Effect<CodeRunResultT, Error | EdApiFailure, EdApiClient> {
   return Effect.gen(function* () {
     const { ticket } = yield* submitCodeRun(courseId, code, lang);
     return yield* streamCodeRunResult(ticket);

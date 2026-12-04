@@ -1,14 +1,14 @@
 import { Effect, type Fiber } from "effect";
 import { useEffect, useRef, useState } from "react";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
 import { searchAndSyncThreads } from "@/src/lib/threads";
 import { interruptFiber } from "@/src/lib/utils";
-import { useDb } from "@/src/providers/dbProvider";
 
 export function useSearchSync(
   courseId: number,
   params: { query: string; sort: string } | null,
 ) {
-  const db = useDb();
+  const runtime = useAppRuntime();
   const [isSearching, setIsSearching] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fiberRef = useRef<Fiber.Fiber<unknown, unknown> | null>(null);
@@ -37,7 +37,7 @@ export function useSearchSync(
     debounceRef.current = setTimeout(() => {
       debounceRef.current = null;
 
-      const program = searchAndSyncThreads(db, courseId, trimmed, {
+      const program = searchAndSyncThreads(courseId, trimmed, {
         sort,
       }).pipe(
         Effect.tapError((err) =>
@@ -51,7 +51,7 @@ export function useSearchSync(
           }),
         ),
       );
-      fiberRef.current = Effect.runFork(program);
+      fiberRef.current = runtime.runFork(program);
     }, 400);
 
     return () => {
@@ -61,7 +61,7 @@ export function useSearchSync(
       if (debounceRef.current) clearTimeout(debounceRef.current);
       interruptFiber(fiberRef);
     };
-  }, [courseId, trimmed, sort, db, isActive]);
+  }, [courseId, trimmed, sort, runtime, isActive]);
 
   return {
     isSearching: isActive && isSearching,

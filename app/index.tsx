@@ -1,10 +1,4 @@
-import { Duration, Effect, Fiber, Schedule, type Schema } from "effect";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-} from "effect/http";
+import { Effect, Fiber, type Schema } from "effect";
 import { useRouter } from "expo-router";
 import { CaretDownIcon, CaretRightIcon } from "phosphor-react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -13,11 +7,12 @@ import { useMMKVBoolean } from "react-native-mmkv";
 import { useUniwind } from "uniwind";
 import RecentThreadCard from "@/src/components/RecentThreadCard";
 import { useRecentThreads } from "@/src/hooks/useRecentThreads";
-import { type Course, RegionResponse, UserResponse } from "@/src/lib/schema";
+import { EdApiClient } from "@/src/lib/effect/edApiClient";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
+import type { Course } from "@/src/lib/schema";
 import {
   cacheCourseRoles,
   cacheCourses,
-  getApiKey,
   getCachedCourses,
   setCurrentUser,
   settings,
@@ -36,53 +31,16 @@ type CourseListItem =
   | { kind: "course"; course: Schema.Schema.Type<typeof Course> }
   | { kind: "archivedHeader"; count: number };
 
-const fetchCourses = () =>
-  Effect.gen(function* () {
-    const apiKey = yield* Effect.promise(() => getApiKey());
-    if (!apiKey) {
-      return yield* Effect.fail(new Error("Missing API Key"));
-    }
-    const client = yield* HttpClient.HttpClient;
-    const request = HttpClientRequest.get(`https://edstem.org/api/user`).pipe(
-      HttpClientRequest.bearerToken(apiKey),
-      HttpClientRequest.acceptJson,
-    );
-
-    const response = yield* client.execute(request);
-    return yield* HttpClientResponse.schemaBodyJson(UserResponse)(response);
-  }).pipe(Effect.provide(FetchHttpClient.layer));
-
 const loadRegion = () =>
-  Effect.gen(function* () {
-    const apiKey = yield* Effect.promise(() => getApiKey());
-
-    if (!apiKey) {
-      return yield* Effect.fail(new Error("Missing API Key"));
-    }
-
-    const client = yield* HttpClient.HttpClient;
-
-    const request = HttpClientRequest.get("https://edstem.org/api/region").pipe(
-      HttpClientRequest.bearerToken(apiKey),
-      HttpClientRequest.acceptJson,
-    );
-
-    const region = yield* Effect.gen(function* () {
-      const response = yield* client.execute(request);
-      return yield* HttpClientResponse.schemaBodyJson(RegionResponse)(response);
-    }).pipe(
-      Effect.retry({
-        schedule: Schedule.exponential(Duration.seconds(1)),
-        times: 5,
+  EdApiClient.use((api) =>
+    api.getRegion({ requireAuth: true, retry: true }),
+  ).pipe(
+    Effect.tap((region) =>
+      Effect.sync(() => {
+        settings?.set("user.default_region", region.default_region);
+        settings?.set("user.country_code", region.country_code);
       }),
-    );
-
-    yield* Effect.sync(() => {
-      settings?.set("user.default_region", region.default_region);
-      settings?.set("user.country_code", region.country_code);
-    });
-  }).pipe(
-    Effect.provide(FetchHttpClient.layer),
+    ),
     Effect.matchEffect({
       onSuccess: () => Effect.void,
       onFailure: (error) =>
@@ -100,6 +58,7 @@ const wrapNumbers = (num: number) => {
 const SKELETON_SLOTS = [0, 1, 2, 3, 4, 5] as const;
 
 export default function Index() {
+  const runtime = useAppRuntime();
   const { theme } = useUniwind();
   const { isWide } = useCourseLayout();
   const [largerCards = false] = useMMKVBoolean(
@@ -137,8 +96,8 @@ export default function Index() {
   }, [courses]);
 
   useEffect(() => {
-    const coursesFiber = Effect.runFork(
-      fetchCourses().pipe(
+    const coursesFiber = runtime.runFork(
+      EdApiClient.use((api) => api.getUserAndCourses()).pipe(
         Effect.flatMap((response) =>
           Effect.sync(() => {
             const mappedCourses = response.courses.map((c) => c.course);
@@ -178,13 +137,13 @@ export default function Index() {
         Effect.catch(() => Effect.void),
       ),
     );
-    const regionFiber = Effect.runFork(loadRegion());
+    const regionFiber = runtime.runFork(loadRegion());
 
     return () => {
       Effect.runFork(Fiber.interrupt(coursesFiber));
       Effect.runFork(Fiber.interrupt(regionFiber));
     };
-  }, []);
+  }, [runtime]);
 
   useEffect(() => {
     if (!isOnline) return;

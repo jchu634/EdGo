@@ -25,6 +25,7 @@ import CourseFrame from "@/src/components/CourseFrame";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import ThreadComposerModal from "@/src/components/ThreadComposerModal";
 import UserAvatar from "@/src/components/UserAvatar";
+import { AppRuntimeProvider } from "@/src/lib/effect/runtime";
 import type { PostThreadResponseThreadT } from "@/src/lib/mutations";
 import {
   getCachedCourse,
@@ -366,22 +367,24 @@ export default function RootLayout() {
       <RootErrorBoundary>
         <Suspense fallback={<ActivityIndicator size="large" />}>
           <DbProvider>
-            <KeyProvider>
-              <NotificationProvider>
-                <NetworkProvider>
-                  <HighlighterProvider>
-                    <CourseLayoutProvider>
-                      <ModalProvider>
-                        <View style={{ flex: 1 }}>
-                          <OfflineBanner />
-                          <AppNavigator />
-                        </View>
-                      </ModalProvider>
-                    </CourseLayoutProvider>
-                  </HighlighterProvider>
-                </NetworkProvider>
-              </NotificationProvider>
-            </KeyProvider>
+            <AppRuntimeProvider>
+              <KeyProvider>
+                <NotificationProvider>
+                  <NetworkProvider>
+                    <HighlighterProvider>
+                      <CourseLayoutProvider>
+                        <ModalProvider>
+                          <View style={{ flex: 1 }}>
+                            <OfflineBanner />
+                            <AppNavigator />
+                          </View>
+                        </ModalProvider>
+                      </CourseLayoutProvider>
+                    </HighlighterProvider>
+                  </NetworkProvider>
+                </NotificationProvider>
+              </KeyProvider>
+            </AppRuntimeProvider>
           </DbProvider>
         </Suspense>
       </RootErrorBoundary>

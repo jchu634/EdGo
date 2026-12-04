@@ -1,15 +1,15 @@
 import { Effect, type Schema } from "effect";
 import { parseXml } from "react-native-turboxml";
+import { EdApiClient } from "@/src/lib/effect/edApiClient";
+import type { DbError, EdApiFailure } from "@/src/lib/effect/errors";
+import { SessionService } from "@/src/lib/effect/session";
+import { ThreadStore } from "@/src/lib/effect/threadStore";
 import { isXmlNode, type XmlNode } from "@/src/lib/renderXML";
 import type { ThreadDetailResponse } from "@/src/lib/schema";
 import {
   getCachedParsedXmlMap,
-  getCachedThreadDetailFromDb,
   setCachedParsedXmlMap,
-  upsertThreadDetailInDb,
 } from "@/src/lib/threadDetailStore";
-import { fetchThreadDetail } from "@/src/lib/threads";
-import type { Db } from "@/src/providers/dbProvider";
 
 type ThreadDetailResponseT = Schema.Schema.Type<typeof ThreadDetailResponse>;
 
@@ -101,45 +101,56 @@ async function parseThreadXmlMap(
   return parsedXmlMap;
 }
 
-export async function readCachedThreadDetailData(
-  db: Db,
+export function readCachedThreadDetailData(
   courseId: number,
   threadNumber: number,
-): Promise<ThreadDetailData | null> {
-  const cached = await getCachedThreadDetailFromDb(db, courseId, threadNumber);
-  if (!cached) return null;
+): Effect.Effect<ThreadDetailData | null, DbError, ThreadStore> {
+  return Effect.gen(function* () {
+    const store = yield* ThreadStore;
+    const cached = yield* store.getCachedThreadDetail(courseId, threadNumber);
+    if (!cached) return null;
 
-  const parsedXmlMap =
-    getCachedParsedXmlMap(courseId, threadNumber) ??
-    (await parseThreadXmlMap(cached.thread, courseId, threadNumber));
+    const parsedXmlMap =
+      getCachedParsedXmlMap(courseId, threadNumber) ??
+      (yield* Effect.promise(() =>
+        parseThreadXmlMap(cached.thread, courseId, threadNumber),
+      ));
 
-  return {
-    thread: cached.thread,
-    usersMap: buildUsersMap(cached.users),
-    parsedXmlMap,
-  };
+    return {
+      thread: cached.thread,
+      usersMap: buildUsersMap(cached.users),
+      parsedXmlMap,
+    };
+  });
 }
 
 export function loadFreshThreadDetailData(
-  db: Db,
   courseId: number,
   threadNumber: number,
-): Effect.Effect<ThreadDetailData, Error, never> {
-  const program = Effect.gen(function* () {
-    const response = yield* fetchThreadDetail(courseId, threadNumber);
+): Effect.Effect<
+  ThreadDetailData,
+  EdApiFailure,
+  EdApiClient | ThreadStore | SessionService
+> {
+  return Effect.gen(function* () {
+    const session = yield* SessionService;
+    const api = yield* EdApiClient;
+    const store = yield* ThreadStore;
 
-    yield* Effect.tryPromise({
-      try: () => upsertThreadDetailInDb(db, courseId, threadNumber, response),
-      catch: (err) => (err instanceof Error ? err : new Error(String(err))),
-    }).pipe(
-      Effect.tapError((err) =>
-        Effect.logWarning(
-          `[Thread] Failed to cache thread detail #${threadNumber} in SQLite:`,
-          err,
+    const sessionEpoch = yield* session.getSessionEpoch();
+    const response = yield* api.getThreadDetail(courseId, threadNumber);
+
+    yield* store
+      .upsertThreadDetail(courseId, threadNumber, response, { sessionEpoch })
+      .pipe(
+        Effect.tapError((err) =>
+          Effect.logWarning(
+            `[Thread] Failed to cache thread detail #${threadNumber} in SQLite:`,
+            err,
+          ),
         ),
-      ),
-      Effect.catch(() => Effect.void),
-    );
+        Effect.catch(() => Effect.void),
+      );
 
     const parsedXmlMap = yield* Effect.promise(() =>
       parseThreadXmlMap(response.thread, courseId, threadNumber),
@@ -151,5 +162,4 @@ export function loadFreshThreadDetailData(
       parsedXmlMap,
     };
   });
-  return program as Effect.Effect<ThreadDetailData, Error, never>;
 }

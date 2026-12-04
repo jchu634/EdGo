@@ -4,33 +4,90 @@ const { Effect, Layer } = require("effect");
 const { HttpClient, HttpClientResponse } = require("effect/http");
 const React = require("react");
 const { act, create } = require("react-test-renderer");
-const { loadTsModule } = require("./helpers/loadTsModule.cjs");
+const {
+  createNodeDrizzleDb,
+  registerEffectTestHooks,
+} = require("./helpers/effectTestEnv.cjs");
 
-function loadThreadsModule() {
-  const schema = loadTsModule("src/lib/schema.ts");
-  return loadTsModule("src/lib/threads.ts", {
-    "@/src/lib/schema": schema,
-    "@/src/db/schema": { threadsTable: {} },
-    "@/src/lib/storage": {
-      getApiKey: async () => "test-token",
-    },
+registerEffectTestHooks();
+
+const { EdApiClientLayer } = require("../src/lib/effect/edApiClient.ts");
+const {
+  AppRuntimeProvider,
+  makeAppLayer,
+  makeAppRuntime,
+} = require("../src/lib/effect/runtime.ts");
+const { makeTestSessionLayer } = require("../src/lib/effect/session.ts");
+const { ThreadStore } = require("../src/lib/effect/threadStore.ts");
+const { starThread, upvoteThread } = require("../src/lib/threads.ts");
+const { useThreadVotes } = require("../src/hooks/useThreadVotes.ts");
+
+function makeEdApiLayerFromHandler(handler) {
+  const httpLayer = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) => Effect.sync(() => handler(request))),
+  );
+  const { layer: sessionLayer } = makeTestSessionLayer({
+    apiKey: "test-token",
   });
+  return EdApiClientLayer.pipe(
+    Layer.provide(Layer.merge(httpLayer, sessionLayer)),
+  );
 }
 
 function makeThreadDetail(overrides = {}) {
   return {
     id: 42,
+    user_id: 1,
     number: 7,
+    type: "question",
     title: "Test thread",
+    content: '<document version="2.0"><paragraph>Body</paragraph></document>',
+    document: "Body",
+    category: "General",
+    subcategory: "",
+    subsubcategory: "",
     is_starred: false,
     star_count: 3,
+    view_count: 10,
+    unique_view_count: 8,
     vote: 0,
     vote_count: 5,
+    reply_count: 1,
+    is_pinned: false,
+    is_answered: false,
+    is_student_answered: false,
+    is_staff_answered: false,
+    is_anonymous: false,
+    is_seen: true,
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: null,
     comments: [
       {
         id: 101,
+        user_id: 2,
+        course_id: 10,
+        thread_id: 42,
+        original_id: null,
+        parent_id: null,
+        editor_id: null,
+        number: 1,
+        type: "comment",
+        kind: "normal",
+        content: '<document version="2.0"><paragraph>Hi</paragraph></document>',
+        document: "Hi",
+        flag_count: 0,
         vote: 0,
         vote_count: 2,
+        is_endorsed: false,
+        is_anonymous: false,
+        is_private: false,
+        is_resolved: false,
+        created_by_bot_id: null,
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: null,
+        deleted_at: null,
+        anonymous_id: null,
         comments: [],
       },
     ],
@@ -39,47 +96,22 @@ function makeThreadDetail(overrides = {}) {
   };
 }
 
-function makeMockDb() {
-  const updates = [];
-  const db = {
-    update: (table) => ({
-      set: (values) => ({
-        where: async (predicate) => {
-          updates.push({ table, values, predicate });
-          return undefined;
-        },
-      }),
-    }),
-  };
-  return { db, updates };
-}
-
-test("threadPostWithRetryEffect retries HTTP 500 and fails with ThreadApiError instead of returning false", async () => {
-  const threads = loadThreadsModule();
+test("starThread retries HTTP 500 and fails with ApiHttpError instead of returning false", async () => {
   let attempts = 0;
-  const layer = Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make((request) =>
-      Effect.sync(() => {
-        attempts += 1;
-        return HttpClientResponse.fromWeb(
-          request,
-          new Response(JSON.stringify({ message: "Internal Server Error" }), {
-            status: 500,
-            headers: { "content-type": "application/json" },
-          }),
-        );
+  const layer = makeEdApiLayerFromHandler((request) => {
+    attempts += 1;
+    return HttpClientResponse.fromWeb(
+      request,
+      new Response(JSON.stringify({ message: "Internal Server Error" }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
       }),
-    ),
-  );
+    );
+  });
 
   let caught = null;
   try {
-    await Effect.runPromise(
-      threads
-        .threadPostWithRetryEffect("https://edstem.org/api/threads/42/star")
-        .pipe(Effect.provide(layer)),
-    );
+    await Effect.runPromise(starThread(42).pipe(Effect.provide(layer)));
   } catch (err) {
     caught = err;
   }
@@ -89,69 +121,51 @@ test("threadPostWithRetryEffect retries HTTP 500 and fails with ThreadApiError i
   assert.match(String(caught.message), /Internal Server Error/);
 });
 
-test("threadPostWithRetryEffect fails immediately on HTTP 403 without retrying", async () => {
-  const threads = loadThreadsModule();
+test("upvoteThread fails immediately on HTTP 403 without retrying", async () => {
   let attempts = 0;
-  const layer = Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make((request) =>
-      Effect.sync(() => {
-        attempts += 1;
-        return HttpClientResponse.fromWeb(
-          request,
-          new Response(JSON.stringify({ message: "Forbidden" }), {
-            status: 403,
-            headers: { "content-type": "application/json" },
-          }),
-        );
+  const layer = makeEdApiLayerFromHandler((request) => {
+    attempts += 1;
+    return HttpClientResponse.fromWeb(
+      request,
+      new Response(JSON.stringify({ message: "Forbidden" }), {
+        status: 403,
+        headers: { "content-type": "application/json" },
       }),
-    ),
-  );
+    );
+  });
 
   await assert.rejects(() =>
-    Effect.runPromise(
-      threads
-        .threadPostWithRetryEffect("https://edstem.org/api/threads/42/upvote")
-        .pipe(Effect.provide(layer)),
-    ),
+    Effect.runPromise(upvoteThread(42).pipe(Effect.provide(layer))),
   );
   assert.equal(attempts, 1);
 });
 
-test("threadPostWithRetryEffect succeeds after a transient HTTP 500 followed by 204", async () => {
-  const threads = loadThreadsModule();
+test("starThread succeeds after a transient HTTP 500 followed by 204", async () => {
   let attempts = 0;
-  const layer = Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make((request) =>
-      Effect.sync(() => {
-        attempts += 1;
-        if (attempts === 1) {
-          return HttpClientResponse.fromWeb(
-            request,
-            new Response("", { status: 500 }),
-          );
-        }
-        return HttpClientResponse.fromWeb(
-          request,
-          new Response(null, { status: 204 }),
-        );
-      }),
-    ),
-  );
+  const layer = makeEdApiLayerFromHandler((request) => {
+    attempts += 1;
+    if (attempts === 1) {
+      return HttpClientResponse.fromWeb(
+        request,
+        new Response("", { status: 500 }),
+      );
+    }
+    return HttpClientResponse.fromWeb(
+      request,
+      new Response(null, { status: 204 }),
+    );
+  });
 
-  const ok = await Effect.runPromise(
-    threads
-      .threadPostWithRetryEffect("https://edstem.org/api/threads/42/star")
-      .pipe(Effect.provide(layer)),
-  );
-  assert.equal(ok, true);
+  await Effect.runPromise(starThread(42).pipe(Effect.provide(layer)));
   assert.equal(attempts, 2);
 });
 
 test("useThreadVotes rolls back UI state and skips SQLite writes on simulated HTTP 500", async () => {
-  const threads = loadThreadsModule();
-  const failingLayer = Layer.succeed(
+  const { db, sqliteDb } = await createNodeDrizzleDb();
+  const { layer: sessionLayer } = makeTestSessionLayer({
+    apiKey: "test-token",
+  });
+  const failingHttpLayer = Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>
       Effect.sync(() =>
@@ -165,57 +179,25 @@ test("useThreadVotes rolls back UI state and skips SQLite writes on simulated HT
       ),
     ),
   );
+  const runtime = makeAppRuntime(
+    makeAppLayer({ db, sessionLayer, httpClientLayer: failingHttpLayer }),
+  );
 
-  const { useThreadVotes } = loadTsModule("src/hooks/useThreadVotes.ts", {
-    react: React,
-    "drizzle-orm": { eq: (a, b) => ({ a, b }) },
-    "@/src/db/schema": { threadsTable: { id: "id" } },
-    "@/src/lib/threads": {
-      starThread: (id) =>
-        threads
-          .threadPostWithRetryEffect(
-            `https://edstem.org/api/threads/${id}/star`,
-          )
-          .pipe(Effect.provide(failingLayer)),
-      unstarThread: (id) =>
-        threads
-          .threadPostWithRetryEffect(
-            `https://edstem.org/api/threads/${id}/unstar`,
-          )
-          .pipe(Effect.provide(failingLayer)),
-      upvoteThread: (id) =>
-        threads
-          .threadPostWithRetryEffect(
-            `https://edstem.org/api/threads/${id}/upvote`,
-          )
-          .pipe(Effect.provide(failingLayer)),
-      unvoteThread: (id) =>
-        threads
-          .threadPostWithRetryEffect(
-            `https://edstem.org/api/threads/${id}/unvote`,
-          )
-          .pipe(Effect.provide(failingLayer)),
-      upvoteComment: (id) =>
-        threads
-          .threadPostWithRetryEffect(
-            `https://edstem.org/api/comments/${id}/upvote`,
-          )
-          .pipe(Effect.provide(failingLayer)),
-      unvoteComment: (id) =>
-        threads
-          .threadPostWithRetryEffect(
-            `https://edstem.org/api/comments/${id}/unvote`,
-          )
-          .pipe(Effect.provide(failingLayer)),
-    },
-  });
-
-  const { db, updates } = makeMockDb();
   const initialThread = makeThreadDetail();
-  let latest;
+  await runtime.runPromise(
+    ThreadStore.use((store) =>
+      store.upsertThreads(10, [{ ...initialThread, user: null }]),
+    ),
+  );
+  await runtime.runPromise(
+    ThreadStore.use((store) =>
+      store.upsertThreadDetail(10, 7, { thread: initialThread, users: [] }),
+    ),
+  );
 
+  let latest;
   function Harness({ thread }) {
-    latest = useThreadVotes(thread, db, false);
+    latest = useThreadVotes(thread, false);
     return null;
   }
 
@@ -225,7 +207,11 @@ test("useThreadVotes rolls back UI state and skips SQLite writes on simulated HT
   try {
     await act(async () => {
       renderer = create(
-        React.createElement(Harness, { thread: initialThread }),
+        React.createElement(
+          AppRuntimeProvider,
+          { runtime },
+          React.createElement(Harness, { thread: initialThread }),
+        ),
       );
     });
 
@@ -240,17 +226,26 @@ test("useThreadVotes rolls back UI state and skips SQLite writes on simulated HT
       latest.toggleStar();
       latest.toggleVote();
       latest.toggleCommentVote(101, false);
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 40));
     });
 
-    // Rolled back to initial values and zero DB writes
+    // Rolled back to initial values and SQLite row unchanged
     assert.equal(latest.isStarred, false);
     assert.equal(latest.starCount, 3);
     assert.equal(latest.isVoted, false);
     assert.equal(latest.voteCount, 5);
     assert.equal(latest.commentVotes.get(101), false);
     assert.equal(latest.commentVoteCounts.get(101), 2);
-    assert.equal(updates.length, 0);
+
+    const row = sqliteDb
+      .prepare(
+        "SELECT is_starred, star_count, is_voted, vote_count FROM threads WHERE id = 42",
+      )
+      .get();
+    assert.equal(row.is_starred, 0);
+    assert.equal(row.star_count, 3);
+    assert.equal(row.is_voted, 0);
+    assert.equal(row.vote_count, 5);
 
     // Same thread.id refreshes with new server data -> state re-syncs
     const refreshedThread = makeThreadDetail({
@@ -258,11 +253,21 @@ test("useThreadVotes rolls back UI state and skips SQLite writes on simulated HT
       star_count: 9,
       vote: 1,
       vote_count: 11,
-      comments: [{ id: 101, vote: 1, vote_count: 8, comments: [] }],
+      comments: [
+        {
+          ...initialThread.comments[0],
+          vote: 1,
+          vote_count: 8,
+        },
+      ],
     });
     await act(async () => {
       renderer.update(
-        React.createElement(Harness, { thread: refreshedThread }),
+        React.createElement(
+          AppRuntimeProvider,
+          { runtime },
+          React.createElement(Harness, { thread: refreshedThread }),
+        ),
       );
     });
 
@@ -277,5 +282,7 @@ test("useThreadVotes rolls back UI state and skips SQLite writes on simulated HT
     if (renderer) {
       act(() => renderer.unmount());
     }
+    await runtime.dispose();
+    sqliteDb.close();
   }
 });

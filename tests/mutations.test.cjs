@@ -2,30 +2,17 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { Effect, Layer } = require("effect");
 const { HttpClient, HttpClientResponse } = require("effect/http");
-const { loadTsModule } = require("./helpers/loadTsModule.cjs");
+const { registerEffectTestHooks } = require("./helpers/effectTestEnv.cjs");
+
+registerEffectTestHooks();
+
+const { EdApiClientLayer } = require("../src/lib/effect/edApiClient.ts");
+const { AccessError, NetworkError } = require("../src/lib/effect/errors.ts");
+const { makeTestSessionLayer } = require("../src/lib/effect/session.ts");
+const mutations = require("../src/lib/mutations.ts");
 
 function loadMutations() {
-  const edDocument = loadTsModule("src/lib/edDocument.ts");
-  const schema = loadTsModule("src/lib/schema.ts");
-
-  return loadTsModule("src/lib/mutations.ts", {
-    "@/src/lib/drafts": {
-      saveDraft: () => {},
-      deleteDraft: () => {},
-    },
-    "@/src/lib/edDocument": edDocument,
-    "@/src/lib/schema": schema,
-    "@/src/db/schema": { threadsTable: {} },
-    "@/src/lib/storage": {
-      getApiKey: async () => "test-token-123",
-      getCurrentUserSummary: () => ({ id: 7, name: "Tester", avatar: null }),
-    },
-    "@/src/lib/threadDetailStore": {
-      cacheParsedXml: () => {},
-      getCachedThreadDetailFromDb: async () => null,
-      upsertThreadDetailInDb: async () => {},
-    },
-  });
+  return mutations;
 }
 
 function makeMockHttpLayer(handler) {
@@ -57,8 +44,15 @@ function makeMockHttpLayer(handler) {
       return HttpClientResponse.fromWeb(request, webResponse);
     }),
   );
+  const { layer: sessionLayer } = makeTestSessionLayer({
+    apiKey: "test-token-123",
+  });
   return {
-    layer: Layer.succeed(HttpClient.HttpClient, client),
+    layer: EdApiClientLayer.pipe(
+      Layer.provide(
+        Layer.merge(Layer.succeed(HttpClient.HttpClient, client), sessionLayer),
+      ),
+    ),
     recorded,
   };
 }
@@ -96,7 +90,7 @@ test("postThreadEffect sends POST /api/courses/<id>/threads matching edapi shape
 
   const res = await Effect.runPromise(
     mutations
-      .postThreadEffect(42, {
+      .postThread(42, {
         type: "question",
         title: "Help with Lab 3",
         category: "Labs",
@@ -189,7 +183,7 @@ test("editThreadEffect sends PUT /api/threads/<id> and decodes PutThreadResponse
 
   const res = await Effect.runPromise(
     mutations
-      .editThreadEffect(9001, {
+      .editThread(9001, {
         type: "post",
         title: "Updated Title",
         content:
@@ -237,7 +231,7 @@ test("postCommentEffect sends POST /api/threads/<id>/comments for answers, comme
   // 1. Top-level answer (parent_id omitted)
   await Effect.runPromise(
     mutations
-      .postCommentEffect(9001, {
+      .postComment(9001, {
         type: "answer",
         content:
           '<document version="2.0"><paragraph>Here is the answer</paragraph></document>',
@@ -250,7 +244,7 @@ test("postCommentEffect sends POST /api/threads/<id>/comments for answers, comme
   // 2. Nested reply (parent_id included, type coerced to "comment")
   await Effect.runPromise(
     mutations
-      .postCommentEffect(9001, {
+      .postComment(9001, {
         type: "answer",
         content:
           '<document version="2.0"><paragraph>Follow up</paragraph></document>',
@@ -317,7 +311,7 @@ test("editCommentEffect sends PUT /api/comments/<id> and surfaces server error m
 
   const ok = await Effect.runPromise(
     mutations
-      .editCommentEffect(501, {
+      .editComment(501, {
         content:
           '<document version="2.0"><paragraph>Fixed typo</paragraph></document>',
         type: "comment",
@@ -333,7 +327,7 @@ test("editCommentEffect sends PUT /api/comments/<id> and surfaces server error m
   await assert.rejects(
     Effect.runPromise(
       mutations
-        .editCommentEffect(777, {
+        .editComment(777, {
           content:
             '<document version="2.0"><paragraph>Nope</paragraph></document>',
         })
@@ -484,7 +478,6 @@ test("submitWithDraftFallback retries 3 times on network failures, then notifies
   const mutations = loadMutations();
   let attempts = 0;
   const retryAttempts = [];
-  const delays = [];
   const savedDrafts = [];
   const deletedKeys = [];
   let notified = false;
@@ -508,16 +501,11 @@ test("submitWithDraftFallback retries 3 times on network failures, then notifies
   const outcome = await mutations.submitWithDraftFallback(
     async () => {
       attempts += 1;
-      throw new mutations.EdApiError("Network error editing comment", {
-        isNetworkError: true,
-      });
+      throw new NetworkError({ message: "Network error editing comment" });
     },
     {
       draft,
-      baseDelayMs: 100,
-      sleep: async (ms) => {
-        delays.push(ms);
-      },
+      baseDelayMs: 1,
       onRetry: (attempt) => {
         retryAttempts.push(attempt);
       },
@@ -532,7 +520,6 @@ test("submitWithDraftFallback retries 3 times on network failures, then notifies
   assert.equal(outcome.status, "returned_to_drafts");
   assert.equal(attempts, 4); // 1 initial attempt + 3 retries
   assert.deepEqual(retryAttempts, [1, 2, 3]);
-  assert.deepEqual(delays, [100, 200, 400]);
   assert.equal(notified, true);
   assert.equal(savedDrafts.length, 1);
   assert.equal(savedDrafts[0].key, draft.key);
@@ -571,16 +558,16 @@ test("submitWithDraftFallback succeeds on retry and deletes draft without notify
     async () => {
       attempts += 1;
       if (attempts < 3) {
-        throw new mutations.EdApiError("503 Service Unavailable", {
+        throw new NetworkError({
+          message: "503 Service Unavailable",
           status: 503,
-          isNetworkError: true,
         });
       }
       return { ok: true };
     },
     {
       draft,
-      sleep: async () => {},
+      baseDelayMs: 1,
       onNetworkFailure: async () => {
         notified = true;
       },
@@ -605,9 +592,9 @@ test("submitWithDraftFallback does not retry non-network API errors like HTTP 40
   const outcome = await mutations.submitWithDraftFallback(
     async () => {
       attempts += 1;
-      throw new mutations.EdApiError("Forbidden", {
+      throw new AccessError({
+        message: "Forbidden",
         status: 403,
-        isNetworkError: false,
       });
     },
     {
@@ -631,7 +618,7 @@ test("submitWithDraftFallback does not retry non-network API errors like HTTP 40
         anonymousComments: false,
         updatedAt: 1000,
       },
-      sleep: async () => {},
+      baseDelayMs: 1,
       onNetworkFailure: async () => {
         notified = true;
       },

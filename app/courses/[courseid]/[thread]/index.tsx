@@ -12,7 +12,7 @@ import {
   PushPinIcon,
   StarIcon,
 } from "phosphor-react-native";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -22,44 +22,23 @@ import {
   View,
 } from "react-native";
 import { useUniwind } from "uniwind";
-import CommentComposerModal, {
-  type CommentComposerTarget,
-} from "@/src/components/CommentComposerModal";
+import CommentComposerModal from "@/src/components/CommentComposerModal";
 import MarkdownContent from "@/src/components/MarkdownContent";
 import {
   AnimatedToggleIcon,
-  type CommentActions,
-  type CommentType,
   findCommentById,
   renderComment,
 } from "@/src/components/ThreadComments";
 import ThreadComposerModal from "@/src/components/ThreadComposerModal";
 import ThreadFullscreenButton from "@/src/components/ThreadFullscreenButton";
-import { useThreadDrafts } from "@/src/hooks/useDrafts";
 import { useMaxThreadNumber } from "@/src/hooks/useMaxThreadNumber";
+import { useThreadCommentController } from "@/src/hooks/useThreadCommentController";
 import { useThreadDetail } from "@/src/hooks/useThreadDetail";
 import { useThreadVotes } from "@/src/hooks/useThreadVotes";
 import { getDraft } from "@/src/lib/drafts";
-import { parseEdXmlToAst } from "@/src/lib/edDocument";
-import {
-  applyCommentEditToDetail,
-  applyThreadEditToDetail,
-  type EdCommentT,
-  incrementThreadReplyCountInDb,
-  insertCommentIntoDetail,
-  type PostThreadResponseThreadT,
-  persistUpdatedThreadDetailCache,
-} from "@/src/lib/mutations";
-import {
-  getCachedCourse,
-  getCachedCourseRole,
-  getCurrentUserId,
-  getCurrentUserSummary,
-  isStaffRole,
-  settings,
-} from "@/src/lib/storage";
+import type { PostThreadResponseThreadT } from "@/src/lib/mutations";
+import { settings } from "@/src/lib/storage";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
-import { useDb } from "@/src/providers/dbProvider";
 
 export default function ThreadPage() {
   const router = useRouter();
@@ -71,7 +50,6 @@ export default function ThreadPage() {
   const threadNumber = Number(Array.isArray(thread) ? thread[0] : thread);
   const openDraftKey = Array.isArray(openDraft) ? openDraft[0] : openDraft;
 
-  const db = useDb();
   const maxThreadNumber = useMaxThreadNumber(courseIdNum, threadNumber);
   const {
     thread: t,
@@ -92,22 +70,30 @@ export default function ThreadPage() {
     toggleStar,
     toggleVote,
     toggleCommentVote,
-  } = useThreadVotes(t, db, isHidden);
+  } = useThreadVotes(t, isHidden);
 
   const [editThreadOpen, setEditThreadOpen] = useState(false);
-  const [commentTarget, setCommentTarget] =
-    useState<CommentComposerTarget | null>(null);
   const consumedDraftParamRef = useRef<string | null>(null);
 
-  const threadDrafts = useThreadDrafts(courseIdNum, t?.id ?? null);
-
-  const course = useMemo(() => getCachedCourse(courseIdNum), [courseIdNum]);
-  const courseRole = useMemo(
-    () => getCachedCourseRole(courseIdNum),
-    [courseIdNum],
-  );
-  const staff = isStaffRole(courseRole);
-  const currentUserId = getCurrentUserId();
+  const {
+    commentTarget,
+    setCommentTarget,
+    draftIndicators,
+    isThreadLocked,
+    canReply,
+    canEditThread,
+    commentActions,
+    handleThreadEditSuccess: applyThreadEditSuccess,
+    handleCommentSuccess,
+  } = useThreadCommentController({
+    courseId: courseIdNum,
+    threadNumber,
+    thread: t,
+    isHidden,
+    applyLocalMutation,
+    reload,
+    logPrefix: "[Thread]",
+  });
 
   // Auto-open composer when navigated from DraftsModal with ?openDraft=<key>
   useEffect(() => {
@@ -156,35 +142,7 @@ export default function ThreadPage() {
     }
 
     router.setParams({ openDraft: undefined });
-  }, [t, openDraftKey, usersMap, router]);
-
-  const draftIndicators = useMemo(() => {
-    let hasEditThreadDraft = false;
-    let rootCommentDraftType: "comment" | "answer" | null = null;
-    const replyDraftParentIds = new Set<number>();
-    const editDraftCommentIds = new Set<number>();
-
-    for (const d of threadDrafts) {
-      if (d.kind === "edit-thread") {
-        hasEditThreadDraft = true;
-      } else if (d.kind === "new-comment") {
-        if (d.parentCommentId === null) {
-          rootCommentDraftType = d.commentType;
-        } else {
-          replyDraftParentIds.add(d.parentCommentId);
-        }
-      } else if (d.kind === "edit-comment") {
-        editDraftCommentIds.add(d.commentId);
-      }
-    }
-
-    return {
-      hasEditThreadDraft,
-      rootCommentDraftType,
-      replyDraftParentIds,
-      editDraftCommentIds,
-    };
-  }, [threadDrafts]);
+  }, [t, openDraftKey, usersMap, router, setCommentTarget]);
 
   if (loading && !t) {
     return (
@@ -206,115 +164,9 @@ export default function ThreadPage() {
     );
   }
 
-  const isCourseReadonly =
-    Boolean(course?.settings.discussion.readonly) && !staff;
-  const isThreadLocked = Boolean(t.is_locked) && !staff;
-  const canReply = !isHidden && !isCourseReadonly && !isThreadLocked;
-  const canEditThread =
-    !isHidden &&
-    !isCourseReadonly &&
-    (staff || (currentUserId !== null && t.user_id === currentUserId));
-
-  const commentActions: CommentActions = {
-    canReply,
-    canEdit: (comment: CommentType) =>
-      !isHidden &&
-      !isCourseReadonly &&
-      (staff || (currentUserId !== null && comment.user_id === currentUserId)),
-    onReply: (comment: CommentType, authorName: string) => {
-      setCommentTarget({
-        mode: "create",
-        defaultType: "comment",
-        parentComment: comment,
-        parentAuthorName: authorName,
-      });
-    },
-    onEdit: (comment: CommentType) => {
-      setCommentTarget({
-        mode: "edit",
-        existingComment: comment,
-      });
-    },
-    hasReplyDraft: (commentId: number) =>
-      draftIndicators.replyDraftParentIds.has(commentId),
-    hasEditDraft: (commentId: number) =>
-      draftIndicators.editDraftCommentIds.has(commentId),
-  };
-
   const handleThreadEditSuccess = (updated: PostThreadResponseThreadT) => {
-    const mergedDetail = applyThreadEditToDetail(t, updated);
-    const parsedMain = parseEdXmlToAst(updated.content);
-    persistUpdatedThreadDetailCache(
-      db,
-      courseIdNum,
-      threadNumber,
-      mergedDetail,
-      [{ key: "main", content: updated.content }],
-    ).catch((err) => {
-      console.warn("[Thread] Failed to persist edited thread cache:", err);
-    });
-    applyLocalMutation((prev) => {
-      const nextXmlMap = new Map(prev.parsedXmlMap);
-      if (parsedMain) nextXmlMap.set("main", parsedMain);
-      return {
-        ...prev,
-        thread: mergedDetail,
-        parsedXmlMap: nextXmlMap,
-      };
-    });
+    applyThreadEditSuccess(updated);
     setEditThreadOpen(false);
-    reload();
-  };
-
-  const handleCommentSuccess = (
-    comment: EdCommentT,
-    mutationMode: "create" | "edit",
-  ) => {
-    const mergedDetail =
-      mutationMode === "create"
-        ? insertCommentIntoDetail(t, comment)
-        : applyCommentEditToDetail(t, comment);
-    const xmlKey = `comment-${comment.id}`;
-    const parsedComment = parseEdXmlToAst(comment.content);
-
-    persistUpdatedThreadDetailCache(
-      db,
-      courseIdNum,
-      threadNumber,
-      mergedDetail,
-      [{ key: xmlKey, content: comment.content }],
-    ).catch((err) => {
-      console.warn("[Thread] Failed to persist comment cache:", err);
-    });
-
-    if (mutationMode === "create") {
-      incrementThreadReplyCountInDb(db, t.id, comment.type === "answer").catch(
-        (err) => {
-          console.warn("[Thread] Failed to increment local replyCount:", err);
-        },
-      );
-    }
-
-    const currentUser = getCurrentUserSummary();
-    applyLocalMutation((prev) => {
-      const nextXmlMap = new Map(prev.parsedXmlMap);
-      if (parsedComment) nextXmlMap.set(xmlKey, parsedComment);
-      const nextUsersMap = new Map(prev.usersMap);
-      if (currentUser && !nextUsersMap.has(currentUser.id)) {
-        nextUsersMap.set(currentUser.id, {
-          name: currentUser.name,
-          avatar: currentUser.avatar,
-        });
-      }
-      return {
-        thread: mergedDetail,
-        usersMap: nextUsersMap,
-        parsedXmlMap: nextXmlMap,
-      };
-    });
-
-    setCommentTarget(null);
-    reload();
   };
 
   const author = usersMap.get(t.user_id);

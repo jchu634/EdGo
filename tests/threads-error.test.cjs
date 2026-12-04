@@ -2,20 +2,19 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { Effect, Layer } = require("effect");
 const { HttpClient, HttpClientResponse } = require("effect/http");
-const { loadTsModule } = require("./helpers/loadTsModule.cjs");
+const { registerEffectTestHooks } = require("./helpers/effectTestEnv.cjs");
 
-function loadThreads() {
-  const schema = loadTsModule("src/lib/schema.ts");
-  return loadTsModule("src/lib/threads.ts", {
-    "@/src/lib/schema": schema,
-    "@/src/db/schema": { threadsTable: {} },
-    "@/src/lib/storage": {
-      getApiKey: async () => "test-token",
-    },
-  });
-}
+registerEffectTestHooks();
 
-function makeMockHttpLayer(status, json) {
+const { EdApiClientLayer } = require("../src/lib/effect/edApiClient.ts");
+const { AccessError } = require("../src/lib/effect/errors.ts");
+const { makeTestSessionLayer } = require("../src/lib/effect/session.ts");
+const {
+  fetchThreadsFromApi,
+  isThreadAccessError,
+} = require("../src/lib/threads.ts");
+
+function makeEdApiLayer(status, json) {
   const client = HttpClient.make((request) =>
     Effect.sync(() => {
       const webResponse = new Response(JSON.stringify(json), {
@@ -25,12 +24,18 @@ function makeMockHttpLayer(status, json) {
       return HttpClientResponse.fromWeb(request, webResponse);
     }),
   );
-  return Layer.succeed(HttpClient.HttpClient, client);
+  const { layer: sessionLayer } = makeTestSessionLayer({
+    apiKey: "test-token",
+  });
+  return EdApiClientLayer.pipe(
+    Layer.provide(
+      Layer.merge(Layer.succeed(HttpClient.HttpClient, client), sessionLayer),
+    ),
+  );
 }
 
-test("fetchThreadsFromApiEffect surfaces HTTP 403 Forbidden as an access ThreadApiError", async () => {
-  const threads = loadThreads();
-  const layer = makeMockHttpLayer(403, {
+test("fetchThreadsFromApi surfaces HTTP 403 Forbidden as an AccessError", async () => {
+  const layer = makeEdApiLayer(403, {
     code: "unknown",
     message: "Forbidden",
   });
@@ -38,22 +43,22 @@ test("fetchThreadsFromApiEffect surfaces HTTP 403 Forbidden as an access ThreadA
   let caught = null;
   try {
     await Effect.runPromise(
-      threads
-        .fetchThreadsFromApiEffect(1006, { apiKey: "test-token" })
-        .pipe(Effect.provide(layer)),
+      fetchThreadsFromApi(1006, { apiKey: "test-token" }).pipe(
+        Effect.provide(layer),
+      ),
     );
   } catch (err) {
     caught = err;
   }
 
   assert.ok(caught);
-  assert.equal(threads.isThreadAccessError(caught), true);
+  assert.ok(caught instanceof AccessError);
+  assert.equal(isThreadAccessError(caught), true);
   assert.match(String(caught.message), /Forbidden/);
 });
 
-test("fetchThreadsFromApiEffect surfaces HTTP 200 inline Forbidden body as an access ThreadApiError", async () => {
-  const threads = loadThreads();
-  const layer = makeMockHttpLayer(200, {
+test("fetchThreadsFromApi surfaces HTTP 200 inline Forbidden body as an AccessError", async () => {
+  const layer = makeEdApiLayer(200, {
     code: "unknown",
     message: "Forbidden",
   });
@@ -61,15 +66,16 @@ test("fetchThreadsFromApiEffect surfaces HTTP 200 inline Forbidden body as an ac
   let caught = null;
   try {
     await Effect.runPromise(
-      threads
-        .fetchThreadsFromApiEffect(1006, { apiKey: "test-token" })
-        .pipe(Effect.provide(layer)),
+      fetchThreadsFromApi(1006, { apiKey: "test-token" }).pipe(
+        Effect.provide(layer),
+      ),
     );
   } catch (err) {
     caught = err;
   }
 
   assert.ok(caught);
-  assert.equal(threads.isThreadAccessError(caught), true);
+  assert.ok(caught instanceof AccessError);
+  assert.equal(isThreadAccessError(caught), true);
   assert.match(String(caught.message), /Forbidden/);
 });

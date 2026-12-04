@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import {
   FloppyDiskIcon,
   PaperPlaneTiltIcon,
@@ -66,13 +65,14 @@ import {
   redoEditorHistory,
   undoEditorHistory,
 } from "@/src/lib/editorHistory";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
 import {
   DEFAULT_NETWORK_RETRIES,
   type EdCommentT,
   editComment,
   normalizeMutationComment,
   postComment,
-  submitWithDraftFallback,
+  submitWithDraftFallbackEffect,
 } from "@/src/lib/mutations";
 import { sendSubmissionFailedNotification } from "@/src/lib/notifications";
 import {
@@ -118,6 +118,7 @@ export default function CommentComposerModal({
   const { height: windowHeight } = useWindowDimensions();
   const { theme } = useUniwind();
   const isDark = theme === "dark";
+  const runtime = useAppRuntime();
   const { isOnline } = useNetwork();
   const { showDialog } = useDialog();
   const { isWide } = useCourseLayout();
@@ -535,29 +536,24 @@ export default function CommentComposerModal({
     setErrorMessage(null);
 
     try {
-      const outcome = await submitWithDraftFallback(
-        async () => {
-          if (target.mode === "create") {
-            return await Effect.runPromise(
-              postComment(thread.id, {
-                type: target.parentComment ? "comment" : commentType,
-                content: xmlContent,
-                is_anonymous: isAnonymous,
-                is_private: isPrivate,
-                parent_id: target.parentComment?.id ?? null,
-              }),
-            );
-          }
-          return await Effect.runPromise(
-            editComment(target.existingComment.id, {
+      const mutationEffect =
+        target.mode === "create"
+          ? postComment(thread.id, {
+              type: target.parentComment ? "comment" : commentType,
+              content: xmlContent,
+              is_anonymous: isAnonymous,
+              is_private: isPrivate,
+              parent_id: target.parentComment?.id ?? null,
+            })
+          : editComment(target.existingComment.id, {
               content: xmlContent,
               type: target.existingComment.type,
               is_anonymous: target.existingComment.is_anonymous,
               is_private: target.existingComment.is_private,
-            }),
-          );
-        },
-        {
+            });
+
+      const outcome = await runtime.runPromise(
+        submitWithDraftFallbackEffect(mutationEffect, {
           draft: draftSnapshot,
           maxRetries: DEFAULT_NETWORK_RETRIES,
           onRetry: (attempt) => {
@@ -599,7 +595,7 @@ export default function CommentComposerModal({
               }
             }
           },
-        },
+        }),
       );
 
       if (outcome.status === "succeeded") {
@@ -1060,7 +1056,6 @@ export default function CommentComposerModal({
               activeFormats={activeFormats}
               viewMode={editorViewMode}
               onChangeViewMode={setEditorViewMode}
-              experimentalWysiwyg={experimentalWysiwyg}
               allowSplitView={isWide}
               canUndo={canUndo}
               canRedo={canRedo}
@@ -1082,7 +1077,6 @@ export default function CommentComposerModal({
               courseId={courseId}
               viewMode={editorViewMode}
               onChangeViewMode={setEditorViewMode}
-              experimentalWysiwyg={experimentalWysiwyg}
               allowSplitView={isWide}
               hideToolbar
               onChangeValue={handleBodyChange}

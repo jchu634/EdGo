@@ -1,14 +1,14 @@
 import { Effect, Fiber } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
 import { syncPageProgram } from "@/src/lib/threads";
 import { interruptFiber } from "@/src/lib/utils";
 import { refreshAndroidWidgets } from "@/src/lib/widgets";
-import { useDb } from "@/src/providers/dbProvider";
 
 type SyncMode = "initial" | "refresh" | "page";
 
 export function useThreadsSync(courseId: number, category?: string) {
-  const db = useDb();
+  const runtime = useAppRuntime();
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const offsetRef = useRef(0);
@@ -42,12 +42,7 @@ export function useThreadsSync(courseId: number, category?: string) {
           }
         });
         const actualOffset = offset ?? offsetRef.current;
-        const result = yield* syncPageProgram(
-          db,
-          courseId,
-          category,
-          actualOffset,
-        );
+        const result = yield* syncPageProgram(courseId, category, actualOffset);
         yield* Effect.sync(() => {
           if (activeSyncIdRef.current !== syncId) return;
           if (result.threadCount > 0) {
@@ -70,9 +65,9 @@ export function useThreadsSync(courseId: number, category?: string) {
         ),
       );
 
-      fiberRef.current = Effect.runFork(program);
+      fiberRef.current = runtime.runFork(program);
     },
-    [db, courseId, category],
+    [runtime, courseId, category],
   );
 
   useEffect(() => {

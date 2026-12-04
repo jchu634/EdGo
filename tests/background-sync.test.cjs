@@ -3,7 +3,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { test } = require("node:test");
+const { Effect, Layer } = require("effect");
 const ts = require("typescript");
+const { registerEffectTestHooks } = require("./helpers/effectTestEnv.cjs");
+
+registerEffectTestHooks();
+
+const { makeTestSessionLayer } = require("../src/lib/effect/session.ts");
+const {
+  makeThreadStoreLayer,
+  ThreadStore,
+} = require("../src/lib/effect/threadStore.ts");
 
 function loadBackgroundSyncModule({
   initialApiKey = "account-a-key",
@@ -42,22 +52,31 @@ function loadBackgroundSyncModule({
     execSync: [],
   };
 
-  const fakeEffect = {
-    gen: (fn) => ({
-      _tag: "gen",
-      fn,
-      pipe() {
-        return this;
-      },
-    }),
-    provide: () => (eff) => eff,
-    runPromise: async (eff) => {
-      if (eff && eff._tag === "threads") {
-        return onFetchThreads
-          ? await onFetchThreads(eff.courseId)
-          : { threads: [] };
+  const fakeRuntime = {
+    runPromise: async (op) => {
+      if (typeof op === "function") return await op();
+      return op;
+    },
+  };
+
+  const fakeEdApi = {
+    getUserAndCourses: () => async () =>
+      onFetchCourses ? await onFetchCourses() : { courses: [] },
+    getThreads: (courseId) => async () =>
+      onFetchThreads ? await onFetchThreads(courseId) : { threads: [] },
+  };
+
+  const fakeThreadStore = {
+    getExistingThreadIds: () => async () => new Set(),
+    upsertThreads: (courseId, threads, options) => async () => {
+      if (
+        options?.sessionEpoch !== undefined &&
+        options.sessionEpoch !== sessionEpoch
+      ) {
+        return false;
       }
-      return onFetchCourses ? await onFetchCourses() : { courses: [] };
+      calls.syncThreadsToDb.push({ courseId, threads });
+      return true;
     },
   };
 
@@ -67,37 +86,9 @@ function loadBackgroundSyncModule({
     module: mod,
     console,
     require: (id) => {
-      if (id === "drizzle-orm") {
-        return { inArray: () => null, sql: () => null };
-      }
       if (id === "drizzle-orm/expo-sqlite/async") {
         return {
-          drizzle: () => ({
-            select: () => ({
-              from: () => ({
-                where: () => ({
-                  execute: async () => [],
-                }),
-              }),
-            }),
-          }),
-        };
-      }
-      if (id === "effect") {
-        return { Effect: fakeEffect };
-      }
-      if (id === "effect/http") {
-        return {
-          FetchHttpClient: { layer: {} },
-          HttpClient: { HttpClient: {} },
-          HttpClientRequest: {
-            get: () => ({ pipe: () => ({}) }),
-            bearerToken: () => {},
-            acceptJson: {},
-          },
-          HttpClientResponse: {
-            schemaBodyJson: () => () => ({}),
-          },
+          drizzle: () => ({}),
         };
       }
       if (id === "expo-background-task") {
@@ -127,8 +118,30 @@ function loadBackgroundSyncModule({
           isTaskRegisteredAsync: async () => false,
         };
       }
-      if (id === "@/src/db/schema") {
-        return { threadsTable: { id: "id" } };
+      if (id === "@/src/lib/effect/edApiClient") {
+        return {
+          EdApiClient: { use: (fn) => fn(fakeEdApi) },
+        };
+      }
+      if (id === "@/src/lib/effect/errors") {
+        return {
+          isAccessError: () => false,
+        };
+      }
+      if (id === "@/src/lib/effect/runtime") {
+        return {
+          createLiveAppRuntime: () => fakeRuntime,
+        };
+      }
+      if (id === "@/src/lib/effect/session") {
+        return {
+          getLiveSessionEpoch: () => sessionEpoch,
+        };
+      }
+      if (id === "@/src/lib/effect/threadStore") {
+        return {
+          ThreadStore: { use: (fn) => fn(fakeThreadStore) },
+        };
       }
       if (id === "@/src/lib/notifications") {
         return {
@@ -143,9 +156,6 @@ function loadBackgroundSyncModule({
           shouldSendNotification: () => shouldNotify,
         };
       }
-      if (id === "@/src/lib/schema") {
-        return { UserResponse: {} };
-      }
       if (id === "@/src/lib/storage") {
         return {
           initStorage: async () => {},
@@ -154,23 +164,6 @@ function loadBackgroundSyncModule({
           cacheCourses: (courses) => {
             calls.cacheCourses.push(courses);
             cachedCourses = courses;
-          },
-        };
-      }
-      if (id === "@/src/lib/threads") {
-        return {
-          fetchThreadsFromApi: (courseId) => ({ _tag: "threads", courseId }),
-          getThreadWriteSessionEpoch: () => sessionEpoch,
-          isThreadAccessError: () => false,
-          syncThreadsToDb: async (_db, courseId, threads, options) => {
-            if (
-              options?.sessionEpoch !== undefined &&
-              options.sessionEpoch !== sessionEpoch
-            ) {
-              return false;
-            }
-            calls.syncThreadsToDb.push({ courseId, threads });
-            return true;
           },
         };
       }
@@ -381,96 +374,6 @@ test("backgroundSync skips notification when shared native reservation is denied
   assert.equal(failingEnv.calls.completeSlot.length, 0);
 });
 
-function loadThreadsModule() {
-  const filename = path.resolve("src/lib/threads.ts");
-  const code = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-    fileName: filename,
-  }).outputText;
-
-  const mod = { exports: {} };
-  vm.runInNewContext(code, {
-    exports: mod.exports,
-    module: mod,
-    console,
-    URLSearchParams,
-    require: (id) => {
-      if (id === "drizzle-orm") {
-        return {
-          and: () => null,
-          eq: () => null,
-          inArray: () => null,
-          not: () => null,
-          sql: () => null,
-        };
-      }
-      if (id === "effect") {
-        return {
-          Effect: {
-            tryPromise: () => ({ pipe: () => ({}) }),
-            flatMap: () => (x) => x,
-            succeed: (v) => v,
-            fail: (e) => e,
-            gen: () => ({ pipe: () => ({}) }),
-            retry: () => (x) => x,
-            provide: () => (x) => x,
-            as: () => (x) => x,
-            map: () => (x) => x,
-            mapError: () => (x) => x,
-            catchIf: () => (x) => x,
-            tap: () => (x) => x,
-            tapError: () => (x) => x,
-            log: () => ({}),
-            logWarning: () => ({}),
-            logError: () => ({}),
-            catch: () => (x) => x,
-          },
-          Schedule: { recurs: () => ({}) },
-          Schema: { decodeUnknownEffect: () => () => ({}) },
-        };
-      }
-      if (id === "effect/http") {
-        return {
-          FetchHttpClient: { layer: {} },
-          HttpClient: { HttpClient: {} },
-          HttpClientRequest: {
-            get: () => ({ pipe: () => ({}) }),
-            post: () => ({ pipe: () => ({}) }),
-            bearerToken: () => {},
-            acceptJson: {},
-          },
-        };
-      }
-      if (id === "@/src/db/schema") {
-        return {
-          threadsTable: {
-            id: "id",
-            courseId: "course_id",
-            isHidden: "is_hidden",
-            isPinned: "is_pinned",
-            number: "number",
-          },
-        };
-      }
-      if (id === "@/src/lib/schema") {
-        return {
-          ThreadDetailResponse: {},
-          ThreadResponse: {},
-        };
-      }
-      if (id === "@/src/lib/storage") {
-        return { getApiKey: async () => "key" };
-      }
-      return require(id);
-    },
-  });
-
-  return mod.exports;
-}
-
 function makeFakeApiThreads(count) {
   return Array.from({ length: count }, (_, idx) => ({
     id: idx + 1,
@@ -500,8 +403,7 @@ function makeFakeApiThreads(count) {
   }));
 }
 
-test("syncThreadsToDb aborts remaining batches on sign-out and invalidateThreadWriteSession waits for active batch", async () => {
-  const threadsMod = loadThreadsModule();
+test("ThreadStore upsertThreads aborts remaining batches on sign-out and drainWrites waits for active batch", async () => {
   const insertedBatches = [];
   let resolveBatch1;
   const batch1Started = new Promise((resolve) => {
@@ -526,26 +428,38 @@ test("syncThreadsToDb aborts remaining batches on sign-out and invalidateThreadW
     }),
   };
 
-  const epoch = threadsMod.getThreadWriteSessionEpoch();
-  const syncPromise = threadsMod.syncThreadsToDb(
-    fakeDb,
-    101,
-    makeFakeApiThreads(40),
-    { sessionEpoch: epoch },
+  const { service: session, layer: sessionLayer } = makeTestSessionLayer({
+    apiKey: "key-1",
+  });
+  const storeLayer = makeThreadStoreLayer(fakeDb).pipe(
+    Layer.provide(sessionLayer),
+  );
+  const store = await Effect.runPromise(
+    ThreadStore.asEffect
+      ? ThreadStore
+      : Effect.provide(ThreadStore, storeLayer),
+  );
+
+  const epoch = session.getSessionEpochSync();
+  const syncPromise = Effect.runPromise(
+    store.upsertThreads(101, makeFakeApiThreads(40), { sessionEpoch: epoch }),
   );
 
   // Wait until batch 1 (39 rows) is in flight
   await batch1Started;
 
   let cleanupResolved = false;
-  const invalidatePromise = threadsMod
-    .invalidateThreadWriteSession()
-    .then(() => {
-      cleanupResolved = true;
-    });
+  const invalidatePromise = Effect.runPromise(
+    Effect.gen(function* () {
+      yield* session.invalidateSession();
+      yield* store.drainWrites();
+    }),
+  ).then(() => {
+    cleanupResolved = true;
+  });
 
-  // invalidateThreadWriteSession must wait until active batch 1 finishes
-  await Promise.resolve();
+  // drainWrites must wait until active batch 1 finishes
+  await new Promise((r) => setTimeout(r, 10));
   assert.equal(cleanupResolved, false);
 
   finishBatch1();
@@ -567,19 +481,23 @@ test("syncThreadsToDb aborts remaining batches on sign-out and invalidateThreadW
       }),
     }),
   };
-  const nextEpoch = threadsMod.getThreadWriteSessionEpoch();
-  const ok = await threadsMod.syncThreadsToDb(
-    immediateDb,
-    101,
-    makeFakeApiThreads(40),
-    { sessionEpoch: nextEpoch },
+  const immediateStore = await Effect.runPromise(
+    Effect.provide(
+      ThreadStore,
+      makeThreadStoreLayer(immediateDb).pipe(Layer.provide(sessionLayer)),
+    ),
+  );
+  const nextEpoch = session.getSessionEpochSync();
+  const ok = await Effect.runPromise(
+    immediateStore.upsertThreads(101, makeFakeApiThreads(40), {
+      sessionEpoch: nextEpoch,
+    }),
   );
   assert.equal(ok, true);
   assert.deepEqual(freshBatches, [39, 1]);
 });
 
-test("invalidateThreadWriteSession does not re-execute a cold Drizzle thenable query builder", async () => {
-  const threadsMod = loadThreadsModule();
+test("ThreadStore drainWrites does not re-execute a cold Drizzle thenable query builder", async () => {
   let executeCount = 0;
   let releaseExec;
   let execStartedResolve;
@@ -607,22 +525,34 @@ test("invalidateThreadWriteSession does not re-execute a cold Drizzle thenable q
     }),
   };
 
-  const epoch = threadsMod.getThreadWriteSessionEpoch();
-  const syncPromise = threadsMod.syncThreadsToDb(
-    coldDb,
-    101,
-    makeFakeApiThreads(5),
-    { sessionEpoch: epoch },
+  const { service: session, layer: sessionLayer } = makeTestSessionLayer({
+    apiKey: "key-1",
+  });
+  const store = await Effect.runPromise(
+    Effect.provide(
+      ThreadStore,
+      makeThreadStoreLayer(coldDb).pipe(Layer.provide(sessionLayer)),
+    ),
+  );
+
+  const epoch = session.getSessionEpochSync();
+  const syncPromise = Effect.runPromise(
+    store.upsertThreads(101, makeFakeApiThreads(5), { sessionEpoch: epoch }),
   );
 
   await execStarted;
-  const invalidatePromise = threadsMod.invalidateThreadWriteSession();
+  const invalidatePromise = Effect.runPromise(
+    Effect.gen(function* () {
+      yield* session.invalidateSession();
+      yield* store.drainWrites();
+    }),
+  );
   await Promise.resolve();
 
   releaseExec();
   await Promise.all([syncPromise, invalidatePromise]);
 
-  // Must have executed strictly once despite both syncThreadsToDb and invalidateThreadWriteSession awaiting it
+  // Must have executed strictly once despite concurrent drainWrites
   assert.equal(executeCount, 1);
 });
 

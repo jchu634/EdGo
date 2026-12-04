@@ -1,10 +1,4 @@
 import { Effect } from "effect";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-} from "effect/http";
 import { Image } from "expo-image";
 import {
   ArrowLeftIcon,
@@ -38,8 +32,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Uniwind, useUniwind } from "uniwind";
 import LinkText from "@/src/components/LinkText";
 import RecentThreadCard from "@/src/components/RecentThreadCard";
+import { EdApiClient } from "@/src/lib/effect/edApiClient";
+import { isNetworkError } from "@/src/lib/effect/errors";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
 import { requestNotificationPermissions } from "@/src/lib/notifications";
-import { RegionResponse, UserResponse } from "@/src/lib/schema";
 import {
   cacheCourseRoles,
   getThemePreference,
@@ -93,6 +89,7 @@ function isSupportedRegion(value: string): value is EdRegion {
 }
 
 export default function OnboardingScreen() {
+  const runtime = useAppRuntime();
   const insets = useSafeAreaInsets();
   const { setApiKey } = useApiKey();
   const { theme } = useUniwind();
@@ -136,16 +133,10 @@ export default function OnboardingScreen() {
   // Auto-detect user's region on mount
   useEffect(() => {
     let cancelled = false;
-    const detectRegion = Effect.gen(function* () {
-      const client = yield* HttpClient.HttpClient;
-      const request = HttpClientRequest.get(
-        "https://edstem.org/api/region",
-      ).pipe(HttpClientRequest.acceptJson);
-      const response = yield* client.execute(request);
-      return yield* HttpClientResponse.schemaBodyJson(RegionResponse)(response);
-    }).pipe(Effect.provide(FetchHttpClient.layer));
-
-    Effect.runPromise(detectRegion)
+    runtime
+      .runPromise(
+        EdApiClient.use((api) => api.getRegion({ requireAuth: false })),
+      )
       .then((res) => {
         if (cancelled) return;
         const country = res.country_code.toUpperCase();
@@ -166,7 +157,7 @@ export default function OnboardingScreen() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [runtime]);
 
   const selectedRegionInfo =
     REGIONS.find((r) => r.id === regionOption) ?? REGIONS[0];
@@ -175,17 +166,8 @@ export default function OnboardingScreen() {
 
   const validateApiKey = (apiKey: string) =>
     Effect.gen(function* () {
-      const client = yield* HttpClient.HttpClient;
-      const request = HttpClientRequest.get("https://edstem.org/api/user").pipe(
-        HttpClientRequest.bearerToken(apiKey),
-        HttpClientRequest.acceptJson,
-      );
-      const response = yield* client.execute(request);
-      if (response.status !== 200) {
-        return null;
-      }
-      const user =
-        yield* HttpClientResponse.schemaBodyJson(UserResponse)(response);
+      const api = yield* EdApiClient;
+      const user = yield* api.getUserAndCourses({ apiKey });
       setCurrentUser({
         id: user.user.id,
         name: user.user.name,
@@ -208,7 +190,12 @@ export default function OnboardingScreen() {
         settings.set("user.developer_settings", false);
       }
       return user.user.name;
-    }).pipe(Effect.provide(FetchHttpClient.layer));
+    }).pipe(
+      Effect.catchIf(
+        (err) => !isNetworkError(err),
+        () => Effect.succeed(null),
+      ),
+    );
 
   const handleVerifyKey = async () => {
     const trimmed = inputKey.trim();
@@ -220,7 +207,7 @@ export default function OnboardingScreen() {
     setErrorMessage(null);
     setVerifying(true);
     try {
-      const name = await Effect.runPromise(validateApiKey(trimmed));
+      const name = await runtime.runPromise(validateApiKey(trimmed));
       if (!name) {
         setErrorMessage(
           "That API key could not be verified. Double-check it and try again.",

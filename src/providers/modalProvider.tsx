@@ -1,6 +1,3 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { useLiveQuery } from "drizzle-orm/expo-sqlite/async";
-import { Effect, Fiber } from "effect";
 import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
@@ -16,6 +13,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -40,10 +38,9 @@ import {
   DialogButton,
 } from "@/src/components/Dialog";
 import ImageViewer, { type ViewedImage } from "@/src/components/ImageViewer";
-import { type ThreadUser, threadsTable } from "@/src/db/schema";
-import { searchAndSyncThreads } from "@/src/lib/threads";
-import { escapeLike } from "@/src/lib/utils";
-import { useDb } from "@/src/providers/dbProvider";
+import type { ThreadUser } from "@/src/db/schema";
+import { useSearchDbQuery } from "@/src/hooks/useSearchDbQuery";
+import { useSearchSync } from "@/src/hooks/useSearchSync";
 
 interface LinkTextContextValue {
   openLink: (url: string) => void;
@@ -123,7 +120,6 @@ function SearchModal({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const db = useDb();
   const insets = useSafeAreaInsets();
   const { theme } = useUniwind();
   const isDark = theme === "dark";
@@ -140,84 +136,20 @@ function SearchModal({
 
   const sortTypes = ["relevance", "newest", "oldest"];
 
-  const orderByClause =
-    sort === "oldest"
-      ? [desc(threadsTable.isPinned), asc(threadsTable.id)]
-      : [desc(threadsTable.isPinned), desc(threadsTable.id)];
-
-  const [isSearchingApi, setIsSearchingApi] = useState(false);
-  const fiberRef = useRef<Fiber.Fiber<unknown, unknown> | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  function triggerApiSearch(searchQuery: string, sortOverride?: string) {
-    const effectiveSort = sortOverride ?? sort;
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-    if (fiberRef.current) {
-      Effect.runFork(Fiber.interrupt(fiberRef.current));
-      fiberRef.current = null;
-    }
-
-    const trimmed = searchQuery.trim();
-    if (trimmed.length === 0) {
-      setIsSearchingApi(false);
-      return;
-    }
-
-    setIsSearchingApi(true);
-    debounceRef.current = setTimeout(() => {
-      debounceRef.current = null;
-
-      const program = searchAndSyncThreads(db, courseId, trimmed, {
-        sort: effectiveSort,
-      }).pipe(
-        Effect.tapError((err) =>
-          Effect.sync(() => {
-            console.error("Search failed:", err);
-          }),
-        ),
-        Effect.ensuring(
-          Effect.sync(() => {
-            setIsSearchingApi(false);
-          }),
-        ),
-      );
-      fiberRef.current = Effect.runFork(program);
-    }, 300);
-  }
-
-  useEffect(() => {
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      if (fiberRef.current) Effect.runFork(Fiber.interrupt(fiberRef.current));
-    };
-  }, []);
-
-  const { data: localResults } = useLiveQuery(
-    query.trim().length > 0
-      ? db
-          .select()
-          .from(threadsTable)
-          .where(
-            and(
-              eq(threadsTable.courseId, courseId),
-              sql`${threadsTable.title} LIKE ${`%${escapeLike(query.trim())}%`} ESCAPE '\\'`,
-            ),
-          )
-          .orderBy(...orderByClause)
-          .limit(50)
-      : db
-          .select()
-          .from(threadsTable)
-          .where(eq(threadsTable.courseId, courseId))
-          .orderBy(...orderByClause)
-          .limit(50),
-    [courseId, query, sort],
+  const searchSyncParams = useMemo(
+    () => (query.trim().length > 0 ? { query, sort } : null),
+    [query, sort],
   );
-
-  const results = localResults ?? [];
+  const { isSearching: isSearchingApi } = useSearchSync(
+    courseId,
+    searchSyncParams,
+  );
+  const { searchResults: results } = useSearchDbQuery(
+    courseId,
+    query,
+    sort,
+    true,
+  );
 
   function handlePressThread(thread: ThreadUser) {
     onClose();
@@ -282,10 +214,7 @@ function SearchModal({
           <View className="flex-row items-center gap-x-2 px-4 pb-2.5">
             <TextInput
               value={query}
-              onChangeText={(text) => {
-                setQuery(text);
-                triggerApiSearch(text);
-              }}
+              onChangeText={setQuery}
               placeholder="Search threads..."
               placeholderTextColor={isDark ? "#737373" : "#9ca3af"}
               className="font-display flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-slate-100"
@@ -329,7 +258,6 @@ function SearchModal({
                   }`}
                   onPress={() => {
                     setSort(s);
-                    if (query.trim().length > 0) triggerApiSearch(query, s);
                   }}
                 >
                   <Text

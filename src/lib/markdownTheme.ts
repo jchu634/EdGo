@@ -295,8 +295,8 @@ function buildEditorTextStyle(p: MarkdownPalette): TextStyle {
   };
 }
 
-// Pre-built stable objects so EnrichedMarkdownText / EnrichedMarkdownTextInput
-// never re-normalize or re-send style props on unrelated parent re-renders.
+// Pre-built stable objects so EnrichedMarkdownText never re-normalizes or
+// re-sends style props on unrelated parent re-renders.
 const LIGHT_READER_STYLE = buildReaderStyle(LIGHT_PALETTE);
 const DARK_READER_STYLE = buildReaderStyle(DARK_PALETTE);
 
