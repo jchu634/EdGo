@@ -11,6 +11,7 @@ import {
 } from "@/src/lib/thread-detail";
 import { sendThreadViewed } from "@/src/lib/threads";
 import { interruptFiber } from "@/src/lib/utils";
+import { useDb } from "@/src/providers/dbProvider";
 
 const EMPTY_USERS: UsersMap = new Map();
 const EMPTY_XML: Map<string, XmlNode> = new Map();
@@ -20,9 +21,11 @@ export function useThreadDetail(
   threadNumber: number,
   options?: { sendViewed?: boolean },
 ) {
+  const db = useDb();
   const sendViewed = options?.sendViewed ?? true;
   const [data, setData] = useState<ThreadDetailData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [cacheSettled, setCacheSettled] = useState(false);
   const [trackedKey, setTrackedKey] = useState<string | null>(null);
   const fiberRef = useRef<Fiber.Fiber<unknown, unknown> | null>(null);
 
@@ -35,15 +38,36 @@ export function useThreadDetail(
   const cacheKey = `${courseId}:${threadNumber}`;
   if (cacheKey !== trackedKey) {
     setTrackedKey(cacheKey);
-    const cached = readCachedThreadDetailData(courseId, threadNumber);
-    setData(cached);
-    setLoading(cached === null);
+    setData(null);
+    setLoading(true);
+    setCacheSettled(false);
   }
+
+  useEffect(() => {
+    let cancelled = false;
+    readCachedThreadDetailData(db, courseId, threadNumber)
+      .then((cached) => {
+        if (cancelled) return;
+        if (cached) {
+          setData((prev) => prev ?? cached);
+          setLoading(false);
+        }
+        setCacheSettled(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.warn("[Thread] Failed to read cached thread detail:", err);
+        setCacheSettled(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [db, courseId, threadNumber]);
 
   const fetchFresh = useCallback(() => {
     interruptFiber(fiberRef);
 
-    const program = loadFreshThreadDetailData(courseId, threadNumber).pipe(
+    const program = loadFreshThreadDetailData(db, courseId, threadNumber).pipe(
       Effect.match({
         onFailure: (err) => {
           console.error("[Thread] Failed to load thread detail:", err);
@@ -56,7 +80,7 @@ export function useThreadDetail(
       }),
     );
     fiberRef.current = Effect.runFork(program);
-  }, [courseId, threadNumber]);
+  }, [db, courseId, threadNumber]);
 
   useEffect(() => {
     // Wait for the DB row lookup so we know whether the thread is hidden before
@@ -65,7 +89,9 @@ export function useThreadDetail(
     if (!rowLoaded) return;
 
     if (isHidden) {
-      setLoading(false);
+      if (cacheSettled) {
+        setLoading(false);
+      }
       return;
     }
 
@@ -74,7 +100,7 @@ export function useThreadDetail(
     return () => {
       interruptFiber(fiberRef);
     };
-  }, [rowLoaded, isHidden, fetchFresh]);
+  }, [rowLoaded, isHidden, cacheSettled, fetchFresh]);
 
   const reload = useCallback(() => {
     if (isHidden) return;

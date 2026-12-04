@@ -14,11 +14,11 @@ import { clearAllDrafts } from "@/src/lib/drafts";
 import { sendTestNotification } from "@/src/lib/notifications";
 import {
   clearCourseCache,
-  clearThreadCache,
   DEVELOPER_SETTINGS_KEY,
   EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
   settings,
 } from "@/src/lib/storage";
+import { clearThreadDetailsCache } from "@/src/lib/threadDetailStore";
 import {
   getAndroidWidgetStatus,
   isAndroidWidgetsSupported,
@@ -26,10 +26,12 @@ import {
   triggerAndroidWidgetSync,
   type WidgetStatus,
 } from "@/src/lib/widgets";
+import { useDb } from "@/src/providers/dbProvider";
 import { useDialog } from "@/src/providers/modalProvider";
 
 export default function DeveloperSettingsScreen() {
   const router = useRouter();
+  const db = useDb();
   const { theme } = useUniwind();
   const isDark = theme === "dark";
   const { showDialog } = useDialog();
@@ -252,7 +254,14 @@ export default function DeveloperSettingsScreen() {
                 "Purge thread cache?",
                 "Cached thread details and parsed XML will be cleared.",
                 "Purge",
-                () => clearThreadCache(),
+                () => {
+                  clearThreadDetailsCache(db).catch((err) => {
+                    console.error(
+                      "[DeveloperSettings] Failed to clear thread cache:",
+                      err,
+                    );
+                  });
+                },
               )
             }
             className="items-center rounded-xl border border-red-200 bg-red-50 px-4 py-3 active:bg-red-100 dark:border-red-900/60 dark:bg-red-950/50 dark:active:bg-red-950"

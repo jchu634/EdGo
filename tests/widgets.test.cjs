@@ -311,7 +311,6 @@ test("KeyProvider setApiKey unconditionally clears native widget session and fai
           },
           clearApiKey: async () => {},
           clearCourseCache: () => {},
-          clearThreadCache: () => {},
           clearLastNotifiedTimestamp: () => {},
           clearUserProfile: () => {},
           getThemePreference: () => "system",
@@ -321,6 +320,12 @@ test("KeyProvider setApiKey unconditionally clears native widget session and fai
           setPendingWidgetSessionReset: (val) => {
             calls.setPendingReset.push(val);
           },
+        };
+      }
+      if (id === "@/src/lib/threadDetailStore") {
+        return {
+          clearParsedXmlCache: () => {},
+          clearThreadDetailsCache: async () => {},
         };
       }
       if (id === "@/src/lib/threads") {
@@ -401,7 +406,7 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
     clearAllDrafts: 0,
     clearUserProfile: 0,
     clearCourseCache: 0,
-    clearThreadCache: 0,
+    clearThreadDetailsCache: 0,
     clearLastNotifiedTimestamp: 0,
     invalidateThreadWriteSession: 0,
     clearStoredApiKey: 0,
@@ -448,9 +453,6 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
           clearCourseCache: () => {
             calls.clearCourseCache += 1;
           },
-          clearThreadCache: () => {
-            calls.clearThreadCache += 1;
-          },
           clearLastNotifiedTimestamp: () => {
             calls.clearLastNotifiedTimestamp += 1;
           },
@@ -460,6 +462,14 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
           getThemePreference: () => "system",
           isPendingWidgetSessionReset: () => false,
           setPendingWidgetSessionReset: () => {},
+        };
+      }
+      if (id === "@/src/lib/threadDetailStore") {
+        return {
+          clearParsedXmlCache: () => {},
+          clearThreadDetailsCache: async () => {
+            calls.clearThreadDetailsCache += 1;
+          },
         };
       }
       if (id === "@/src/lib/threads") {
@@ -508,7 +518,7 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
   assert.equal(calls.clearAllDrafts, 1);
   assert.equal(calls.clearUserProfile, 1);
   assert.equal(calls.clearCourseCache, 1);
-  assert.equal(calls.clearThreadCache, 1);
+  assert.equal(calls.clearThreadDetailsCache, 1);
   assert.equal(calls.clearLastNotifiedTimestamp, 1);
 
   act(() => {

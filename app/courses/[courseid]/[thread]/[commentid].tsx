@@ -155,9 +155,15 @@ export default function CommentThreadPage() {
     const xmlKey = `comment-${comment.id}`;
     const parsedComment = parseEdXmlToAst(comment.content);
 
-    persistUpdatedThreadDetailCache(courseIdNum, threadNumber, mergedDetail, [
-      { key: xmlKey, content: comment.content },
-    ]);
+    persistUpdatedThreadDetailCache(
+      db,
+      courseIdNum,
+      threadNumber,
+      mergedDetail,
+      [{ key: xmlKey, content: comment.content }],
+    ).catch((err) => {
+      console.warn("[CommentThread] Failed to persist comment cache:", err);
+    });
 
     if (mutationMode === "create") {
       incrementThreadReplyCountInDb(db, t.id, comment.type === "answer").catch(

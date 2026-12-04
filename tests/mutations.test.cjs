@@ -18,10 +18,12 @@ function loadMutations() {
     "@/src/db/schema": { threadsTable: {} },
     "@/src/lib/storage": {
       getApiKey: async () => "test-token-123",
-      cacheParsedXml: () => {},
-      cacheThreadDetail: () => {},
-      getCachedThreadDetail: () => null,
       getCurrentUserSummary: () => ({ id: 7, name: "Tester", avatar: null }),
+    },
+    "@/src/lib/threadDetailStore": {
+      cacheParsedXml: () => {},
+      getCachedThreadDetailFromDb: async () => null,
+      upsertThreadDetailInDb: async () => {},
     },
   });
 }

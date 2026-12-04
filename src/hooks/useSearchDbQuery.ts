@@ -1,7 +1,10 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, or, sql } from "drizzle-orm";
 import { useLiveQuery } from "drizzle-orm/expo-sqlite/async";
-import { type ThreadUser, threadsTable } from "@/src/db/schema";
-import { getCachedThreadDetail } from "@/src/lib/storage";
+import {
+  type ThreadUser,
+  threadDetailsTable,
+  threadsTable,
+} from "@/src/db/schema";
 import { escapeLike } from "@/src/lib/utils";
 import { useDb } from "@/src/providers/dbProvider";
 
@@ -31,9 +34,24 @@ export function useSearchDbQuery(
           and(
             eq(threadsTable.courseId, courseId),
             sql`${threadsTable.title} LIKE ${`%${escapeLike(trimmed)}%`} ESCAPE '\\'`,
+            or(
+              eq(threadsTable.isHidden, false),
+              exists(
+                db
+                  .select({ one: sql`1` })
+                  .from(threadDetailsTable)
+                  .where(
+                    and(
+                      eq(threadDetailsTable.courseId, threadsTable.courseId),
+                      eq(threadDetailsTable.threadNumber, threadsTable.number),
+                    ),
+                  ),
+              ),
+            ),
           ),
         )
         .orderBy(...orderByClause)
+        .limit(50)
     : db.select().from(threadsTable).where(sql`0 = 1`).limit(0);
 
   const {
@@ -50,17 +68,8 @@ export function useSearchDbQuery(
     };
   }
 
-  // Drop ghost threads the user never opened; keep previously-opened hidden
-  // threads so they remain discoverable (rendered read-only), then apply the
-  // final cap so the limit counts usable results rather than dropped ghosts.
-  const results = (searchResults ?? [])
-    .filter(
-      (t) => !t.isHidden || getCachedThreadDetail(courseId, t.number) !== null,
-    )
-    .slice(0, 50);
-
   return {
-    searchResults: results,
+    searchResults: searchResults ?? EMPTY_RESULTS,
     queryError,
     updatedAt,
   };

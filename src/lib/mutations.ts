@@ -19,13 +19,12 @@ import {
   PutThreadResponse,
   type ThreadDetail,
 } from "@/src/lib/schema";
+import { getApiKey, getCurrentUserSummary } from "@/src/lib/storage";
 import {
   cacheParsedXml,
-  cacheThreadDetail,
-  getApiKey,
-  getCachedThreadDetail,
-  getCurrentUserSummary,
-} from "@/src/lib/storage";
+  getCachedThreadDetailFromDb,
+  upsertThreadDetailInDb,
+} from "@/src/lib/threadDetailStore";
 import type { Db } from "@/src/providers/dbProvider";
 
 export const ED_API_BASE_URL = "https://edstem.org/api";
@@ -801,20 +800,23 @@ export async function incrementThreadReplyCountInDb(
     .where(eq(threadsTable.id, threadId));
 }
 
-export function persistUpdatedThreadDetailCache(
+export async function persistUpdatedThreadDetailCache(
+  db: Db,
   courseId: number,
   threadNumber: number,
   updatedDetail: ThreadDetailT,
   xmlUpdates: { key: string; content: string }[],
-): void {
-  const cached = getCachedThreadDetail(courseId, threadNumber);
+): Promise<void> {
+  const cached = await getCachedThreadDetailFromDb(db, courseId, threadNumber, {
+    touch: false,
+  });
   const currentUser = getCurrentUserSummary();
   const existingUsers = cached ? [...cached.users] : [];
   if (currentUser && !existingUsers.some((u) => u.id === currentUser.id)) {
     existingUsers.push(currentUser);
   }
 
-  cacheThreadDetail(courseId, threadNumber, {
+  await upsertThreadDetailInDb(db, courseId, threadNumber, {
     thread: updatedDetail,
     users: existingUsers,
   });

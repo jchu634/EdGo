@@ -244,9 +244,15 @@ export default function ThreadPage() {
   const handleThreadEditSuccess = (updated: PostThreadResponseThreadT) => {
     const mergedDetail = applyThreadEditToDetail(t, updated);
     const parsedMain = parseEdXmlToAst(updated.content);
-    persistUpdatedThreadDetailCache(courseIdNum, threadNumber, mergedDetail, [
-      { key: "main", content: updated.content },
-    ]);
+    persistUpdatedThreadDetailCache(
+      db,
+      courseIdNum,
+      threadNumber,
+      mergedDetail,
+      [{ key: "main", content: updated.content }],
+    ).catch((err) => {
+      console.warn("[Thread] Failed to persist edited thread cache:", err);
+    });
     applyLocalMutation((prev) => {
       const nextXmlMap = new Map(prev.parsedXmlMap);
       if (parsedMain) nextXmlMap.set("main", parsedMain);
@@ -271,9 +277,15 @@ export default function ThreadPage() {
     const xmlKey = `comment-${comment.id}`;
     const parsedComment = parseEdXmlToAst(comment.content);
 
-    persistUpdatedThreadDetailCache(courseIdNum, threadNumber, mergedDetail, [
-      { key: xmlKey, content: comment.content },
-    ]);
+    persistUpdatedThreadDetailCache(
+      db,
+      courseIdNum,
+      threadNumber,
+      mergedDetail,
+      [{ key: xmlKey, content: comment.content }],
+    ).catch((err) => {
+      console.warn("[Thread] Failed to persist comment cache:", err);
+    });
 
     if (mutationMode === "create") {
       incrementThreadReplyCountInDb(db, t.id, comment.type === "answer").catch(

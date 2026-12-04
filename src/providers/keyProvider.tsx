@@ -47,7 +47,6 @@ import {
   clearCourseCache,
   clearLastNotifiedTimestamp,
   clearApiKey as clearStoredApiKey,
-  clearThreadCache,
   clearUserProfile,
   getApiKey as getStoredApiKey,
   getThemePreference,
@@ -56,6 +55,10 @@ import {
   setPendingWidgetSessionReset,
   setApiKey as setStoredApiKey,
 } from "@/src/lib/storage";
+import {
+  clearParsedXmlCache,
+  clearThreadDetailsCache,
+} from "@/src/lib/threadDetailStore";
 import { invalidateThreadWriteSession } from "@/src/lib/threads";
 import {
   clearAndroidWidgetSession,
@@ -189,6 +192,16 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         console.error("[KeyProvider] Failed to clear threads table:", err);
       }
+      try {
+        await clearThreadDetailsCache(db);
+      } catch (err) {
+        console.error(
+          "[KeyProvider] Failed to clear thread_details cache:",
+          err,
+        );
+      }
+    } else {
+      clearParsedXmlCache();
     }
     try {
       clearAllDrafts();
@@ -197,7 +210,6 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       clearCourseCache();
-      clearThreadCache();
       clearLastNotifiedTimestamp();
       clearUserProfile();
     } catch {
