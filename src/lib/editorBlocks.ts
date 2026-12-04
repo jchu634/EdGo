@@ -1,4 +1,6 @@
 import {
+  ADMONITION_TO_CALLOUT,
+  CALLOUT_TO_ADMONITION,
   type EdCalloutType,
   escapeXml,
   extractWebSnippetData,
@@ -108,21 +110,6 @@ export const CALLOUT_LABELS: Record<EdCalloutType, string> = {
   warning: "Warning",
   success: "Success",
   error: "Error",
-};
-
-const CALLOUT_TO_ADMONITION: Record<EdCalloutType, string> = {
-  info: "NOTE",
-  warning: "WARNING",
-  success: "TIP",
-  error: "CAUTION",
-};
-
-const ADMONITION_TO_CALLOUT: Record<string, EdCalloutType> = {
-  NOTE: "info",
-  IMPORTANT: "info",
-  WARNING: "warning",
-  TIP: "success",
-  CAUTION: "error",
 };
 
 export function sanitizeUrl(raw: string): string | null {

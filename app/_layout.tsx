@@ -21,7 +21,6 @@ import type { PostThreadResponseThreadT } from "@/src/lib/mutations";
 import {
   getCachedCourse,
   getCachedCourseRole,
-  getCachedCourses,
   isStaffRole,
 } from "@/src/lib/storage";
 import {
@@ -35,20 +34,22 @@ import { ModalProvider, useSearchModal } from "@/src/providers/modalProvider";
 import { NetworkProvider } from "@/src/providers/networkProvider";
 import { NotificationProvider } from "@/src/providers/notificationProvider";
 
+function parseCourseIdParam(courseid: string | string[] | undefined): number {
+  if (!courseid || (Array.isArray(courseid) && courseid.length === 0)) {
+    return Number.NaN;
+  }
+  return Number(Array.isArray(courseid) ? courseid[0] : courseid);
+}
+
 function HeaderLeft() {
-  const cached = getCachedCourses();
-
   const { courseid } = useGlobalSearchParams();
-
-  const normalizedCourseId =
-    courseid && (!Array.isArray(courseid) || courseid.length > 0)
-      ? Number(Array.isArray(courseid) ? courseid[0] : courseid)
-      : NaN;
-
-  const course = cached?.find((c) => c.id === normalizedCourseId);
+  const normalizedCourseId = parseCourseIdParam(courseid);
+  const course = Number.isNaN(normalizedCourseId)
+    ? null
+    : getCachedCourse(normalizedCourseId);
   return (
     <>
-      {!isNaN(normalizedCourseId) && course && (
+      {course && (
         <Text className="font-display-medium line-clamp-1 h-6 w-3/4 truncate text-white">
           {course.name}
         </Text>
@@ -62,11 +63,8 @@ function HeaderRight() {
   const { openSearch } = useSearchModal();
   const { isWide, openSidebarSearch } = useCourseLayout();
 
-  const normalizedCourseId =
-    courseid && (!Array.isArray(courseid) || courseid.length > 0)
-      ? Number(Array.isArray(courseid) ? courseid[0] : courseid)
-      : NaN;
-  const isInCourse = !isNaN(normalizedCourseId);
+  const normalizedCourseId = parseCourseIdParam(courseid);
+  const isInCourse = !Number.isNaN(normalizedCourseId);
 
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -97,7 +95,7 @@ function WideCourseHeader() {
   const { courseId, hasThread } = useCourseLayout();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const course = getCachedCourses()?.find((item) => item.id === courseId);
+  const course = courseId !== null ? getCachedCourse(courseId) : null;
 
   return (
     <View

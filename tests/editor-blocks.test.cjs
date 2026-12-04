@@ -155,18 +155,30 @@ function loadRichContentEditor({ windowWidth = 390 } = {}) {
       "@/src/lib/webSnippetSandbox": webSnippetSandbox,
     },
   );
-  const codeEditorBlock = loadTsModule("src/components/CodeEditorBlock.tsx", {
+  const codeRunOutput = loadTsModule("src/components/CodeRunOutput.tsx", {
     cn: { cn: (...args) => args.filter(Boolean).join(" ") },
-    "expo-router": { useGlobalSearchParams: () => ({}) },
     "phosphor-react-native": phosphor,
     "react-native": reactNative,
-    uniwind,
-    "@/src/components/HighlightedCodeInput": highlightedCodeInput,
+  });
+  const useCodeRunnerMod = loadTsModule("src/hooks/useCodeRunner.ts", {
+    "expo-router": { useGlobalSearchParams: () => ({}) },
     "@/src/lib/codeRunner": {
-      isLangRunnable: (lang) => ["py", "js", "ts", "c", "cc"].includes(lang),
       runCode: () => {
         throw new Error("not mocked");
       },
+    },
+    "@/src/lib/utils": { interruptFiber: () => {} },
+  });
+  const codeEditorBlock = loadTsModule("src/components/CodeEditorBlock.tsx", {
+    cn: { cn: (...args) => args.filter(Boolean).join(" ") },
+    "phosphor-react-native": phosphor,
+    "react-native": reactNative,
+    uniwind,
+    "@/src/components/CodeRunOutput": codeRunOutput,
+    "@/src/components/HighlightedCodeInput": highlightedCodeInput,
+    "@/src/hooks/useCodeRunner": useCodeRunnerMod,
+    "@/src/lib/codeRunner": {
+      isLangRunnable: (lang) => ["py", "js", "ts", "c", "cc"].includes(lang),
     },
     "@/src/lib/editorBlocks": editorBlocks,
     "@/src/lib/utils": { interruptFiber: () => {} },

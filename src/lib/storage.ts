@@ -213,20 +213,7 @@ export function getCurrentUserSummary(): {
 export function getCachedCourseCategory(
   course_id: number,
 ): readonly Schema.Schema.Type<typeof CourseCategory>[] | null {
-  const cache = requireStore(courseCache, "courseCache");
-  const raw = cache.getString("courses");
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    const validated = Schema.decodeUnknownSync(Schema.Array(Course) as any)(
-      parsed,
-    ) as readonly Schema.Schema.Type<typeof Course>[];
-    const course = validated.find((c) => c.id === course_id);
-    return course?.settings.discussion.categories ?? null;
-  } catch {
-    cache.remove("courses");
-    return null;
-  }
+  return getCachedCourse(course_id)?.settings.discussion.categories ?? null;
 }
 
 export function cacheThreadDetail(

@@ -1,36 +1,8 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
 const { test } = require("node:test");
 const { Effect, Layer } = require("effect");
 const { HttpClient, HttpClientResponse } = require("effect/http");
-const ts = require("typescript");
-
-function loadTsModule(relPath, mocks = {}) {
-  const filename = path.resolve(relPath);
-  const code = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-    fileName: filename,
-  }).outputText;
-
-  const mod = { exports: {} };
-  vm.runInNewContext(code, {
-    exports: mod.exports,
-    module: mod,
-    console,
-    URLSearchParams,
-    Response,
-    require: (id) => {
-      if (id in mocks) return mocks[id];
-      return require(id);
-    },
-  });
-  return mod.exports;
-}
+const { loadTsModule } = require("./helpers/loadTsModule.cjs");
 
 function loadThreads() {
   const schema = loadTsModule("src/lib/schema.ts");

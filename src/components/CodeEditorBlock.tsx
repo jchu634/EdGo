@@ -1,28 +1,17 @@
 import { cn } from "cn";
-import { Effect, type Fiber } from "effect";
-import { useGlobalSearchParams } from "expo-router";
 import { ListNumbersIcon, PlayIcon, XIcon } from "phosphor-react-native";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  Text,
-  type TextInput,
-  View,
-} from "react-native";
+import { useCallback, useRef } from "react";
+import { Pressable, Text, type TextInput, View } from "react-native";
 import { useUniwind } from "uniwind";
+import CodeRunOutput from "@/src/components/CodeRunOutput";
 import HighlightedCodeInput from "@/src/components/HighlightedCodeInput";
-import {
-  type CodeRunResultT,
-  isLangRunnable,
-  runCode,
-} from "@/src/lib/codeRunner";
+import { useCodeRunner } from "@/src/hooks/useCodeRunner";
+import { isLangRunnable } from "@/src/lib/codeRunner";
 import {
   getCodeLanguageLabel,
   normalizeCodeLanguage,
 } from "@/src/lib/editorBlocks";
-import { interruptFiber } from "@/src/lib/utils";
 
 export interface CodeEditorBlockProps {
   inputRef?: React.Ref<React.ComponentRef<typeof TextInput>>;
@@ -64,76 +53,15 @@ export default function CodeEditorBlock({
   const langRunnable = isLangRunnable(resolvedLang);
 
   const latestCodeRef = useRef(initialCode);
-  const [runResult, setRunResult] = useState<CodeRunResultT | null>(null);
-  const [runError, setRunError] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
-  const runFiberRef = useRef<Fiber.Fiber<unknown, unknown> | null>(null);
-
-  const params = useGlobalSearchParams();
-  const routeCourseId = params.courseid
-    ? Number(
-        Array.isArray(params.courseid) ? params.courseid[0] : params.courseid,
-      )
-    : Number.NaN;
-  const effectiveCourseId =
-    typeof courseId === "number" && Number.isFinite(courseId)
-      ? courseId
-      : routeCourseId;
-
-  useEffect(
-    () => () => {
-      interruptFiber(runFiberRef);
-    },
-    [],
-  );
-
-  const handleRun = () => {
-    if (runFiberRef.current || !langRunnable) return;
-    if (Number.isNaN(effectiveCourseId)) {
-      setRunError("Cannot run code: course ID is unavailable in this context.");
-      return;
-    }
-    setRunning(true);
-    setRunResult(null);
-    setRunError(null);
-
-    let fiber: Fiber.Fiber<unknown, unknown> | null = null;
-    let completedDuringFork = false;
-    const program = runCode(
-      effectiveCourseId,
-      latestCodeRef.current,
-      resolvedLang,
-    ).pipe(
-      Effect.timeout("180 seconds"),
-      Effect.tap((res) => Effect.sync(() => setRunResult(res))),
-      Effect.tapError((err) =>
-        Effect.sync(() => {
-          const message = err instanceof Error ? err.message : String(err);
-          setRunError(message);
-          console.warn("Editor code run failed:", err);
-        }),
-      ),
-      Effect.ensuring(
-        Effect.sync(() => {
-          if (fiber === null) {
-            completedDuringFork = true;
-          } else if (runFiberRef.current === fiber) {
-            runFiberRef.current = null;
-          }
-          setRunning(false);
-        }),
-      ),
-    );
-    fiber = Effect.runFork(program);
-    if (!completedDuringFork) {
-      runFiberRef.current = fiber;
-    }
-  };
-
-  const clearOutput = () => {
-    setRunResult(null);
-    setRunError(null);
-  };
+  const getCode = useCallback(() => latestCodeRef.current, []);
+  const { running, runResult, runError, handleRun, clearOutput } =
+    useCodeRunner({
+      courseId,
+      getCode,
+      lang: resolvedLang,
+      enabled: langRunnable,
+      logLabel: "Editor code run failed:",
+    });
 
   return (
     <View className="gap-y-2">
@@ -275,80 +203,12 @@ export default function CodeEditorBlock({
         </View>
       </View>
 
-      {/* Debug run output matching CodeBlock.tsx */}
-      {running ? (
-        <View className="rounded-lg bg-gray-900 p-3">
-          <Text className="font-mono text-sm text-gray-400">Running…</Text>
-        </View>
-      ) : null}
-
-      {runResult ? (
-        <View className="overflow-hidden rounded-lg">
-          <View
-            className={cn(
-              "flex-row items-center justify-between px-3 py-1.5",
-              runResult.exit_code === 0 ? "bg-green-900" : "bg-red-900",
-            )}
-          >
-            <Text className="font-mono-bold text-xs tracking-wide text-gray-100 uppercase">
-              {runResult.exit_code === 0 ? "Success" : "Failed"} · exit{" "}
-              {runResult.exit_code}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Clear run output"
-              hitSlop={8}
-              onPress={clearOutput}
-            >
-              <XIcon size={13} color="#e5e7eb" />
-            </Pressable>
-          </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            className="bg-gray-900 p-3"
-          >
-            <View>
-              {runResult.stdout ? (
-                <Text className="font-mono text-sm text-gray-100" selectable>
-                  {runResult.stdout}
-                </Text>
-              ) : null}
-              {runResult.stderr ? (
-                <Text className="font-mono text-sm text-red-400" selectable>
-                  {runResult.stderr}
-                </Text>
-              ) : null}
-              {!runResult.stdout && !runResult.stderr ? (
-                <Text className="font-mono text-sm text-gray-500">
-                  (no output)
-                </Text>
-              ) : null}
-            </View>
-          </ScrollView>
-        </View>
-      ) : null}
-
-      {runError ? (
-        <View className="rounded-lg bg-red-950 p-3">
-          <View className="mb-1 flex-row items-center justify-between">
-            <Text className="font-mono-bold text-xs tracking-wide text-red-300 uppercase">
-              Error
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss error"
-              hitSlop={8}
-              onPress={clearOutput}
-            >
-              <XIcon size={13} color="#fca5a5" />
-            </Pressable>
-          </View>
-          <Text className="font-mono text-sm text-red-300" selectable>
-            {runError}
-          </Text>
-        </View>
-      ) : null}
+      <CodeRunOutput
+        running={running}
+        runResult={runResult}
+        runError={runError}
+        onClear={clearOutput}
+      />
     </View>
   );
 }

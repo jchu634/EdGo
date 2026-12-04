@@ -1,4 +1,4 @@
-import { Effect, Fiber } from "effect";
+import { Effect, type Fiber } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useThreadRow } from "@/src/hooks/useThreadRow";
 import type { XmlNode } from "@/src/lib/renderXML";
@@ -10,6 +10,7 @@ import {
   type UsersMap,
 } from "@/src/lib/thread-detail";
 import { sendThreadViewed } from "@/src/lib/threads";
+import { interruptFiber } from "@/src/lib/utils";
 
 const EMPTY_USERS: UsersMap = new Map();
 const EMPTY_XML: Map<string, XmlNode> = new Map();
@@ -40,10 +41,7 @@ export function useThreadDetail(
   }
 
   const fetchFresh = useCallback(() => {
-    if (fiberRef.current) {
-      Effect.runFork(Fiber.interrupt(fiberRef.current));
-      fiberRef.current = null;
-    }
+    interruptFiber(fiberRef);
 
     const program = loadFreshThreadDetailData(courseId, threadNumber).pipe(
       Effect.match({
@@ -75,10 +73,7 @@ export function useThreadDetail(
     fetchFresh();
 
     return () => {
-      if (fiberRef.current) {
-        Effect.runFork(Fiber.interrupt(fiberRef.current));
-        fiberRef.current = null;
-      }
+      interruptFiber(fiberRef);
     };
   }, [rowLoaded, isHidden, fetchFresh]);
 

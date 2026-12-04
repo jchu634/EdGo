@@ -303,14 +303,14 @@ export function parseCodeFenceFlags(rawInfo: string): {
   };
 }
 
-const CALLOUT_TO_ADMONITION: Record<EdCalloutType, string> = {
+export const CALLOUT_TO_ADMONITION: Record<EdCalloutType, string> = {
   info: "NOTE",
   warning: "WARNING",
   success: "TIP",
   error: "CAUTION",
 };
 
-const ADMONITION_TO_CALLOUT: Record<string, EdCalloutType> = {
+export const ADMONITION_TO_CALLOUT: Record<string, EdCalloutType> = {
   NOTE: "info",
   IMPORTANT: "info",
   WARNING: "warning",

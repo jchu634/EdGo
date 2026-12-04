@@ -323,46 +323,83 @@ function parseErrorResponse(
 // ---------------------------------------------------------------------------
 // Effect API Calls (testable with custom HttpClient layer)
 
-export function postThreadEffect(
-  courseId: number,
-  params: PostThreadParams,
+function executeEdMutation<S extends Schema.Top>(
+  method: "post" | "put",
+  path: string,
+  payload: unknown,
+  responseSchema: S,
+  labels: {
+    networkAction: string;
+    httpError: string;
+    decodeAction: string;
+  },
   options?: { apiKey?: string; baseUrl?: string },
-) {
-  return Effect.gen(function* () {
+): Effect.Effect<Schema.Schema.Type<S>, EdApiError, HttpClient.HttpClient> {
+  const program = Effect.gen(function* () {
     const apiKey = yield* resolveApiKey(options?.apiKey);
     const client = yield* HttpClient.HttpClient;
     const baseUrl = options?.baseUrl ?? ED_API_BASE_URL;
 
-    const request = HttpClientRequest.post(
-      `${baseUrl}/courses/${courseId}/threads`,
-    ).pipe(
+    const builder =
+      method === "post"
+        ? HttpClientRequest.post(`${baseUrl}${path}`)
+        : HttpClientRequest.put(`${baseUrl}${path}`);
+
+    const request = builder.pipe(
       HttpClientRequest.bearerToken(apiKey),
       HttpClientRequest.acceptJson,
-      HttpClientRequest.bodyJsonUnsafe(buildPostThreadPayload(params)),
+      HttpClientRequest.bodyJsonUnsafe(payload),
     );
 
     const response = yield* client.execute(request).pipe(
       Effect.mapError(
         (err) =>
-          new EdApiError(`Network error posting thread: ${String(err)}`, {
-            isNetworkError: true,
-          }),
+          new EdApiError(
+            `Network error ${labels.networkAction}: ${String(err)}`,
+            { isNetworkError: true },
+          ),
       ),
     );
 
     if (response.status < 200 || response.status >= 300) {
-      return yield* parseErrorResponse(response, "Failed to create thread");
+      return yield* parseErrorResponse(response, labels.httpError);
     }
 
-    return yield* HttpClientResponse.schemaBodyJson(PostThreadResponse)(
+    return yield* HttpClientResponse.schemaBodyJson(responseSchema as any)(
       response,
     ).pipe(
       Effect.mapError(
         (err) =>
-          new EdApiError(`Unexpected response creating thread: ${String(err)}`),
+          new EdApiError(
+            `Unexpected response ${labels.decodeAction}: ${String(err)}`,
+          ),
       ),
     );
   });
+  return program as Effect.Effect<
+    Schema.Schema.Type<S>,
+    EdApiError,
+    HttpClient.HttpClient
+  >;
+}
+
+export function postThreadEffect(
+  courseId: number,
+  params: PostThreadParams,
+  options?: { apiKey?: string; baseUrl?: string },
+) {
+  return executeEdMutation(
+    "post",
+    `/courses/${courseId}/threads`,
+    buildPostThreadPayload(params),
+    PostThreadResponse,
+    {
+      networkAction: "posting thread",
+      httpError: "Failed to create thread",
+      decodeAction: "creating thread",
+    },
+    options,
+  );
 }
 
 export function editThreadEffect(
@@ -370,44 +407,18 @@ export function editThreadEffect(
   params: EditThreadParams,
   options?: { apiKey?: string; baseUrl?: string },
 ) {
-  return Effect.gen(function* () {
-    const apiKey = yield* resolveApiKey(options?.apiKey);
-    const client = yield* HttpClient.HttpClient;
-    const baseUrl = options?.baseUrl ?? ED_API_BASE_URL;
-
-    const request = HttpClientRequest.put(
-      `${baseUrl}/threads/${threadId}`,
-    ).pipe(
-      HttpClientRequest.bearerToken(apiKey),
-      HttpClientRequest.acceptJson,
-      HttpClientRequest.bodyJsonUnsafe(buildEditThreadPayload(params)),
-    );
-
-    const response = yield* client.execute(request).pipe(
-      Effect.mapError(
-        (err) =>
-          new EdApiError(`Network error editing thread: ${String(err)}`, {
-            isNetworkError: true,
-          }),
-      ),
-    );
-
-    if (response.status < 200 || response.status >= 300) {
-      return yield* parseErrorResponse(
-        response,
-        "Failed to save thread changes",
-      );
-    }
-
-    return yield* HttpClientResponse.schemaBodyJson(PutThreadResponse)(
-      response,
-    ).pipe(
-      Effect.mapError(
-        (err) =>
-          new EdApiError(`Unexpected response editing thread: ${String(err)}`),
-      ),
-    );
-  });
+  return executeEdMutation(
+    "put",
+    `/threads/${threadId}`,
+    buildEditThreadPayload(params),
+    PutThreadResponse,
+    {
+      networkAction: "editing thread",
+      httpError: "Failed to save thread changes",
+      decodeAction: "editing thread",
+    },
+    options,
+  );
 }
 
 export function postCommentEffect(
@@ -419,46 +430,18 @@ export function postCommentEffect(
   EdApiError,
   HttpClient.HttpClient
 > {
-  const program = Effect.gen(function* () {
-    const apiKey = yield* resolveApiKey(options?.apiKey);
-    const client = yield* HttpClient.HttpClient;
-    const baseUrl = options?.baseUrl ?? ED_API_BASE_URL;
-
-    const request = HttpClientRequest.post(
-      `${baseUrl}/threads/${threadId}/comments`,
-    ).pipe(
-      HttpClientRequest.bearerToken(apiKey),
-      HttpClientRequest.acceptJson,
-      HttpClientRequest.bodyJsonUnsafe(buildPostCommentPayload(params)),
-    );
-
-    const response = yield* client.execute(request).pipe(
-      Effect.mapError(
-        (err) =>
-          new EdApiError(`Network error posting comment: ${String(err)}`, {
-            isNetworkError: true,
-          }),
-      ),
-    );
-
-    if (response.status < 200 || response.status >= 300) {
-      return yield* parseErrorResponse(response, "Failed to post comment");
-    }
-
-    return yield* HttpClientResponse.schemaBodyJson(CommentMutationResponse)(
-      response,
-    ).pipe(
-      Effect.mapError(
-        (err) =>
-          new EdApiError(`Unexpected response posting comment: ${String(err)}`),
-      ),
-    );
-  });
-  return program as Effect.Effect<
-    Schema.Schema.Type<typeof CommentMutationResponse>,
-    EdApiError,
-    HttpClient.HttpClient
-  >;
+  return executeEdMutation(
+    "post",
+    `/threads/${threadId}/comments`,
+    buildPostCommentPayload(params),
+    CommentMutationResponse,
+    {
+      networkAction: "posting comment",
+      httpError: "Failed to post comment",
+      decodeAction: "posting comment",
+    },
+    options,
+  );
 }
 
 export function editCommentEffect(
@@ -470,49 +453,18 @@ export function editCommentEffect(
   EdApiError,
   HttpClient.HttpClient
 > {
-  const program = Effect.gen(function* () {
-    const apiKey = yield* resolveApiKey(options?.apiKey);
-    const client = yield* HttpClient.HttpClient;
-    const baseUrl = options?.baseUrl ?? ED_API_BASE_URL;
-
-    const request = HttpClientRequest.put(
-      `${baseUrl}/comments/${commentId}`,
-    ).pipe(
-      HttpClientRequest.bearerToken(apiKey),
-      HttpClientRequest.acceptJson,
-      HttpClientRequest.bodyJsonUnsafe(buildEditCommentPayload(params)),
-    );
-
-    const response = yield* client.execute(request).pipe(
-      Effect.mapError(
-        (err) =>
-          new EdApiError(`Network error editing comment: ${String(err)}`, {
-            isNetworkError: true,
-          }),
-      ),
-    );
-
-    if (response.status < 200 || response.status >= 300) {
-      return yield* parseErrorResponse(
-        response,
-        "Failed to save comment changes",
-      );
-    }
-
-    return yield* HttpClientResponse.schemaBodyJson(CommentMutationResponse)(
-      response,
-    ).pipe(
-      Effect.mapError(
-        (err) =>
-          new EdApiError(`Unexpected response editing comment: ${String(err)}`),
-      ),
-    );
-  });
-  return program as Effect.Effect<
-    Schema.Schema.Type<typeof CommentMutationResponse>,
-    EdApiError,
-    HttpClient.HttpClient
-  >;
+  return executeEdMutation(
+    "put",
+    `/comments/${commentId}`,
+    buildEditCommentPayload(params),
+    CommentMutationResponse,
+    {
+      networkAction: "editing comment",
+      httpError: "Failed to save comment changes",
+      decodeAction: "editing comment",
+    },
+    options,
+  );
 }
 
 // Convenience wrappers with FetchHttpClient provided

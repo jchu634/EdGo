@@ -1,38 +1,13 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
 const { test } = require("node:test");
 const React = require("react");
 const { act, create } = require("react-test-renderer");
-const ts = require("typescript");
+const { loadTsModule: loadTsModuleBase } = require("./helpers/loadTsModule.cjs");
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-function loadTsModule(relPath, mocks = {}) {
-  const filename = path.resolve(relPath);
-  const code = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
-    compilerOptions: {
-      jsx: ts.JsxEmit.ReactJSX,
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-    fileName: filename,
-  }).outputText;
-
-  const mod = { exports: {} };
-  vm.runInNewContext(code, {
-    exports: mod.exports,
-    module: mod,
-    console,
-    __DEV__: false,
-    require: (id) => {
-      if (id in mocks) return mocks[id];
-      return require(id);
-    },
-  });
-  return mod.exports;
-}
+const loadTsModule = (relPath, mocks) =>
+  loadTsModuleBase(relPath, mocks, { jsx: true });
 
 function loadEdDocument() {
   return loadTsModule("src/lib/edDocument.ts");
