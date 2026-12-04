@@ -2,7 +2,9 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const React = require("react");
 const { act, create } = require("react-test-renderer");
-const { loadTsModule: loadTsModuleBase } = require("./helpers/loadTsModule.cjs");
+const {
+  loadTsModule: loadTsModuleBase,
+} = require("./helpers/loadTsModule.cjs");
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 

@@ -45,7 +45,6 @@ import {
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useSearchQuery } from "@/src/providers/modalProvider";
 
-
 const categoryColours = [
   "0d74da",
   "249a14",
@@ -290,8 +289,8 @@ export default function CourseThreadList({
       const spacingClass = largerCards ? "mb-3" : "mb-2";
       const cardClass = (
         item.isSeen
-          ? `w-80% mx-1.5 ${spacingClass} flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-200 dark:bg-neutral-700`
-          : `w-80% mx-1.5 ${spacingClass} flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-300 dark:bg-neutral-800`
+          ? `mx-1.5 ${spacingClass} flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-200 dark:bg-neutral-700`
+          : `mx-1.5 ${spacingClass} flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-300 dark:bg-neutral-800`
       ).concat(item.isHidden ? " opacity-60" : "");
       const iconSize = largerCards ? 20 : 15;
       const metaTextClass = largerCards

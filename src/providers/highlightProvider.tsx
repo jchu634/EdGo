@@ -5,7 +5,14 @@ import githubLight from "@shikijs/themes/github-light";
 import type { LanguageRegistration } from "@shikijs/types";
 import { Effect } from "effect";
 import type React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   createNativeEngine,
   isNativeEngineAvailable,
@@ -273,10 +280,8 @@ export function HighlighterProvider({
     };
   }, []);
 
-  const value: HighlighterContextValue = {
-    ready,
-    error,
-    tokenize: async (code, lang, theme) => {
+  const tokenize = useCallback(
+    async (code: string, lang: string, theme: HighlightTheme) => {
       try {
         if (!highlighterInstance) return null;
         const shikiLang = resolveShikiLang(lang);
@@ -290,7 +295,11 @@ export function HighlighterProvider({
         return null;
       }
     },
-    tokenizeSync: (code, lang, theme) => {
+    [],
+  );
+
+  const tokenizeSync = useCallback(
+    (code: string, lang: string, theme: HighlightTheme) => {
       try {
         if (!highlighterInstance) return null;
         const shikiLang = resolveShikiLang(lang);
@@ -309,7 +318,18 @@ export function HighlighterProvider({
         return null;
       }
     },
-  };
+    [],
+  );
+
+  const value = useMemo<HighlighterContextValue>(
+    () => ({
+      ready,
+      error,
+      tokenize,
+      tokenizeSync,
+    }),
+    [ready, error, tokenize, tokenizeSync],
+  );
 
   return (
     <HighlighterContext.Provider value={value}>

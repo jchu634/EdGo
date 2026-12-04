@@ -61,7 +61,6 @@ import {
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useDb } from "@/src/providers/dbProvider";
 
-
 export default function ThreadPage() {
   const router = useRouter();
   const { theme } = useUniwind();

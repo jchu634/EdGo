@@ -351,15 +351,17 @@ function executeEdMutation<S extends Schema.Top>(
       HttpClientRequest.bodyJsonUnsafe(payload),
     );
 
-    const response = yield* client.execute(request).pipe(
-      Effect.mapError(
-        (err) =>
-          new EdApiError(
-            `Network error ${labels.networkAction}: ${String(err)}`,
-            { isNetworkError: true },
-          ),
-      ),
-    );
+    const response = yield* client
+      .execute(request)
+      .pipe(
+        Effect.mapError(
+          (err) =>
+            new EdApiError(
+              `Network error ${labels.networkAction}: ${String(err)}`,
+              { isNetworkError: true },
+            ),
+        ),
+      );
 
     if (response.status < 200 || response.status >= 300) {
       return yield* parseErrorResponse(response, labels.httpError);

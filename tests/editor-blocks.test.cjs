@@ -1333,7 +1333,8 @@ test("RichContentEditor focuses the merged surviving rich block when unwrapping 
                 ? "quote"
                 : element.props.placeholder === "Write code..."
                   ? "code"
-                  : element.props.value === "Rich A"
+                  : element.props.value === "Rich A" ||
+                      element.props.value === "Rich A\n\nQuote B"
                     ? "richA"
                     : element.props.value === "Rich D"
                       ? "richD"

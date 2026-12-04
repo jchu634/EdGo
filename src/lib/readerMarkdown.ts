@@ -149,10 +149,7 @@ export function splitEmails(text: string): TextSegment[] {
   return segments.length > 0 ? segments : [{ kind: "text", text }];
 }
 
-function splitThreadRefs(
-  text: string,
-  maxThreadNumber: number,
-): TextSegment[] {
+function splitThreadRefs(text: string, maxThreadNumber: number): TextSegment[] {
   const segments: TextSegment[] = [];
   let lastIndex = 0;
 

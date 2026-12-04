@@ -27,7 +27,6 @@ import { syncWidgetConfig } from "@/src/lib/widgets";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useNetwork } from "@/src/providers/networkProvider";
 
-
 const courseColours = ["#16DB93", "#F72585", "#014d3a", "#6A66A3", "#FF7F11"];
 
 const colourForCourse = (id: number) =>

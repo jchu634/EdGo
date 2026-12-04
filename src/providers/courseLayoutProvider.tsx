@@ -1,5 +1,12 @@
 import { useGlobalSearchParams, usePathname } from "expo-router";
-import { createContext, useContext, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -36,31 +43,58 @@ function useCourseLayoutState() {
     activeThreadKey !== null &&
     fullscreenThreadKey === activeThreadKey;
 
-  return {
-    courseId,
-    selectedThread: hasThread ? Number(params.thread) : undefined,
-    isWide,
-    isFullscreen,
-    hasThread,
-    isSearchOpen: searchOpenCourseId === courseId && courseId !== null,
-    searchRequest,
-    categories,
-    scrollOffsets,
-    setCategory(course: number, category: string | undefined) {
+  const setCategory = useCallback(
+    (course: number, category: string | undefined) => {
       setCategories((previous) => ({ ...previous, [course]: category }));
     },
-    toggleFullscreen() {
-      setFullscreenThreadKey(isFullscreen ? null : activeThreadKey);
-    },
-    openSidebarSearch() {
-      setFullscreenThreadKey(null);
-      setSearchOpenCourseId(courseId);
-      setSearchRequest((previous) => previous + 1);
-    },
-    closeSidebarSearch() {
-      setSearchOpenCourseId(null);
-    },
-  };
+    [],
+  );
+  const toggleFullscreen = useCallback(() => {
+    setFullscreenThreadKey(isFullscreen ? null : activeThreadKey);
+  }, [isFullscreen, activeThreadKey]);
+  const openSidebarSearch = useCallback(() => {
+    setFullscreenThreadKey(null);
+    setSearchOpenCourseId(courseId);
+    setSearchRequest((previous) => previous + 1);
+  }, [courseId]);
+  const closeSidebarSearch = useCallback(() => {
+    setSearchOpenCourseId(null);
+  }, []);
+
+  const selectedThread = hasThread ? Number(params.thread) : undefined;
+  const isSearchOpen = searchOpenCourseId === courseId && courseId !== null;
+
+  return useMemo(
+    () => ({
+      courseId,
+      selectedThread,
+      isWide,
+      isFullscreen,
+      hasThread,
+      isSearchOpen,
+      searchRequest,
+      categories,
+      scrollOffsets,
+      setCategory,
+      toggleFullscreen,
+      openSidebarSearch,
+      closeSidebarSearch,
+    }),
+    [
+      courseId,
+      selectedThread,
+      isWide,
+      isFullscreen,
+      hasThread,
+      isSearchOpen,
+      searchRequest,
+      categories,
+      setCategory,
+      toggleFullscreen,
+      openSidebarSearch,
+      closeSidebarSearch,
+    ],
+  );
 }
 
 const CourseLayoutContext = createContext<ReturnType<

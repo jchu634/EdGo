@@ -51,7 +51,6 @@ import {
 } from "@/src/lib/storage";
 import { useApiKey } from "@/src/providers/keyProvider";
 
-
 type OnboardingStep = 1 | 2 | 3;
 
 type EdRegion = "us" | "au" | "eu";
@@ -643,6 +642,12 @@ export default function OnboardingScreen() {
                   anytime in Settings.
                 </Text>
               </View>
+
+              {errorMessage && (
+                <Text className="font-display-medium text-center text-sm text-red-600 dark:text-red-400">
+                  {errorMessage}
+                </Text>
+              )}
 
               <View className="w-full flex-row gap-x-3 pt-2">
                 <Pressable

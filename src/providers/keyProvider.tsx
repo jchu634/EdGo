@@ -15,6 +15,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import { Uniwind } from "uniwind";
@@ -151,19 +152,20 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const contextValue = useMemo(
+    () => ({
+      apiKey,
+      setApiKey: handleSetApiKey,
+      clearApiKey: handleClearApiKey,
+    }),
+    [apiKey, handleSetApiKey, handleClearApiKey],
+  );
+
   if ((!fontsLoaded && !fontError) || !keyLoaded || !storageLoaded) {
     return null;
   }
 
   return (
-    <KeyContext.Provider
-      value={{
-        apiKey,
-        setApiKey: handleSetApiKey,
-        clearApiKey: handleClearApiKey,
-      }}
-    >
-      {children}
-    </KeyContext.Provider>
+    <KeyContext.Provider value={contextValue}>{children}</KeyContext.Provider>
   );
 }
