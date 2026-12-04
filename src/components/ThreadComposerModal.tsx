@@ -20,7 +20,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useMMKVBoolean } from "react-native-mmkv";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUniwind } from "uniwind";
 import {
@@ -81,8 +80,6 @@ import {
 import { sendSubmissionFailedNotification } from "@/src/lib/notifications";
 import { getNormalizedCourseCategories } from "@/src/lib/schema";
 import {
-  DEVELOPER_SETTINGS_KEY,
-  EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
   getCachedCourse,
   getCachedCourseRole,
   isStaffRole,
@@ -171,18 +168,6 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     [existingThread],
   );
 
-  const [developerSettings] = useMMKVBoolean(
-    DEVELOPER_SETTINGS_KEY,
-    settings ?? undefined,
-  );
-  const [experimentalWysiwygFlag] = useMMKVBoolean(
-    EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
-    settings ?? undefined,
-  );
-  const experimentalWysiwyg = Boolean(
-    developerSettings && experimentalWysiwygFlag,
-  );
-
   // State fields
   const [threadType, setThreadType] = useState<ThreadPostType>("question");
   const [title, setTitle] = useState("");
@@ -199,7 +184,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
   const [activeFormats, setActiveFormats] =
     useState<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
   const [editorViewMode, setEditorViewMode] = useState<EditorViewMode>(() =>
-    experimentalWysiwyg ? "preview" : isWide ? "both" : "raw",
+    isWide ? "both" : "raw",
   );
   const [isPrivate, setIsPrivate] = useState(privateThreadsOnly);
   const [isAnonymous, setIsAnonymous] = useState(false);
@@ -241,9 +226,7 @@ export default function ThreadComposerModal(props: ThreadComposerProps) {
     setOpenDropdown(null);
     setConfirmDialog(null);
     setActiveFormats(EMPTY_ACTIVE_FORMATS);
-    setEditorViewMode(
-      experimentalWysiwyg ? "preview" : isWideRef.current ? "both" : "raw",
-    );
+    setEditorViewMode(isWideRef.current ? "both" : "raw");
 
     if (mode === "create") {
       const nextDraftId = initialCreateDraft?.draftId ?? createDraftId();

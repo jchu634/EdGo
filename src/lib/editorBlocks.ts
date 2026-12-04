@@ -275,14 +275,6 @@ export function isLikelyBrokenLatex(latex: string): boolean {
   return braceDepth !== 0 || leftRightDepth !== 0 || envStack.length > 0;
 }
 
-/**
- * Normalizes Markdown emitted by `EnrichedMarkdownTextInput` back to canonical
- * editor Markdown (also unescaping any legacy `\`...\`` spans if present).
- */
-export function fromInputMarkdown(markdown: string): string {
-  return markdown.replace(/\\`([^`\n]+?)\\`/g, "`$1`");
-}
-
 export function parseMarkdownToEditorBlocks(markdown: string): EditorBlock[] {
   const normalized = markdown.replace(/\r\n?/g, "\n");
   const lines = normalized.split("\n");

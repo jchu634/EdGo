@@ -373,5 +373,3 @@ export function setThemePreference(theme: ThemePreference): void {
 }
 
 export const DEVELOPER_SETTINGS_KEY = "user.developer_settings";
-export const EXPERIMENTAL_WYSIWYG_EDITOR_KEY =
-  "dev.experimental_wysiwyg_editor";

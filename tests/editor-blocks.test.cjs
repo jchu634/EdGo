@@ -167,6 +167,13 @@ function loadRichContentEditor({ windowWidth = 390 } = {}) {
         throw new Error("not mocked");
       },
     },
+    "@/src/lib/effect/runtime": {
+      useAppRuntime: () => ({
+        runFork: () => {
+          throw new Error("not mocked");
+        },
+      }),
+    },
     "@/src/lib/utils": { interruptFiber: () => {} },
   });
   const codeEditorBlock = loadTsModule("src/components/CodeEditorBlock.tsx", {
@@ -219,7 +226,6 @@ function loadRichContentEditor({ windowWidth = 390 } = {}) {
     "phosphor-react-native": phosphor,
     "react-native-enriched-markdown": {
       EnrichedMarkdownText: "EnrichedMarkdownText",
-      EnrichedMarkdownTextInput: "EnrichedMarkdownTextInput",
     },
     "react-native": reactNative,
     uniwind,
@@ -262,19 +268,6 @@ test("parseMarkdownToEditorBlocks and serializeEditorBlocksToMarkdown round-trip
 
   const roundTripped = serializeEditorBlocksToMarkdown(blocks);
   assert.equal(roundTripped, md);
-});
-
-test("fromInputMarkdown preserves inline code and unescapes legacy escaped backticks", () => {
-  const { fromInputMarkdown } = loadEditorBlocks();
-
-  const original = "Run `npm test` and check `foo_bar()` for **results**.";
-  assert.equal(fromInputMarkdown(original), original);
-  assert.equal(
-    fromInputMarkdown(
-      "Run \\`npm test\\` and check \\`foo_bar()\\` for **results**.",
-    ),
-    original,
-  );
 });
 
 test("markdownTheme shares identical heading sizes, fonts, and link colors between reader and editor with stable object references", () => {
@@ -641,7 +634,7 @@ test("Video and Image render as dedicated editor components (not Attachment) and
   );
 });
 
-test("RichContentEditor defaults to read-only rendered Preview and Edit mode unless experimentalWysiwyg is enabled", () => {
+test("RichContentEditor switches between Edit mode and read-only rendered Preview", () => {
   const { default: RichContentEditor } = loadRichContentEditor();
 
   let latestValue = "Hello **world** and `code`";
@@ -671,7 +664,6 @@ test("RichContentEditor defaults to read-only rendered Preview and Edit mode unl
   );
   assert.equal(editBtn.props.accessibilityState.selected, true);
   assert.equal(previewBtn.props.accessibilityState.selected, false);
-  assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 0);
   assert.equal(root.findAllByType("MarkdownContent").length, 0);
   assert.ok(
     root.find(
@@ -680,6 +672,12 @@ test("RichContentEditor defaults to read-only rendered Preview and Edit mode unl
         n.props.value === "Hello **world** and `code`",
     ),
   );
+
+  // Toolbar bold action inserts raw **bold** syntax
+  act(() => {
+    editorRef.current.applyToolbarAction("bold");
+  });
+  assert.equal(latestValue, "Hello **world** and `code`**bold**");
 
   // Switch to Preview mode: renders full read-only MarkdownContent and disables formatting actions
   act(() => {
@@ -690,11 +688,10 @@ test("RichContentEditor defaults to read-only rendered Preview and Edit mode unl
     root.findAll(
       (n) =>
         n.type === "TextInput" &&
-        n.props.value === "Hello **world** and `code`",
+        n.props.value === "Hello **world** and `code`**bold**",
     ).length,
     0,
   );
-  assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 0);
   const renderedPreview = root.findByType("MarkdownContent");
   assert.equal(renderedPreview.props.node.tag, "document");
   assert.equal(renderedPreview.props.context.courseId, 42);
@@ -713,63 +710,6 @@ test("RichContentEditor defaults to read-only rendered Preview and Edit mode unl
   assert.equal(editBtn.props.accessibilityState.selected, true);
   assert.equal(root.findAllByType("MarkdownContent").length, 0);
   assert.equal(boldBtn.props.disabled, false);
-});
-
-test("RichContentEditor experimentalWysiwyg mode switches between editable WYSIWYG Preview and Raw Markdown", () => {
-  const { default: RichContentEditor } = loadRichContentEditor();
-
-  let latestValue = "Hello **world**";
-  const editorRef = React.createRef();
-  let renderer;
-  act(() => {
-    renderer = create(
-      React.createElement(RichContentEditor, {
-        ref: editorRef,
-        value: latestValue,
-        experimentalWysiwyg: true,
-        onChangeValue: (next) => {
-          latestValue = next;
-        },
-      }),
-    );
-  });
-
-  const root = renderer.root;
-
-  // Starts in Preview (WYSIWYG) mode with EnrichedMarkdownTextInput
-  const previewBtn = root.find(
-    (n) => n.props && n.props.accessibilityLabel === "Preview mode",
-  );
-  const rawBtn = root.find(
-    (n) => n.props && n.props.accessibilityLabel === "Raw mode",
-  );
-  assert.equal(previewBtn.props.accessibilityState.selected, true);
-  assert.equal(rawBtn.props.accessibilityState.selected, false);
-  assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 1);
-
-  // Switch to Raw mode: rich block becomes raw TextInput
-  act(() => {
-    rawBtn.props.onPress();
-  });
-  assert.equal(rawBtn.props.accessibilityState.selected, true);
-  assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 0);
-  const rawInput = root.find(
-    (n) => n.type === "TextInput" && n.props.value === "Hello **world**",
-  );
-  assert.ok(rawInput);
-
-  // Toolbar bold action in Raw mode inserts raw **bold** syntax
-  act(() => {
-    editorRef.current.applyToolbarAction("bold");
-  });
-  assert.equal(latestValue, "Hello **world****bold**");
-
-  // Switching back to Preview restores WYSIWYG EnrichedMarkdownTextInput
-  act(() => {
-    previewBtn.props.onPress();
-  });
-  assert.equal(previewBtn.props.accessibilityState.selected, true);
-  assert.equal(root.findAllByType("EnrichedMarkdownTextInput").length, 1);
 });
 
 test("RichContentToolbar arranges Row 1 formatting actions and Row 2 embeds, separator, inserts, Edit / Preview toggle, and Undo / Redo", () => {
@@ -1001,31 +941,6 @@ test("RichContentEditor shows Edit / Both / Preview toggle on foldable/large scr
     true,
   );
   assert.equal(root.findAllByType("MarkdownContent").length, 1);
-});
-
-test("RichContentToolbar hides Both mode when experimentalWysiwyg is enabled even on wide screens", () => {
-  const { RichContentToolbar } = loadRichContentEditor({ windowWidth: 900 });
-
-  let renderer;
-  act(() => {
-    renderer = create(
-      React.createElement(RichContentToolbar, {
-        viewMode: "preview",
-        onChangeViewMode: () => {},
-        experimentalWysiwyg: true,
-        allowSplitView: true,
-        onToolbarAction: () => {},
-      }),
-    );
-  });
-
-  const root = renderer.root;
-  assert.equal(
-    root.findAll((n) => n.props?.accessibilityLabel === "Both mode").length,
-    0,
-  );
-  assert.ok(root.find((n) => n.props?.accessibilityLabel === "Preview mode"));
-  assert.ok(root.find((n) => n.props?.accessibilityLabel === "Raw mode"));
 });
 
 test("RichContentEditor inline formatting updates raw TextInput in-place without unmounting and defers new block focus until onLayout", () => {

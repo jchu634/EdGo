@@ -11,14 +11,14 @@ import {
 import { useMMKVBoolean } from "react-native-mmkv";
 import { useUniwind } from "uniwind";
 import { clearAllDrafts } from "@/src/lib/drafts";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
+import { ThreadStore } from "@/src/lib/effect/threadStore";
 import { sendTestNotification } from "@/src/lib/notifications";
 import {
   clearCourseCache,
   DEVELOPER_SETTINGS_KEY,
-  EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
   settings,
 } from "@/src/lib/storage";
-import { clearThreadDetailsCache } from "@/src/lib/threadDetailStore";
 import {
   getAndroidWidgetStatus,
   isAndroidWidgetsSupported,
@@ -26,22 +26,17 @@ import {
   triggerAndroidWidgetSync,
   type WidgetStatus,
 } from "@/src/lib/widgets";
-import { useDb } from "@/src/providers/dbProvider";
 import { useDialog } from "@/src/providers/modalProvider";
 
 export default function DeveloperSettingsScreen() {
   const router = useRouter();
-  const db = useDb();
+  const runtime = useAppRuntime();
   const { theme } = useUniwind();
   const isDark = theme === "dark";
   const { showDialog } = useDialog();
 
   const [developerSettings = false, setDeveloperSettings] = useMMKVBoolean(
     DEVELOPER_SETTINGS_KEY,
-    settings ?? undefined,
-  );
-  const [experimentalWysiwyg = false, setExperimentalWysiwyg] = useMMKVBoolean(
-    EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
     settings ?? undefined,
   );
   const widgetsSupported = isAndroidWidgetsSupported();
@@ -127,40 +122,6 @@ export default function DeveloperSettingsScreen() {
             onValueChange={handleToggleDeveloperMode}
             value={developerSettings}
           />
-        </View>
-
-        <View className="h-px bg-neutral-200 dark:bg-neutral-800" />
-
-        {/* Experiments */}
-        <View className="gap-y-4">
-          <Text className="font-display-bold text-xl text-black dark:text-white">
-            Experiments
-          </Text>
-
-          <View className="flex-row items-center justify-between gap-x-3">
-            <View className="flex-1">
-              <Text className="font-display-semibold text-base text-black dark:text-white">
-                Experimental WYSIWYG Preview
-              </Text>
-              <Text className="font-display text-xs text-neutral-500 dark:text-neutral-400">
-                Use the experimental editable WYSIWYG view in Preview mode
-                instead of a read-only rendered preview
-              </Text>
-            </View>
-            <Switch
-              trackColor={{ false: switchTrackOff, true: "#a855f7" }}
-              thumbColor={
-                Platform.OS === "android"
-                  ? experimentalWysiwyg
-                    ? "#70069e"
-                    : "#f4f3f4"
-                  : undefined
-              }
-              ios_backgroundColor={switchTrackOff}
-              onValueChange={setExperimentalWysiwyg}
-              value={experimentalWysiwyg}
-            />
-          </View>
         </View>
 
         <View className="h-px bg-neutral-200 dark:bg-neutral-800" />
@@ -255,12 +216,16 @@ export default function DeveloperSettingsScreen() {
                 "Cached thread details and parsed XML will be cleared.",
                 "Purge",
                 () => {
-                  clearThreadDetailsCache(db).catch((err) => {
-                    console.error(
-                      "[DeveloperSettings] Failed to clear thread cache:",
-                      err,
-                    );
-                  });
+                  runtime
+                    .runPromise(
+                      ThreadStore.use((store) => store.clearThreadDetails()),
+                    )
+                    .catch((err) => {
+                      console.error(
+                        "[DeveloperSettings] Failed to clear thread cache:",
+                        err,
+                      );
+                    });
                 },
               )
             }

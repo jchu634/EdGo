@@ -18,7 +18,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useMMKVBoolean } from "react-native-mmkv";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useUniwind } from "uniwind";
 import {
@@ -77,12 +76,9 @@ import {
 } from "@/src/lib/mutations";
 import { sendSubmissionFailedNotification } from "@/src/lib/notifications";
 import {
-  DEVELOPER_SETTINGS_KEY,
-  EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
   getCachedCourse,
   getCachedCourseRole,
   isStaffRole,
-  settings,
 } from "@/src/lib/storage";
 import type { ThreadDetail } from "@/src/lib/thread-detail";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
@@ -166,18 +162,6 @@ export default function CommentComposerModal({
     [existingComment],
   );
 
-  const [developerSettings] = useMMKVBoolean(
-    DEVELOPER_SETTINGS_KEY,
-    settings ?? undefined,
-  );
-  const [experimentalWysiwygFlag] = useMMKVBoolean(
-    EXPERIMENTAL_WYSIWYG_EDITOR_KEY,
-    settings ?? undefined,
-  );
-  const experimentalWysiwyg = Boolean(
-    developerSettings && experimentalWysiwygFlag,
-  );
-
   const [commentType, setCommentType] = useState<CommentPostType>("comment");
   const [bodyHistory, setBodyHistory] = useState<EditorHistoryState>(() =>
     createEditorHistory(""),
@@ -189,7 +173,7 @@ export default function CommentComposerModal({
   const [activeFormats, setActiveFormats] =
     useState<ActiveFormats>(EMPTY_ACTIVE_FORMATS);
   const [editorViewMode, setEditorViewMode] = useState<EditorViewMode>(() =>
-    experimentalWysiwyg ? "preview" : isWide ? "both" : "raw",
+    isWide ? "both" : "raw",
   );
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
@@ -228,9 +212,7 @@ export default function CommentComposerModal({
     setOpenDropdown(null);
     setConfirmDialog(null);
     setActiveFormats(EMPTY_ACTIVE_FORMATS);
-    setEditorViewMode(
-      experimentalWysiwyg ? "preview" : isWideRef.current ? "both" : "raw",
-    );
+    setEditorViewMode(isWideRef.current ? "both" : "raw");
 
     const saved = getDraft(draftKey);
 
@@ -275,7 +257,7 @@ export default function CommentComposerModal({
 
     setExternalSyncVersion((v) => v + 1);
     initializedRef.current = true;
-  }, [visible, target, draftKey, originalMarkdown, experimentalWysiwyg]);
+  }, [visible, target, draftKey, originalMarkdown]);
 
   const hasEditDiff = useMemo(() => {
     if (!isEdit || !existingComment) return false;
