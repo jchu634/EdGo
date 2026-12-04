@@ -1,6 +1,6 @@
 import { Effect, type Fiber } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useThreadRow } from "@/src/hooks/useThreadRow";
+import { useThreadRow } from "@/src/hooks/threads/useThreadRow";
 import { useAppRuntime } from "@/src/lib/effect/runtime";
 import type { XmlNode } from "@/src/lib/renderXML";
 import {

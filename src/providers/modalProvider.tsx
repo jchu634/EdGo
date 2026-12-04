@@ -39,8 +39,8 @@ import {
 } from "@/src/components/Dialog";
 import ImageViewer, { type ViewedImage } from "@/src/components/ImageViewer";
 import type { ThreadUser } from "@/src/db/schema";
-import { useSearchDbQuery } from "@/src/hooks/useSearchDbQuery";
-import { useSearchSync } from "@/src/hooks/useSearchSync";
+import { useSearchDbQuery } from "@/src/hooks/search/useSearchDbQuery";
+import { useSearchSync } from "@/src/hooks/search/useSearchSync";
 
 interface LinkTextContextValue {
   openLink: (url: string) => void;
