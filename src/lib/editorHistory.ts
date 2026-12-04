@@ -17,6 +17,40 @@ export function createEditorHistory(initialValue: string): EditorHistoryState {
   };
 }
 
+function findSingleInsertedChar(prev: string, next: string): string | null {
+  if (next.length - prev.length !== 1) return null;
+  let prefix = 0;
+  while (
+    prefix < prev.length &&
+    prev.charCodeAt(prefix) === next.charCodeAt(prefix)
+  ) {
+    prefix += 1;
+  }
+  for (let i = prefix; i < prev.length; i += 1) {
+    if (prev.charCodeAt(i) !== next.charCodeAt(i + 1)) {
+      return null;
+    }
+  }
+  return next[prefix] ?? null;
+}
+
+function isSingleCharDeletion(prev: string, next: string): boolean {
+  if (prev.length - next.length !== 1) return false;
+  let prefix = 0;
+  while (
+    prefix < next.length &&
+    prev.charCodeAt(prefix) === next.charCodeAt(prefix)
+  ) {
+    prefix += 1;
+  }
+  for (let i = prefix; i < next.length; i += 1) {
+    if (prev.charCodeAt(i + 1) !== next.charCodeAt(i)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function pushEditorHistory(
   state: EditorHistoryState,
   nextValue: string,
@@ -28,10 +62,10 @@ export function pushEditorHistory(
 
   const now = options?.now ?? Date.now();
   const forceCheckpoint = Boolean(options?.forceCheckpoint);
-  const delta = nextValue.length - state.present.length;
-  const isSingleCharEdit = Math.abs(delta) === 1;
-  const insertedBoundary =
-    delta === 1 && /[\s\n]/.test(nextValue.slice(nextValue.length - 1));
+  const insertedChar = findSingleInsertedChar(state.present, nextValue);
+  const isSingleCharEdit =
+    insertedChar !== null || isSingleCharDeletion(state.present, nextValue);
+  const insertedBoundary = insertedChar !== null && /[\s\n]/.test(insertedChar);
 
   const shouldCheckpoint =
     forceCheckpoint ||

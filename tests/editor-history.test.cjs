@@ -76,3 +76,27 @@ test("editorHistory supports undo/redo across typing bursts and forced toolbar c
   assert.equal(h.future.length, 0);
   assert.equal(h.present, "Hello world");
 });
+
+test("editorHistory detects word/newline boundaries at the edited position rather than trailing character", () => {
+  const { createEditorHistory, pushEditorHistory } = loadEditorHistory();
+
+  // Typing non-whitespace in the middle of text ending in a newline should coalesce
+  let h = createEditorHistory("world\n");
+  h = pushEditorHistory(h, "aworld\n", { now: 1000 });
+  h = pushEditorHistory(h, "abworld\n", { now: 1100 });
+  h = pushEditorHistory(h, "abcworld\n", { now: 1200 });
+  assert.deepEqual([...h.past], ["world\n"]);
+  assert.equal(h.present, "abcworld\n");
+
+  // Inserting a space in the middle should create a checkpoint even though text ends with "d" or "\n"
+  h = pushEditorHistory(h, "abc world\n", { now: 1300 });
+  assert.deepEqual([...h.past], ["world\n", "abcworld\n"]);
+
+  // Inserting a newline in the middle of text ending with non-whitespace creates a checkpoint
+  let h2 = createEditorHistory("HelloWorld");
+  h2 = pushEditorHistory(h2, "Hello1World", { now: 2000 });
+  h2 = pushEditorHistory(h2, "Hello12World", { now: 2100 });
+  assert.deepEqual([...h2.past], ["HelloWorld"]);
+  h2 = pushEditorHistory(h2, "Hello12\nWorld", { now: 2200 });
+  assert.deepEqual([...h2.past], ["HelloWorld", "Hello12World"]);
+});
