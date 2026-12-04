@@ -164,7 +164,19 @@ export function sendThreadViewed(threadNumber: number) {
   }).pipe(Effect.provide(FetchHttpClient.layer));
 }
 
-function threadPostWithRetry(url: string) {
+function isRetryableThreadPostError(err: unknown): boolean {
+  if (err instanceof ThreadApiError) {
+    return (
+      err.status === 408 ||
+      err.status === 429 ||
+      err.status >= 500 ||
+      err.status < 200
+    );
+  }
+  return true;
+}
+
+export function threadPostWithRetryEffect(url: string) {
   return Effect.gen(function* () {
     const apiKey = yield* getApiKeyEffect;
     const client = yield* HttpClient.HttpClient;
@@ -174,9 +186,23 @@ function threadPostWithRetry(url: string) {
     );
 
     const response = yield* client.execute(request);
-    return response.status === 204;
+    if (response.status < 200 || response.status >= 300) {
+      return yield* failWithThreadApiError(
+        response,
+        `Thread action failed for ${url}`,
+      );
+    }
+    return true;
   }).pipe(
-    Effect.retry(Schedule.recurs(MAX_RETRIES)),
+    Effect.retry({
+      schedule: Schedule.recurs(MAX_RETRIES),
+      while: isRetryableThreadPostError,
+    }),
+  );
+}
+
+function threadPostWithRetry(url: string) {
+  return threadPostWithRetryEffect(url).pipe(
     Effect.provide(FetchHttpClient.layer),
   );
 }

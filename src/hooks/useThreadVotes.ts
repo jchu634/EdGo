@@ -61,11 +61,10 @@ export function useThreadVotes(
   readOnly = false,
 ) {
   const [state, setState] = useState<VoteState>(EMPTY_VOTE_STATE);
-  const [trackedThreadId, setTrackedThreadId] = useState<number | null>(null);
+  const [trackedThread, setTrackedThread] = useState<ThreadDetail | null>(null);
 
-  const currentId = thread?.id ?? null;
-  if (currentId !== trackedThreadId) {
-    setTrackedThreadId(currentId);
+  if (thread !== trackedThread) {
+    setTrackedThread(thread);
     setState(thread ? buildVoteState(thread) : EMPTY_VOTE_STATE);
   }
 
