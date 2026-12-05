@@ -8,18 +8,18 @@ import {
 import { edXmlToPlaintext } from "@/src/lib/edDocument";
 import { DbError } from "@/src/lib/effect/errors";
 import { SessionService } from "@/src/lib/effect/session";
+import {
+  getCachedThreadDetailFromDb,
+  MAX_CACHED_THREAD_DETAILS,
+  upsertThreadDetailInDb,
+} from "@/src/lib/effect/threadDetailDb";
 import type {
   EdComment,
   PostThreadResponseThread,
   ThreadDetailResponse,
   ThreadUser,
 } from "@/src/lib/schema";
-import {
-  clearParsedXmlCache,
-  getCachedThreadDetailFromDb,
-  MAX_CACHED_THREAD_DETAILS,
-  upsertThreadDetailInDb,
-} from "@/src/lib/threadDetailStore";
+import { clearParsedXmlCache } from "@/src/lib/threadDetailStore";
 import type { Db } from "@/src/providers/dbProvider";
 
 type ApiThreadUser = Schema.Schema.Type<typeof ThreadUser>;

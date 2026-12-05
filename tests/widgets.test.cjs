@@ -275,6 +275,7 @@ test("KeyProvider setApiKey unconditionally clears native widget session and fai
   }).outputText;
 
   let clearWidgetResult = false;
+  const fakeRuntime = { runPromise: async () => undefined };
   const calls = {
     clearWidgetSession: 0,
     setStoredApiKey: [],
@@ -299,9 +300,6 @@ test("KeyProvider setApiKey unconditionally clears native widget session and fai
       if (id === "@/src/lib/drafts") {
         return { clearAllDrafts: () => {} };
       }
-      if (id === "@/src/providers/dbProvider") {
-        return { useOptionalDb: () => null };
-      }
       if (id === "@/src/lib/storage") {
         return {
           initStorage: async () => {},
@@ -323,7 +321,7 @@ test("KeyProvider setApiKey unconditionally clears native widget session and fai
         };
       }
       if (id === "@/src/lib/effect/runtime") {
-        return { useOptionalAppRuntime: () => null };
+        return { useAppRuntime: () => fakeRuntime };
       }
       if (id === "@/src/lib/effect/session") {
         return {
@@ -410,21 +408,29 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
     fileName: filename,
   }).outputText;
 
-  const threadsTableSentinel = { __name: "threads" };
   const calls = {
-    deletedTables: [],
+    threadStoreClearAll: 0,
     clearAllDrafts: 0,
     clearUserProfile: 0,
     clearCourseCache: 0,
-    clearThreadDetailsCache: 0,
     clearLastNotifiedTimestamp: 0,
     invalidateThreadWriteSession: 0,
     clearStoredApiKey: 0,
   };
 
-  const mockDb = {
-    delete: async (table) => {
-      calls.deletedTables.push(table);
+  // ThreadStore.use(fn) returns a marker; the fake runtime runs it against a
+  // fake store so we can assert sign-out goes through ThreadStore.clearAll.
+  const fakeStore = {
+    clearAll: () => {
+      calls.threadStoreClearAll += 1;
+    },
+  };
+  const fakeRuntime = {
+    runPromise: async (program) => {
+      if (program && typeof program.__useThreadStore === "function") {
+        return program.__useThreadStore(fakeStore);
+      }
+      return undefined;
     },
   };
 
@@ -440,7 +446,7 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
       if (id === "expo-font") return { useFonts: () => [true, null] };
       if (id === "uniwind") return { Uniwind: { setTheme: () => {} } };
       if (id === "@/src/db/schema") {
-        return { threadsTable: threadsTableSentinel };
+        return { threadsTable: { __name: "threads" } };
       }
       if (id === "@/src/lib/drafts") {
         return {
@@ -448,9 +454,6 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
             calls.clearAllDrafts += 1;
           },
         };
-      }
-      if (id === "@/src/providers/dbProvider") {
-        return { useOptionalDb: () => mockDb };
       }
       if (id === "@/src/lib/storage") {
         return {
@@ -475,7 +478,7 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
         };
       }
       if (id === "@/src/lib/effect/runtime") {
-        return { useOptionalAppRuntime: () => null };
+        return { useAppRuntime: () => fakeRuntime };
       }
       if (id === "@/src/lib/effect/session") {
         return {
@@ -488,15 +491,10 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
         };
       }
       if (id === "@/src/lib/effect/threadStore") {
-        return { ThreadStore: { use: () => null } };
+        return { ThreadStore: { use: (fn) => ({ __useThreadStore: fn }) } };
       }
       if (id === "@/src/lib/threadDetailStore") {
-        return {
-          clearParsedXmlCache: () => {},
-          clearThreadDetailsCache: async () => {
-            calls.clearThreadDetailsCache += 1;
-          },
-        };
+        return { clearParsedXmlCache: () => {} };
       }
       if (id === "@/src/lib/widgets") {
         // Simulates iOS where clearAndroidWidgetSession is a no-op returning true
@@ -533,11 +531,10 @@ test("KeyProvider clearApiKey wipes SQLite threads, drafts, and user.* keys on i
   assert.equal(api.apiKey, null);
   assert.equal(calls.clearStoredApiKey, 1);
   assert.equal(calls.invalidateThreadWriteSession, 1);
-  assert.deepEqual(calls.deletedTables, [threadsTableSentinel]);
+  assert.equal(calls.threadStoreClearAll, 1);
   assert.equal(calls.clearAllDrafts, 1);
   assert.equal(calls.clearUserProfile, 1);
   assert.equal(calls.clearCourseCache, 1);
-  assert.equal(calls.clearThreadDetailsCache, 1);
   assert.equal(calls.clearLastNotifiedTimestamp, 1);
 
   act(() => {

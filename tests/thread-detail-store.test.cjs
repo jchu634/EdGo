@@ -136,10 +136,13 @@ function makeThreadDetailResponse(
 function loadStoreModule() {
   const dbSchema = loadTsModule("src/db/schema.ts");
   const apiSchema = loadTsModule("src/lib/schema.ts");
-  const store = loadTsModule("src/lib/threadDetailStore.ts", {
+  const xmlStore = loadTsModule("src/lib/threadDetailStore.ts");
+  const dbStore = loadTsModule("src/lib/effect/threadDetailDb.ts", {
     "@/src/db/schema": dbSchema,
     "@/src/lib/schema": apiSchema,
+    "@/src/lib/threadDetailStore": xmlStore,
   });
+  const store = { ...xmlStore, ...dbStore };
   return { store, dbSchema };
 }
 

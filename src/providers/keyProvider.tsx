@@ -41,9 +41,8 @@ import {
   useState,
 } from "react";
 import { Uniwind } from "uniwind";
-import { threadsTable } from "@/src/db/schema";
 import { clearAllDrafts } from "@/src/lib/drafts";
-import { useOptionalAppRuntime } from "@/src/lib/effect/runtime";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
 import {
   invalidateLiveSession,
   SessionService,
@@ -62,16 +61,12 @@ import {
   setPendingWidgetSessionReset,
   setApiKey as setStoredApiKey,
 } from "@/src/lib/storage";
-import {
-  clearParsedXmlCache,
-  clearThreadDetailsCache,
-} from "@/src/lib/threadDetailStore";
+import { clearParsedXmlCache } from "@/src/lib/threadDetailStore";
 import {
   clearAndroidWidgetSession,
   reconcileLastNotifiedTimestamp,
   syncWidgetConfig,
 } from "@/src/lib/widgets";
-import { useOptionalDb } from "@/src/providers/dbProvider";
 
 interface KeyContextType {
   apiKey: string | null;
@@ -90,8 +85,9 @@ export function useApiKey() {
 }
 
 export function KeyProvider({ children }: { children: React.ReactNode }) {
-  const db = useOptionalDb();
-  const runtime = useOptionalAppRuntime();
+  // AppRuntimeProvider always wraps KeyProvider, so every SQLite write on
+  // sign-out goes through the ThreadStore semaphore (single writer).
+  const runtime = useAppRuntime();
   const [apiKey, setApiKeyState] = useState<string | null>(null);
   const [keyLoaded, setKeyLoaded] = useState(false);
   const [storageLoaded, setStorageLoaded] = useState(false);
@@ -154,11 +150,9 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
         }
         reconcileLastNotifiedTimestamp();
         setLiveSessionApiKey(key);
-        if (runtime) {
-          void runtime.runPromise(
-            SessionService.use((session) => session.setApiKey(key)),
-          );
-        }
+        void runtime.runPromise(
+          SessionService.use((session) => session.setApiKey(key)),
+        );
         if (key) {
           syncWidgetConfig(undefined, { refresh: true });
         }
@@ -189,11 +183,9 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
       }
       await setStoredApiKey(key);
       setLiveSessionApiKey(key);
-      if (runtime) {
-        await runtime.runPromise(
-          SessionService.use((session) => session.setApiKey(key)),
-        );
-      }
+      await runtime.runPromise(
+        SessionService.use((session) => session.setApiKey(key)),
+      );
       setApiKeyState(key);
       syncWidgetConfig(undefined, { refresh: true });
     },
@@ -208,27 +200,10 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
     }
     await clearStoredApiKey();
     invalidateLiveSession();
-    if (runtime) {
-      try {
-        await runtime.runPromise(ThreadStore.use((store) => store.clearAll()));
-      } catch (err) {
-        console.error("[KeyProvider] Failed to clear thread store:", err);
-      }
-    } else if (db) {
-      try {
-        await db.delete(threadsTable);
-      } catch (err) {
-        console.error("[KeyProvider] Failed to clear threads table:", err);
-      }
-      try {
-        await clearThreadDetailsCache(db);
-      } catch (err) {
-        console.error(
-          "[KeyProvider] Failed to clear thread_details cache:",
-          err,
-        );
-      }
-    } else {
+    try {
+      await runtime.runPromise(ThreadStore.use((store) => store.clearAll()));
+    } catch (err) {
+      console.error("[KeyProvider] Failed to clear thread store:", err);
       clearParsedXmlCache();
     }
     try {
@@ -253,7 +228,7 @@ export function KeyProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Storage may not be initialized yet
     }
-  }, [db, runtime]);
+  }, [runtime]);
 
   const contextValue = useMemo(
     () => ({
