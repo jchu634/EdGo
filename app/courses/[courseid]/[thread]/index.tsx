@@ -31,10 +31,10 @@ import {
 } from "@/src/components/ThreadComments";
 import ThreadComposerModal from "@/src/components/ThreadComposerModal";
 import ThreadFullscreenButton from "@/src/components/ThreadFullscreenButton";
-import { useMaxThreadNumber } from "@/src/hooks/useMaxThreadNumber";
 import { useThreadCommentController } from "@/src/hooks/threads/useThreadCommentController";
 import { useThreadDetail } from "@/src/hooks/threads/useThreadDetail";
 import { useThreadVotes } from "@/src/hooks/threads/useThreadVotes";
+import { useMaxThreadNumber } from "@/src/hooks/useMaxThreadNumber";
 import { getDraft } from "@/src/lib/drafts";
 import type { PostThreadResponseThreadT } from "@/src/lib/mutations";
 import { settings } from "@/src/lib/storage";

@@ -13,7 +13,7 @@ test("useThreadsSync triggers fresh API sync and resets pagination when category
     runFork: (program) => Effect.runFork(program),
   };
   const utils = loadTsModule("src/lib/utils.ts");
-  const { useThreadsSync } = loadTsModule("src/hooks/useThreadsSync.ts", {
+  const { useThreadsSync } = loadTsModule("src/hooks/threads/useThreadsSync.ts", {
     react: React,
     "@/src/lib/utils": utils,
     "@/src/lib/effect/runtime": { useAppRuntime: () => fakeRuntime },

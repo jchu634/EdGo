@@ -20,7 +20,7 @@ const {
 const { makeTestSessionLayer } = require("../src/lib/effect/session.ts");
 const { ThreadStore } = require("../src/lib/effect/threadStore.ts");
 const { starThread, upvoteThread } = require("../src/lib/threads.ts");
-const { useThreadVotes } = require("../src/hooks/useThreadVotes.ts");
+const { useThreadVotes } = require("../src/hooks/threads/useThreadVotes.ts");
 
 function makeEdApiLayerFromHandler(handler) {
   const httpLayer = Layer.succeed(

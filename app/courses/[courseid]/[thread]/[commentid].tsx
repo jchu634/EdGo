@@ -6,10 +6,10 @@ import {
   renderComment,
 } from "@/src/components/ThreadComments";
 import ThreadFullscreenButton from "@/src/components/ThreadFullscreenButton";
-import { useMaxThreadNumber } from "@/src/hooks/useMaxThreadNumber";
 import { useThreadCommentController } from "@/src/hooks/threads/useThreadCommentController";
 import { useThreadDetail } from "@/src/hooks/threads/useThreadDetail";
 import { useThreadVotes } from "@/src/hooks/threads/useThreadVotes";
+import { useMaxThreadNumber } from "@/src/hooks/useMaxThreadNumber";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 
 export default function CommentThreadPage() {
