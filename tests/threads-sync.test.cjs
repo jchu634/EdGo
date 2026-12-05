@@ -13,18 +13,21 @@ test("useThreadsSync triggers fresh API sync and resets pagination when category
     runFork: (program) => Effect.runFork(program),
   };
   const utils = loadTsModule("src/lib/utils.ts");
-  const { useThreadsSync } = loadTsModule("src/hooks/threads/useThreadsSync.ts", {
-    react: React,
-    "@/src/lib/utils": utils,
-    "@/src/lib/effect/runtime": { useAppRuntime: () => fakeRuntime },
-    "@/src/lib/widgets": { refreshAndroidWidgets: () => {} },
-    "@/src/lib/threads": {
-      syncPageProgram: (courseId, category, offset) => {
-        syncCalls.push({ courseId, category, offset });
-        return Effect.succeed(nextResult);
+  const { useThreadsSync } = loadTsModule(
+    "src/hooks/threads/useThreadsSync.ts",
+    {
+      react: React,
+      "@/src/lib/utils": utils,
+      "@/src/lib/effect/runtime": { useAppRuntime: () => fakeRuntime },
+      "@/src/lib/widgets": { refreshAndroidWidgets: () => {} },
+      "@/src/lib/threads": {
+        syncPageProgram: (courseId, category, offset) => {
+          syncCalls.push({ courseId, category, offset });
+          return Effect.succeed(nextResult);
+        },
       },
     },
-  });
+  );
 
   let latest;
   function Harness({ courseId, category }) {
