@@ -32,6 +32,7 @@ import { useSearchSync } from "@/src/hooks/search/useSearchSync";
 import { useThreadsDbQuery } from "@/src/hooks/threads/useThreadsDbQuery";
 import { useThreadsSync } from "@/src/hooks/threads/useThreadsSync";
 import { useCourseDrafts } from "@/src/hooks/useDrafts";
+import { useSearchQuery } from "@/src/lib/courseSearchStore";
 import { type CourseT, refreshUserAndCourses } from "@/src/lib/courses";
 import { type Draft, getDraft, type NewThreadDraft } from "@/src/lib/drafts";
 import { useAppRuntime } from "@/src/lib/effect/runtime";
@@ -44,7 +45,6 @@ import {
   settings,
 } from "@/src/lib/storage";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
-import { useSearchQuery } from "@/src/providers/modalProvider";
 
 const categoryColours = [
   "0d74da",
