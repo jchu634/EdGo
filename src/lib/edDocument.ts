@@ -603,22 +603,35 @@ export function markdownToEdXml(markdown: string): string {
         i += 1;
         continue;
       }
-      if (trimmed === "$$") {
-        i += 1;
-        const mathLines: string[] = [];
-        while (i < lines.length && lines[i].trim() !== "$$") {
-          mathLines.push(lines[i]);
-          i += 1;
-        }
-        if (i < lines.length && lines[i].trim() === "$$") {
-          i += 1;
-        }
-        const latex = mathLines.join("\n").trim();
-        if (latex.length > 0) {
-          blocks.push(`<math>${escapeXml(latex)}</math>`);
-        }
-        continue;
+      // Multi-line display math: either `$$` on its own line or `$$firstLine ... lastLine$$`
+      const firstBody = trimmed.slice(2);
+      i += 1;
+      const mathLines: string[] = [];
+      if (firstBody.length > 0) {
+        mathLines.push(firstBody);
       }
+      while (i < lines.length) {
+        const lineTrimmed = lines[i].trim();
+        if (lineTrimmed === "$$") {
+          i += 1;
+          break;
+        }
+        if (lineTrimmed.endsWith("$$")) {
+          const beforeClose = lineTrimmed.slice(0, -2);
+          if (beforeClose.length > 0) {
+            mathLines.push(beforeClose);
+          }
+          i += 1;
+          break;
+        }
+        mathLines.push(lines[i]);
+        i += 1;
+      }
+      const latex = mathLines.join("\n").trim();
+      if (latex.length > 0) {
+        blocks.push(`<math>${escapeXml(latex)}</math>`);
+      }
+      continue;
     }
 
     // Fenced code block: ```lang[~rl] ... ```
@@ -822,6 +835,12 @@ export function markdownToEdXml(markdown: string): string {
 
     if (paraLines.length > 0) {
       blocks.push(paragraphLinesToXml(paraLines));
+    } else if (i < lines.length) {
+      // Defensive progress guarantee: if a line triggered a block break above
+      // without being consumed by its handler, treat it as a paragraph line so
+      // malformed input can never cause an infinite loop.
+      blocks.push(paragraphLinesToXml([lines[i]]));
+      i += 1;
     }
   }
 

@@ -1,4 +1,5 @@
 import { render } from "@testing-library/react-native";
+import type React from "react";
 import { useUniwind } from "uniwind";
 
 const mockPushedRoutes: string[] = [];
@@ -102,7 +103,7 @@ describe("renderXML & readerMarkdown", () => {
       ],
     };
 
-    const screen = await render(<>{renderXmlNode(doc)}</>);
+    const screen = await render(renderXmlNode(doc) as React.ReactElement);
     const tree = screen.toJSON() as unknown as JsonNode;
     const quoteCard = tree.children[0];
     expect(quoteCard.type).toBe("View");
@@ -125,7 +126,7 @@ describe("renderXML & readerMarkdown", () => {
       children: [{ type: "text", value: "Direct quote" }],
     };
 
-    const screen = await render(<>{renderXmlNode(node)}</>);
+    const screen = await render(renderXmlNode(node) as React.ReactElement);
     const tree = screen.toJSON() as unknown as JsonNode;
     const quoteCard = tree.children[0];
     const mdNode = quoteCard.children[1].children[0];
@@ -156,7 +157,7 @@ describe("renderXML & readerMarkdown", () => {
         children: [{ type: "text", value: "Callout message" }],
       };
 
-      const screen = await render(<>{renderXmlNode(node)}</>);
+      const screen = await render(renderXmlNode(node) as React.ReactElement);
       const tree = screen.toJSON() as unknown as JsonNode;
       const calloutView = tree.children[0];
       expect(calloutView.type).toBe("View");
@@ -515,9 +516,10 @@ describe("renderXML & readerMarkdown", () => {
     };
 
     const screen = await render(
-      <>
-        {renderXmlNode(doc, "doc-0", 1, { courseId: 7, maxThreadNumber: 100 })}
-      </>,
+      renderXmlNode(doc, "doc-0", 1, {
+        courseId: 7,
+        maxThreadNumber: 100,
+      }) as React.ReactElement,
     );
     const tree = screen.toJSON() as unknown as JsonNode;
     expect(tree.props.markdown).toBe(
@@ -713,7 +715,7 @@ describe("renderXML & readerMarkdown", () => {
     expect(md.includes("$$\n")).toBe(false);
     expect(needsGfmFlavor(md)).toBe(true);
 
-    const screen = await render(<>{renderXmlNode(doc)}</>);
+    const screen = await render(renderXmlNode(doc) as React.ReactElement);
     const tree = screen.toJSON() as unknown as JsonNode;
     expect(tree.type).toBe("EnrichedMarkdownText");
     expect(tree.props.flavor).toBe("github");
@@ -789,7 +791,7 @@ describe("renderXML & readerMarkdown", () => {
       ],
     };
 
-    const screen = await render(<>{renderXmlNode(doc)}</>);
+    const screen = await render(renderXmlNode(doc) as React.ReactElement);
     const tree = screen.toJSON() as unknown as JsonNode;
     expect(tree.type).toBe("View");
     expect(tree.children).toHaveLength(3);
@@ -877,7 +879,9 @@ describe("renderXML & readerMarkdown", () => {
       ],
     };
 
-    const screen = await render(<>{renderXmlNode(turboXmlAst)}</>);
+    const screen = await render(
+      renderXmlNode(turboXmlAst) as React.ReactElement,
+    );
     const tree = screen.toJSON() as unknown as JsonNode;
     expect(tree.type).toBe("View");
     expect(tree.children).toHaveLength(2);
@@ -1094,7 +1098,7 @@ describe("renderXML & readerMarkdown", () => {
       ],
     };
 
-    const screen = await render(<>{renderXmlNode(doc)}</>);
+    const screen = await render(renderXmlNode(doc) as React.ReactElement);
     const tree = screen.toJSON() as unknown as JsonNode;
     expect(tree.type).toBe("View");
     expect(tree.children).toHaveLength(4);

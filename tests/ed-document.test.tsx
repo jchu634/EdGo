@@ -1,4 +1,5 @@
 import { render } from "@testing-library/react-native";
+import type React from "react";
 import {
   edXmlToMarkdown,
   edXmlToPlaintext,
@@ -206,7 +207,7 @@ describe("edDocument", () => {
     if (!ast) return;
 
     const screen = await render(
-      <>{renderXmlNode(ast, "preview", 1, { courseId: 42 })}</>,
+      renderXmlNode(ast, "preview", 1, { courseId: 42 }) as React.ReactElement,
     );
     const tree = screen.toJSON() as {
       type: string;
