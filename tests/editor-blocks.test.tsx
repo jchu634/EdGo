@@ -336,9 +336,9 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
 
     const screen = await render(
       <RichContentEditor
-        value={latestValue}
+        initialValue={latestValue}
         courseId={123}
-        onChangeValue={(next) => {
+        onDraftChange={(next) => {
           latestValue = next;
         }}
       />,
@@ -457,8 +457,8 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
 
     const screen = await render(
       <RichContentEditor
-        value={latestValue}
-        onChangeValue={(next) => {
+        initialValue={latestValue}
+        onDraftChange={(next) => {
           latestValue = next;
         }}
       />,
@@ -491,9 +491,9 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
     const screen = await render(
       <RichContentEditor
         ref={editorRef}
-        value={latestValue}
+        initialValue={latestValue}
         courseId={42}
-        onChangeValue={(next) => {
+        onDraftChange={(next) => {
           latestValue = next;
         }}
       />,
@@ -622,8 +622,8 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
     await render(
       <RichContentEditor
         ref={editorRef}
-        value=""
-        onChangeValue={(next) => {
+        initialValue=""
+        onDraftChange={(next) => {
           latestValue = next;
         }}
       />,
@@ -650,14 +650,12 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
 
     const editorRef = React.createRef<RichContentEditorHandle>();
     function Harness({ allowSplitView }: { allowSplitView: boolean }) {
-      const [val, setVal] = React.useState("Hello **foldable**");
       return (
         <RichContentEditor
           ref={editorRef}
-          value={val}
+          initialValue="Hello **foldable**"
           courseId={77}
           allowSplitView={allowSplitView}
-          onChangeValue={setVal}
         />
       );
     }
@@ -743,8 +741,8 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
     const screen = await render(
       <RichContentEditor
         ref={editorRef}
-        value={latestValue}
-        onChangeValue={(next) => {
+        initialValue={latestValue}
+        onDraftChange={(next) => {
           latestValue = next;
         }}
       />,
@@ -807,12 +805,15 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
     expect(mockInputTracker.focusedCalls[0]).toBe(quoteHandle);
   });
 
-  test("RichContentEditor ignores stale in-flight value echoes during rapid bulk delete without restoring chars or unmounting TextInput, while still honoring genuine Undo", async () => {
+  test("RichContentEditor owns blocks and undo/redo internally without remounting TextInput on rapid edits or parent re-renders", async () => {
+    const editorRef = React.createRef<RichContentEditorHandle>();
     const emitted: string[] = [];
     const screen = await render(
       <RichContentEditor
-        value="Hello **bold** world"
-        onChangeValue={(next) => {
+        ref={editorRef}
+        initialValue="Hello **bold** world"
+        sessionKey={1}
+        onDraftChange={(next) => {
           emitted.push(next);
         }}
       />,
@@ -826,58 +827,76 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
 
     await act(async () => {
       input.props.onChangeText("Hello **bold** worl");
+    });
+    await act(async () => {
       input.props.onChangeText("Hello **bold**");
     });
     expect(emitted).toEqual(["Hello **bold** worl", "Hello **bold**"]);
 
-    // Parent echoes the first (now-stale) value: must NOT restore chars or remount TextInput
+    // Parent re-rendering with the original initialValue for the same sessionKey
+    // must NOT clobber edits or remount the TextInput.
     await screen.rerender(
       <RichContentEditor
-        value="Hello **bold** worl"
-        onChangeValue={(next) => {
+        ref={editorRef}
+        initialValue="Hello **bold** world"
+        sessionKey={1}
+        onDraftChange={(next) => {
           emitted.push(next);
         }}
       />,
     );
-    const afterStaleEcho = root.queryAll(
+    const afterRerender = root.queryAll(
       (n) => n.type === "TextInput" && n.props.value === "Hello **bold**",
     )[0];
-    expect(afterStaleEcho).toBe(input);
+    expect(afterRerender).toBe(input);
 
-    // Parent catches up to latest emitted value
+    // Internal Undo reverts to earlier checkpoints without remounting TextInput
+    await act(async () => {
+      editorRef.current?.undo();
+    });
+    expect(
+      root.queryAll(
+        (n) =>
+          n.type === "TextInput" && n.props.value === "Hello **bold** worl",
+      )[0],
+    ).toBe(input);
+
+    await act(async () => {
+      editorRef.current?.undo();
+    });
+    expect(
+      root.queryAll(
+        (n) =>
+          n.type === "TextInput" && n.props.value === "Hello **bold** world",
+      )[0],
+    ).toBe(input);
+
+    // Changing sessionKey explicitly resets to a new initialValue
     await screen.rerender(
       <RichContentEditor
-        value="Hello **bold**"
-        onChangeValue={(next) => {
-          emitted.push(next);
-        }}
-      />,
-    );
-    expect(afterStaleEcho.props.value).toBe("Hello **bold**");
-
-    // Subsequent genuine external Undo MUST sync back to the editor
-    await screen.rerender(
-      <RichContentEditor
-        value="Hello **bold** world"
-        onChangeValue={(next) => {
+        ref={editorRef}
+        initialValue="Fresh session"
+        sessionKey={2}
+        onDraftChange={(next) => {
           emitted.push(next);
         }}
       />,
     );
     expect(
       root.queryAll(
-        (n) =>
-          n.type === "TextInput" && n.props.value === "Hello **bold** world",
+        (n) => n.type === "TextInput" && n.props.value === "Fresh session",
       ),
     ).toHaveLength(1);
   });
 
-  test("RichContentEditor Undo restores earlier text even after batched edits returned to the starting value", async () => {
+  test("RichContentEditor internal Undo/Redo restores earlier text even after edits return to the starting value", async () => {
+    const editorRef = React.createRef<RichContentEditorHandle>();
     const emitted: string[] = [];
     const screen = await render(
       <RichContentEditor
-        value="A"
-        onChangeValue={(next) => {
+        ref={editorRef}
+        initialValue="A"
+        onDraftChange={(next) => {
           emitted.push(next);
         }}
       />,
@@ -891,57 +910,29 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
 
     await act(async () => {
       input.props.onChangeText("ABCD");
+    });
+    await act(async () => {
       input.props.onChangeText("A");
     });
     expect(emitted).toEqual(["ABCD", "A"]);
 
-    await screen.rerender(
-      <RichContentEditor
-        value="ABCD"
-        onChangeValue={(next) => {
-          emitted.push(next);
-        }}
-      />,
-    );
+    await act(async () => {
+      editorRef.current?.undo();
+    });
     expect(
       root.queryAll((n) => n.type === "TextInput" && n.props.value === "ABCD"),
     ).toHaveLength(1);
 
     await act(async () => {
-      const abcdInput = root.queryAll(
-        (n) => n.type === "TextInput" && n.props.value === "ABCD",
-      )[0];
-      abcdInput.props.onChangeText("A");
-      abcdInput.props.onChangeText("ABCD");
+      editorRef.current?.undo();
     });
-    await screen.rerender(
-      <RichContentEditor
-        value="A"
-        onChangeValue={(next) => {
-          emitted.push(next);
-        }}
-      />,
-    );
     expect(
       root.queryAll((n) => n.type === "TextInput" && n.props.value === "A"),
     ).toHaveLength(1);
 
     await act(async () => {
-      const aInput = root.queryAll(
-        (n) => n.type === "TextInput" && n.props.value === "A",
-      )[0];
-      aInput.props.onChangeText("ABCD");
-      aInput.props.onChangeText("AB");
+      editorRef.current?.redo();
     });
-    await screen.rerender(
-      <RichContentEditor
-        value="ABCD"
-        externalSyncVersion={1}
-        onChangeValue={(next) => {
-          emitted.push(next);
-        }}
-      />,
-    );
     expect(
       root.queryAll((n) => n.type === "TextInput" && n.props.value === "ABCD"),
     ).toHaveLength(1);
@@ -960,8 +951,8 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
     const screen = await render(
       <RichContentEditor
         ref={editorRef}
-        value={latestValue}
-        onChangeValue={(next) => {
+        initialValue={latestValue}
+        onDraftChange={(next) => {
           latestValue = next;
         }}
       />,
