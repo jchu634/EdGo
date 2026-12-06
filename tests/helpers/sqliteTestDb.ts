@@ -52,7 +52,9 @@ export function createNodeDrizzleDb(options: NodeDrizzleDbOptions = {}): {
           if (options.onExecute) {
             await options.onExecute(sqlText, params);
           }
-          const isSelect = /^\s*(select|with|pragma)/i.test(sqlText);
+          const isSelect =
+            /^\s*(select|with|pragma)/i.test(sqlText) ||
+            /\breturning\b/i.test(sqlText);
           if (isSelect) {
             const rows = stmt.all(...params);
             return {

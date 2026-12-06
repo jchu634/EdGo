@@ -101,7 +101,7 @@ function defineBackgroundTask() {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
           const readStateVersion = await runtime.runPromise(
-            ThreadStore.use((store) => store.getReadStateVersion()),
+            ThreadStore.use((store) => store.captureReadStateVersion()),
           );
           const response = await runtime.runPromise(
             EdApiClient.use((api) =>

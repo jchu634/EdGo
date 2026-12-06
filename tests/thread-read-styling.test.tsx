@@ -139,6 +139,7 @@ function makeThreadRow(overrides: Partial<ThreadUser>): ThreadUser {
     isStarred: false,
     isVoted: false,
     isSeen: false,
+    readStateVersion: 0,
     isHidden: false,
     user: { id: 10, name: "Alice", avatar: null },
     createdAt: "2026-12-01T00:00:00Z",

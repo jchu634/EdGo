@@ -116,7 +116,7 @@ export function searchAndSyncThreads(
     const store = yield* ThreadStore;
 
     const sessionEpoch = yield* session.getSessionEpoch();
-    const readStateVersion = yield* store.getReadStateVersion();
+    const readStateVersion = yield* store.captureReadStateVersion();
     const response = yield* api.searchThreads(courseId, query, options);
     yield* store.upsertThreads(courseId, response.threads, {
       sessionEpoch,
@@ -154,7 +154,7 @@ export function syncCoursePage(
     const store = yield* ThreadStore;
 
     const sessionEpoch = yield* session.getSessionEpoch();
-    const readStateVersion = yield* store.getReadStateVersion();
+    const readStateVersion = yield* store.captureReadStateVersion();
     const response = yield* api.getThreads(courseId, {
       category: options?.category,
       offset,

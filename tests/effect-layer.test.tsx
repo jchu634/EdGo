@@ -871,6 +871,228 @@ describe("Effect command layer & ThreadStore", () => {
     }
   });
 
+  test("separate foreground and background ThreadStore runtimes share SQLite read-state watermarks", async () => {
+    const { db, sqliteDb } = createNodeDrizzleDb();
+    const { layer: fgSessionLayer } = makeTestSessionLayer({ apiKey: "key-1" });
+    const { layer: bgSessionLayer } = makeTestSessionLayer({ apiKey: "key-1" });
+
+    let releaseBgSync1!: () => void;
+    const bgSync1Gate = new Promise<void>((resolve) => {
+      releaseBgSync1 = resolve;
+    });
+    let bgCalls = 0;
+
+    const fgRuntime = makeAppRuntime(
+      makeAppLayer({
+        db,
+        sessionLayer: fgSessionLayer,
+        edApiClientLayer: makeMockEdApiClientLayer({
+          markThreadViewed: () => Effect.succeed(true),
+        }),
+      }),
+    );
+    const bgRuntime = makeAppRuntime(
+      makeAppLayer({
+        db,
+        sessionLayer: bgSessionLayer,
+        edApiClientLayer: makeMockEdApiClientLayer({
+          getThreads: () => {
+            bgCalls += 1;
+            if (bgCalls === 1) {
+              return Effect.promise(async () => {
+                await bgSync1Gate;
+                return {
+                  threads: [makeApiThread(42, 9001, 1, { is_seen: false })],
+                  users: [],
+                };
+              });
+            }
+            return Effect.succeed({
+              threads: [makeApiThread(42, 9001, 1, { is_seen: false })],
+              users: [],
+            });
+          },
+        }),
+      }),
+    );
+
+    try {
+      await fgRuntime.runPromise(
+        ThreadStore.use((store) =>
+          store.upsertThreads(42, [
+            makeApiThread(42, 9001, 1, { is_seen: false }),
+          ]),
+        ),
+      );
+
+      // Background runtime starts sync BEFORE user views thread in foreground runtime
+      const bgSync1Promise = bgRuntime.runPromise(syncCoursePage(42));
+      await new Promise((r) => setTimeout(r, 15));
+
+      // User views thread in foreground runtime
+      expect(await fgRuntime.runPromise(sendThreadViewed(9001))).toBe(true);
+
+      // Stale background sync commits after foreground view -> row must stay read
+      releaseBgSync1();
+      await bgSync1Promise;
+      const afterStaleBg = sqliteDb
+        .prepare("SELECT is_seen FROM threads WHERE id = 9001")
+        .get() as { is_seen: number };
+      expect(afterStaleBg.is_seen).toBe(1);
+
+      // Fresh background sync starting AFTER foreground view applies unread update
+      await bgRuntime.runPromise(syncCoursePage(42));
+      const afterFreshBg = sqliteDb
+        .prepare("SELECT is_seen FROM threads WHERE id = 9001")
+        .get() as { is_seen: number };
+      expect(afterFreshBg.is_seen).toBe(0);
+    } finally {
+      releaseBgSync1();
+      await fgRuntime.dispose();
+      await bgRuntime.dispose();
+      sqliteDb.close();
+    }
+  });
+
+  test("overlapping read-state syncs do not let older true overwrite newer false or let held unread overwrite later read", async () => {
+    const { db, sqliteDb } = createNodeDrizzleDb();
+    const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "key-1" });
+
+    let releaseHeldUnread!: () => void;
+    const heldUnreadGate = new Promise<void>((resolve) => {
+      releaseHeldUnread = resolve;
+    });
+    let releaseOlderRead!: () => void;
+    const olderReadGate = new Promise<void>((resolve) => {
+      releaseOlderRead = resolve;
+    });
+
+    let callNum = 0;
+    const edApiClientLayer = makeMockEdApiClientLayer({
+      markThreadViewed: () => Effect.succeed(true),
+      getThreads: () => {
+        callNum += 1;
+        if (callNum === 1) {
+          // Held original unread sync started before view
+          return Effect.promise(async () => {
+            await heldUnreadGate;
+            return {
+              threads: [makeApiThread(42, 9101, 1, { is_seen: false })],
+              users: [],
+            };
+          });
+        }
+        if (callNum === 2) {
+          // Fresh unread sync after view
+          return Effect.succeed({
+            threads: [makeApiThread(42, 9101, 1, { is_seen: false })],
+            users: [],
+          });
+        }
+        if (callNum === 3) {
+          // Fresh read sync after fresh unread sync
+          return Effect.succeed({
+            threads: [makeApiThread(42, 9101, 1, { is_seen: true })],
+            users: [],
+          });
+        }
+        if (callNum === 4) {
+          // Older read sync that commits after a newer unread sync
+          return Effect.promise(async () => {
+            await olderReadGate;
+            return {
+              threads: [makeApiThread(42, 9101, 1, { is_seen: true })],
+              users: [],
+            };
+          });
+        }
+        // Newer unread sync committing before call 4
+        return Effect.succeed({
+          threads: [makeApiThread(42, 9101, 1, { is_seen: false })],
+          users: [],
+        });
+      },
+    });
+
+    const runtime = makeAppRuntime(
+      makeAppLayer({ db, sessionLayer, edApiClientLayer }),
+    );
+
+    try {
+      await runtime.runPromise(
+        ThreadStore.use((store) =>
+          store.upsertThreads(42, [
+            makeApiThread(42, 9101, 1, { is_seen: false }),
+          ]),
+        ),
+      );
+
+      // 1. Start original unread sync and hold it
+      const heldUnreadPromise = runtime.runPromise(syncCoursePage(42));
+      await new Promise((r) => setTimeout(r, 15));
+
+      // 2. View locally, apply fresh unread sync, then apply fresh read sync
+      expect(await runtime.runPromise(sendThreadViewed(9101))).toBe(true);
+      await runtime.runPromise(syncCoursePage(42));
+      expect(
+        (
+          sqliteDb
+            .prepare("SELECT is_seen FROM threads WHERE id = 9101")
+            .get() as { is_seen: number }
+        ).is_seen,
+      ).toBe(0);
+
+      await runtime.runPromise(syncCoursePage(42));
+      expect(
+        (
+          sqliteDb
+            .prepare("SELECT is_seen FROM threads WHERE id = 9101")
+            .get() as { is_seen: number }
+        ).is_seen,
+      ).toBe(1);
+
+      // 3. Held original unread sync arrives late -> must NOT overwrite read state
+      releaseHeldUnread();
+      await heldUnreadPromise;
+      expect(
+        (
+          sqliteDb
+            .prepare("SELECT is_seen FROM threads WHERE id = 9101")
+            .get() as { is_seen: number }
+        ).is_seen,
+      ).toBe(1);
+
+      // 4. Overlapping older read sync vs newer unread sync
+      const olderReadPromise = runtime.runPromise(syncCoursePage(42));
+      await new Promise((r) => setTimeout(r, 15));
+
+      await runtime.runPromise(syncCoursePage(42));
+      expect(
+        (
+          sqliteDb
+            .prepare("SELECT is_seen FROM threads WHERE id = 9101")
+            .get() as { is_seen: number }
+        ).is_seen,
+      ).toBe(0);
+
+      // Older read sync commits late -> must NOT overwrite newer unread state
+      releaseOlderRead();
+      await olderReadPromise;
+      expect(
+        (
+          sqliteDb
+            .prepare("SELECT is_seen FROM threads WHERE id = 9101")
+            .get() as { is_seen: number }
+        ).is_seen,
+      ).toBe(0);
+    } finally {
+      releaseHeldUnread();
+      releaseOlderRead();
+      await runtime.dispose();
+      sqliteDb.close();
+    }
+  });
+
   test("EdApiClient maps HTTP status codes and inline errors to unified tagged errors", async () => {
     const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "tok" });
     const runWithResponse = async (

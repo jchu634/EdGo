@@ -45,6 +45,7 @@ export const threadsTable = sqliteTable(
       .notNull(),
     isVoted: integer("is_voted", { mode: "boolean" }).default(false).notNull(),
     isSeen: integer("is_seen", { mode: "boolean" }).default(false).notNull(),
+    readStateVersion: integer("read_state_version").default(0).notNull(),
     isHidden: integer("is_hidden", { mode: "boolean" })
       .default(false)
       .notNull(),
@@ -92,6 +93,11 @@ export const threadDetailsTable = sqliteTable(
     index("thread_details_lru_idx").on(table.lastAccessedAt),
   ],
 );
+
+export const readStateClockTable = sqliteTable("read_state_clock", {
+  id: int("id").primaryKey(),
+  version: integer("version").default(0).notNull(),
+});
 
 export type ThreadUser = typeof threadsTable.$inferSelect;
 export type NewThread = typeof threadsTable.$inferInsert;

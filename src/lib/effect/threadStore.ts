@@ -1,7 +1,8 @@
-import { and, eq, inArray, not, sql } from "drizzle-orm";
+import { and, eq, inArray, lte, not, sql } from "drizzle-orm";
 import { Context, Effect, Exit, Layer, type Schema, Semaphore } from "effect";
 import {
   type NewThread,
+  readStateClockTable,
   threadDetailsTable,
   threadsTable,
 } from "@/src/db/schema";
@@ -99,12 +100,13 @@ export interface ThreadStoreShape {
   ) => Effect.Effect<boolean, DbError>;
 
   /**
-   * Returns a monotonic logical version for local read-state updates. Sync
-   * callers should capture this before fetching from the server and pass it
-   * back to `upsertThreads` / `syncCourseThreadsPage` so stale server
-   * snapshots cannot revert a newer local view.
+   * Allocates a strictly monotonic logical version backed by SQLite so
+   * foreground and background runtimes share a single read-state ordering.
+   * Sync callers should capture this before fetching from the server and pass
+   * it back to `upsertThreads` / `syncCourseThreadsPage` so stale or
+   * out-of-order snapshots cannot overwrite newer read-state observations.
    */
-  readonly getReadStateVersion: () => Effect.Effect<number>;
+  readonly captureReadStateVersion: () => Effect.Effect<number, DbError>;
 
   /**
    * Tracks an in-flight server viewed request for a thread so concurrent sync
@@ -166,6 +168,7 @@ const BATCH_SIZE = 39;
 function toDbThread(
   courseId: number,
   t: ApiThreadUser,
+  readStateVersion: number,
 ): NewThread & { id: number } {
   return {
     id: t.id,
@@ -194,6 +197,7 @@ function toDbThread(
     isStarred: t.is_starred,
     isVoted: (t.vote ?? 0) === 1,
     isSeen: t.is_seen,
+    readStateVersion,
     isHidden: false,
   };
 }
@@ -223,7 +227,8 @@ const upsertConflict = {
     updatedAt: sql`excluded.updated_at`,
     isStarred: sql`excluded.is_starred`,
     isVoted: sql`excluded.is_voted`,
-    isSeen: sql`excluded.is_seen`,
+    isSeen: sql`CASE WHEN excluded.read_state_version >= ${threadsTable.readStateVersion} THEN excluded.is_seen ELSE ${threadsTable.isSeen} END`,
+    readStateVersion: sql`CASE WHEN excluded.read_state_version >= ${threadsTable.readStateVersion} THEN excluded.read_state_version ELSE ${threadsTable.readStateVersion} END`,
     isHidden: sql`excluded.is_hidden`,
   },
 } as const;
@@ -340,17 +345,35 @@ export function makeThreadStoreLayer(db: Db) {
     Effect.gen(function* () {
       const session = yield* SessionService;
       const writeSemaphore = yield* Semaphore.make(1);
-      let readStateVersion = 0;
+      const supportsClockTable =
+        typeof (db as { select?: unknown }).select === "function";
+      let fallbackReadStateVersion = 0;
       const locallySeenVersion = new Map<number, number>();
       const pendingViews = new Map<number, Set<symbol>>();
 
-      const isReadStateProtected = (
-        threadId: number,
-        observedVersion: number,
-      ): boolean => {
-        if ((pendingViews.get(threadId)?.size ?? 0) > 0) return true;
-        const seenVersion = locallySeenVersion.get(threadId);
-        return seenVersion !== undefined && observedVersion < seenVersion;
+      const allocateReadStateVersionInDb = async (): Promise<number> => {
+        if (!supportsClockTable) {
+          fallbackReadStateVersion += 1;
+          return fallbackReadStateVersion;
+        }
+        const rows = await db
+          .insert(readStateClockTable)
+          .values({ id: 1, version: 1 })
+          .onConflictDoUpdate({
+            target: readStateClockTable.id,
+            set: { version: sql`${readStateClockTable.version} + 1` },
+          })
+          .returning({ version: readStateClockTable.version });
+        const allocated = rows[0]?.version;
+        if (typeof allocated === "number") {
+          fallbackReadStateVersion = Math.max(
+            fallbackReadStateVersion,
+            allocated,
+          );
+          return allocated;
+        }
+        fallbackReadStateVersion += 1;
+        return fallbackReadStateVersion;
       };
 
       const dbTry = <A>(
@@ -377,10 +400,26 @@ export function makeThreadStoreLayer(db: Db) {
         observedVersion?: number,
       ): Effect.Effect<boolean, DbError> =>
         Effect.gen(function* () {
-          const syncVersion = observedVersion ?? readStateVersion;
           if (!isEpochCurrent(expectedEpoch)) return false;
-          const rows = apiThreads.map((t) => toDbThread(courseId, t));
-          if (rows.length === 0) return isEpochCurrent(expectedEpoch);
+          if (apiThreads.length === 0) return isEpochCurrent(expectedEpoch);
+
+          const syncVersion =
+            observedVersion !== undefined
+              ? observedVersion
+              : yield* writeSemaphore.withPermit(
+                  Effect.gen(function* () {
+                    if (!isEpochCurrent(expectedEpoch)) return -1;
+                    return yield* dbTry(
+                      "Failed to allocate read-state version",
+                      () => allocateReadStateVersionInDb(),
+                    );
+                  }),
+                );
+          if (syncVersion < 0 || !isEpochCurrent(expectedEpoch)) return false;
+
+          const rows = apiThreads.map((t) =>
+            toDbThread(courseId, t, syncVersion),
+          );
 
           for (let i = 0; i < rows.length; i += BATCH_SIZE) {
             if (!isEpochCurrent(expectedEpoch)) return false;
@@ -391,22 +430,25 @@ export function makeThreadStoreLayer(db: Db) {
             const wroteBatch = yield* writeSemaphore.withPermit(
               Effect.gen(function* () {
                 if (!isEpochCurrent(expectedEpoch)) return false;
-                const effectiveBatch: NewThread[] = [];
-                const clearedSeenIds: number[] = [];
-                for (const row of batch) {
+                const effectiveBatch: NewThread[] = batch.map((row) => {
                   if (!row.isSeen) {
-                    if (isReadStateProtected(row.id, syncVersion)) {
-                      effectiveBatch.push({ ...row, isSeen: true });
-                    } else {
-                      effectiveBatch.push(row);
-                      if (locallySeenVersion.has(row.id)) {
-                        clearedSeenIds.push(row.id);
-                      }
+                    const hasPendingView =
+                      (pendingViews.get(row.id)?.size ?? 0) > 0;
+                    const localSeenVersion = locallySeenVersion.get(row.id);
+                    if (
+                      hasPendingView ||
+                      (localSeenVersion !== undefined &&
+                        syncVersion < localSeenVersion)
+                    ) {
+                      return {
+                        ...row,
+                        isSeen: true,
+                        readStateVersion: localSeenVersion ?? 0,
+                      };
                     }
-                  } else {
-                    effectiveBatch.push(row);
                   }
-                }
+                  return row;
+                });
                 yield* dbTry("Failed to upsert threads batch", () =>
                   Promise.resolve(
                     db
@@ -415,12 +457,6 @@ export function makeThreadStoreLayer(db: Db) {
                       .onConflictDoUpdate(upsertConflict),
                   ),
                 );
-                for (const id of clearedSeenIds) {
-                  const seenVersion = locallySeenVersion.get(id);
-                  if (seenVersion !== undefined && syncVersion >= seenVersion) {
-                    locallySeenVersion.delete(id);
-                  }
-                }
                 return true;
               }),
             );
@@ -682,26 +718,40 @@ export function makeThreadStoreLayer(db: Db) {
         return writeSemaphore.withPermit(
           Effect.gen(function* () {
             if (!isEpochCurrent(expectedEpoch)) return false;
-            yield* dbTry("Failed to mark thread seen in DB", async () => {
-              await db
-                .update(threadsTable)
-                .set({ isSeen: true })
-                .where(eq(threadsTable.id, threadId));
-              await patchCachedThreadDetailJson(db, threadId, (detail) => ({
-                ...detail,
-                is_seen: true,
-              }));
-            });
+            const version = yield* dbTry(
+              "Failed to mark thread seen in DB",
+              async () => {
+                const nextVersion = await allocateReadStateVersionInDb();
+                await db
+                  .update(threadsTable)
+                  .set({ isSeen: true, readStateVersion: nextVersion })
+                  .where(
+                    and(
+                      eq(threadsTable.id, threadId),
+                      lte(threadsTable.readStateVersion, nextVersion),
+                    ),
+                  );
+                await patchCachedThreadDetailJson(db, threadId, (detail) => ({
+                  ...detail,
+                  is_seen: true,
+                }));
+                return nextVersion;
+              },
+            );
             if (!isEpochCurrent(expectedEpoch)) return false;
-            readStateVersion += 1;
-            locallySeenVersion.set(threadId, readStateVersion);
+            locallySeenVersion.set(threadId, version);
             return true;
           }),
         );
       };
 
-      const getReadStateVersion: ThreadStoreShape["getReadStateVersion"] = () =>
-        Effect.sync(() => readStateVersion);
+      const captureReadStateVersion: ThreadStoreShape["captureReadStateVersion"] =
+        () =>
+          writeSemaphore.withPermit(
+            dbTry("Failed to allocate read-state version", () =>
+              allocateReadStateVersionInDb(),
+            ),
+          );
 
       const trackThreadView: ThreadStoreShape["trackThreadView"] = (
         threadId,
@@ -726,7 +776,7 @@ export function makeThreadStoreLayer(db: Db) {
           }),
           ({ token }) => (token === null ? Effect.succeed(false) : effect),
           ({ token, expectedEpoch }, exit) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               if (token === null) return;
               const set = pendingViews.get(threadId);
               if (set) {
@@ -740,8 +790,36 @@ export function makeThreadStoreLayer(db: Db) {
                 exit.value === true &&
                 isEpochCurrent(expectedEpoch)
               ) {
-                readStateVersion += 1;
-                locallySeenVersion.set(threadId, readStateVersion);
+                yield* writeSemaphore
+                  .withPermit(
+                    Effect.gen(function* () {
+                      if (!isEpochCurrent(expectedEpoch)) return;
+                      const version = yield* dbTry(
+                        "Failed to confirm thread view in DB",
+                        async () => {
+                          const nextVersion =
+                            await allocateReadStateVersionInDb();
+                          await db
+                            .update(threadsTable)
+                            .set({
+                              isSeen: true,
+                              readStateVersion: nextVersion,
+                            })
+                            .where(
+                              and(
+                                eq(threadsTable.id, threadId),
+                                lte(threadsTable.readStateVersion, nextVersion),
+                              ),
+                            );
+                          return nextVersion;
+                        },
+                      );
+                      if (isEpochCurrent(expectedEpoch)) {
+                        locallySeenVersion.set(threadId, version);
+                      }
+                    }),
+                  )
+                  .pipe(Effect.catch(() => Effect.void));
               }
             }),
         );
@@ -852,7 +930,7 @@ export function makeThreadStoreLayer(db: Db) {
         updateThreadVote,
         updateCommentVote,
         markThreadSeen,
-        getReadStateVersion,
+        captureReadStateVersion,
         trackThreadView,
         getCachedThreadDetail,
         upsertThreadDetail,
