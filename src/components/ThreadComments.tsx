@@ -8,7 +8,7 @@ import {
   MedalIcon,
   PencilSimpleIcon,
 } from "phosphor-react-native";
-import type React from "react";
+import { memo, type ReactNode } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -17,7 +17,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import MarkdownContent from "@/src/components/MarkdownContent";
-import type { XmlNode } from "@/src/lib/document/xmlAst";
+import type { RenderXmlContext, XmlNode } from "@/src/lib/document/xmlAst";
 import type { EdComment as CommentSchema } from "@/src/lib/schema";
 import { settings } from "@/src/lib/storage";
 
@@ -25,7 +25,11 @@ export type CommentType = Schema.Schema.Type<typeof CommentSchema>;
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-const MAX_DEPTH = 5;
+export const MAX_DEPTH = 5;
+
+// Matches the original nested layout: ml-3 (12px) + pl-4 (16px) = 28px per depth level.
+const INDENT_STEP_PX = 28;
+const CONNECTOR_OFFSET_PX = 12;
 
 export function AnimatedToggleIcon({
   isOn,
@@ -83,59 +87,198 @@ export function findCommentById(
   return null;
 }
 
-export interface CommentActions {
-  canReply?: boolean;
-  canEdit?: (comment: CommentType) => boolean;
-  onReply?: (comment: CommentType, authorName: string) => void;
-  onEdit?: (comment: CommentType) => void;
-  hasReplyDraft?: (commentId: number) => boolean;
-  hasEditDraft?: (commentId: number) => boolean;
+export type FlattenedCommentRow =
+  | {
+      readonly kind: "comment";
+      readonly key: string;
+      readonly comment: CommentType;
+      readonly depth: number;
+      /**
+       * For each ancestor level 1..(depth - 1), whether that ancestor has
+       * subsequent sibling replies below this row (needs a continuous vertical bar).
+       */
+      readonly ancestorHasMore: readonly boolean[];
+      readonly isLastSibling: boolean;
+      readonly isLastInRootSubtree: boolean;
+    }
+  | {
+      readonly kind: "continue";
+      readonly key: string;
+      readonly parentCommentId: number;
+      readonly depth: number;
+      readonly ancestorHasMore: readonly boolean[];
+      readonly isLastInRootSubtree: boolean;
+    };
+
+/**
+ * Flattens a recursive comment tree into virtualizable list rows while
+ * respecting MAX_DEPTH truncation and preserving exact ancestor guide lines.
+ */
+export function flattenCommentTree(
+  comments: readonly CommentType[],
+  maxDepth: number = MAX_DEPTH,
+): FlattenedCommentRow[] {
+  const result: FlattenedCommentRow[] = [];
+
+  for (const root of comments) {
+    const subtree: FlattenedCommentRow[] = [];
+
+    const visit = (
+      comment: CommentType,
+      depth: number,
+      ancestorHasMore: readonly boolean[],
+      isLastSibling: boolean,
+    ) => {
+      subtree.push({
+        kind: "comment",
+        key: `comment-${comment.id}`,
+        comment,
+        depth,
+        ancestorHasMore,
+        isLastSibling,
+        isLastInRootSubtree: false,
+      });
+
+      const replies = comment.comments;
+      if (replies.length === 0) return;
+
+      const childAncestorHasMore =
+        depth === 0 ? [] : [...ancestorHasMore, !isLastSibling];
+
+      if (depth >= maxDepth) {
+        subtree.push({
+          kind: "continue",
+          key: `continue-${comment.id}`,
+          parentCommentId: comment.id,
+          depth: depth + 1,
+          ancestorHasMore: childAncestorHasMore,
+          isLastInRootSubtree: false,
+        });
+        return;
+      }
+
+      for (let i = 0; i < replies.length; i++) {
+        visit(
+          replies[i],
+          depth + 1,
+          childAncestorHasMore,
+          i === replies.length - 1,
+        );
+      }
+    };
+
+    visit(root, 0, [], true);
+
+    if (subtree.length > 0) {
+      const lastIndex = subtree.length - 1;
+      subtree[lastIndex] = {
+        ...subtree[lastIndex],
+        isLastInRootSubtree: true,
+      };
+      result.push(...subtree);
+    }
+  }
+
+  return result;
 }
 
-export function renderComment(
-  comment: CommentType,
-  usersMap: Map<number, { name: string; avatar: string | null }>,
-  parsedXmlMap: Map<string, XmlNode>,
-  courseId: number,
-  threadNumber: number,
-  depth: number,
-  commentVotes: Map<number, boolean>,
-  commentVoteCounts: Map<number, number>,
-  onVoteToggle: (commentId: number, currentVoted: boolean) => void,
-  maxThreadNumber?: number,
-  actions?: CommentActions,
-): React.ReactNode {
-  const author = usersMap.get(comment.user_id);
-  const authorName = comment.is_anonymous
-    ? "Anonymous"
-    : (author?.name ?? "Unknown");
-  const xmlKey = `comment-${comment.id}`;
-  const parsedXml = parsedXmlMap.get(xmlKey);
-  const isVoted = commentVotes.get(comment.id) ?? false;
-  const voteCount = commentVoteCounts.get(comment.id) ?? comment.vote_count;
-  const canEditThis = Boolean(actions?.onEdit && actions.canEdit?.(comment));
-  const canReplyThis = Boolean(actions?.canReply && actions.onReply);
-  const hasReplyDraft = Boolean(actions?.hasReplyDraft?.(comment.id));
-  const hasEditDraft = Boolean(actions?.hasEditDraft?.(comment.id));
+function renderAncestorLines(ancestorHasMore: readonly boolean[]): ReactNode[] {
+  const lines: ReactNode[] = [];
+  for (let level = 0; level < ancestorHasMore.length; level++) {
+    if (!ancestorHasMore[level]) continue;
+    lines.push(
+      <View
+        key={`ancestor-line-${level}`}
+        pointerEvents="none"
+        className="absolute top-0 bottom-0 w-0.5 bg-gray-300 dark:bg-gray-600"
+        style={{ left: level * INDENT_STEP_PX + CONNECTOR_OFFSET_PX }}
+      />,
+    );
+  }
+  return lines;
+}
 
-  const hasReplies = comment.comments.length > 0;
-  const shouldTruncate = hasReplies && depth >= MAX_DEPTH;
+export interface CommentItemProps {
+  comment: CommentType;
+  authorName: string;
+  authorAvatar: string | null;
+  parsedXml: XmlNode | undefined;
+  renderContext: RenderXmlContext;
+  depth: number;
+  ancestorHasMore: readonly boolean[];
+  isLastSibling: boolean;
+  isLastInRootSubtree: boolean;
+  isVoted: boolean;
+  voteCount: number;
+  canReply: boolean;
+  canEdit: boolean;
+  hasReplyDraft: boolean;
+  hasEditDraft: boolean;
+  onVoteToggle: (commentId: number, currentVoted: boolean) => void;
+  onReply?: (comment: CommentType, authorName: string) => void;
+  onEdit?: (comment: CommentType) => void;
+}
+
+function CommentItemImpl({
+  comment,
+  authorName,
+  authorAvatar,
+  parsedXml,
+  renderContext,
+  depth,
+  ancestorHasMore,
+  isLastSibling,
+  isLastInRootSubtree,
+  isVoted,
+  voteCount,
+  canReply,
+  canEdit,
+  hasReplyDraft,
+  hasEditDraft,
+  onVoteToggle,
+  onReply,
+  onEdit,
+}: CommentItemProps) {
+  const canReplyThis = Boolean(canReply && onReply);
+  const canEditThis = Boolean(canEdit && onEdit);
+  const connectorLeft =
+    depth > 0 ? (depth - 1) * INDENT_STEP_PX + CONNECTOR_OFFSET_PX : 0;
 
   return (
     <View
-      key={`comment-${comment.id}`}
-      className={depth === 0 ? "mb-3" : undefined}
+      className={isLastInRootSubtree ? "relative mb-3" : "relative"}
+      style={
+        depth > 0
+          ? { paddingLeft: depth * INDENT_STEP_PX, paddingTop: 8 }
+          : undefined
+      }
     >
+      {depth > 0 && renderAncestorLines(ancestorHasMore)}
+      {depth > 0 && !isLastSibling && (
+        <View
+          pointerEvents="none"
+          className="absolute top-0 bottom-0 w-0.5 bg-gray-300 dark:bg-gray-600"
+          style={{ left: connectorLeft }}
+        />
+      )}
+      {depth > 0 && (
+        <View
+          pointerEvents="none"
+          className="absolute top-0 h-7 w-4 rounded-bl-xl border-b-2 border-l-2 border-gray-300 dark:border-gray-600"
+          style={{ left: connectorLeft }}
+        />
+      )}
+
       <View
         className={`rounded-xl bg-gray-100 p-3 dark:bg-gray-800 ${
           depth > 0 ? "border-l-2 border-gray-300 dark:border-gray-600" : ""
         }`}
       >
         <View className="mb-2 flex-row items-center gap-x-2">
-          {!comment.is_anonymous && author?.avatar ? (
+          {!comment.is_anonymous && authorAvatar ? (
             <Image
               source={{
-                uri: `https://static.${settings?.getString("user.default_region")}.edusercontent.com/avatars/${author.avatar}?s=128&fallback=1`,
+                uri: `https://static.${settings?.getString("user.default_region")}.edusercontent.com/avatars/${authorAvatar}?s=128&fallback=1`,
               }}
               className="size-6 rounded-full"
             />
@@ -144,14 +287,12 @@ export function renderComment(
               <Text className="text-xs font-semibold text-white">
                 {comment.is_anonymous
                   ? "?"
-                  : (author?.name?.charAt(0)?.toUpperCase() ?? "?")}
+                  : (authorName.charAt(0)?.toUpperCase() ?? "?")}
               </Text>
             </View>
           )}
           <Text className="font-display-semibold text-sm dark:text-slate-100">
-            {comment.is_anonymous
-              ? "Anonymous"
-              : (author?.name ?? "Unknown")}{" "}
+            {authorName}{" "}
           </Text>
           {comment.is_endorsed && (
             <View className="flex-row items-center gap-x-1 rounded-full border border-blue-500 bg-blue-500/10 px-2 py-0.5">
@@ -173,13 +314,7 @@ export function renderComment(
 
         {parsedXml ? (
           <View className="mb-2">
-            <MarkdownContent
-              node={parsedXml}
-              context={{
-                courseId,
-                maxThreadNumber,
-              }}
-            />
+            <MarkdownContent node={parsedXml} context={renderContext} />
           </View>
         ) : (
           <Text className="font-display mb-2 text-sm text-gray-700 dark:text-gray-300">
@@ -208,7 +343,7 @@ export function renderComment(
               accessibilityRole="button"
               accessibilityLabel={`Reply to ${authorName}`}
               hitSlop={6}
-              onPress={() => actions?.onReply?.(comment, authorName)}
+              onPress={() => onReply?.(comment, authorName)}
               className="flex-row items-center gap-x-1 rounded-md px-1.5 py-0.5 active:bg-gray-200 dark:active:bg-gray-700"
             >
               <ArrowBendUpLeftIcon
@@ -231,7 +366,7 @@ export function renderComment(
               accessibilityRole="button"
               accessibilityLabel="Edit comment"
               hitSlop={6}
-              onPress={() => actions?.onEdit?.(comment)}
+              onPress={() => onEdit?.(comment)}
               className="flex-row items-center gap-x-1 rounded-md px-1.5 py-0.5 active:bg-gray-200 dark:active:bg-gray-700"
             >
               <PencilSimpleIcon
@@ -251,62 +386,59 @@ export function renderComment(
           )}
         </View>
       </View>
-
-      {shouldTruncate ? (
-        <View className="ml-3">
-          <View className="relative flex-row items-center pt-2 pl-4">
-            <View
-              pointerEvents="none"
-              className="absolute top-0 left-0 h-5 w-4 rounded-bl-xl border-b-2 border-l-2 border-gray-300 dark:border-gray-600"
-            />
-            <Link
-              href={`/courses/${courseId}/${threadNumber}/${comment.id}`}
-              asChild
-            >
-              <Pressable className="rounded-lg bg-gray-100 px-3 py-1.5 dark:bg-gray-800">
-                <Text className="font-display-semibold text-sm text-blue-500 dark:text-blue-400">
-                  Continue thread →
-                </Text>
-              </Pressable>
-            </Link>
-          </View>
-        </View>
-      ) : (
-        hasReplies && (
-          <View className="ml-3">
-            {comment.comments.map((reply, index) => {
-              const isLast = index === comment.comments.length - 1;
-              return (
-                <View key={`reply-${reply.id}`} className="relative pt-2 pl-4">
-                  {!isLast && (
-                    <View
-                      pointerEvents="none"
-                      className="absolute top-0 bottom-0 left-0 w-0.5 bg-gray-300 dark:bg-gray-600"
-                    />
-                  )}
-                  <View
-                    pointerEvents="none"
-                    className="absolute top-0 left-0 h-7 w-4 rounded-bl-xl border-b-2 border-l-2 border-gray-300 dark:border-gray-600"
-                  />
-                  {renderComment(
-                    reply,
-                    usersMap,
-                    parsedXmlMap,
-                    courseId,
-                    threadNumber,
-                    depth + 1,
-                    commentVotes,
-                    commentVoteCounts,
-                    onVoteToggle,
-                    maxThreadNumber,
-                    actions,
-                  )}
-                </View>
-              );
-            })}
-          </View>
-        )
-      )}
     </View>
   );
 }
+
+export const CommentItem = memo(CommentItemImpl);
+
+export interface ContinueThreadRowProps {
+  courseId: number;
+  threadNumber: number;
+  parentCommentId: number;
+  depth: number;
+  ancestorHasMore: readonly boolean[];
+  isLastInRootSubtree: boolean;
+}
+
+function ContinueThreadRowImpl({
+  courseId,
+  threadNumber,
+  parentCommentId,
+  depth,
+  ancestorHasMore,
+  isLastInRootSubtree,
+}: ContinueThreadRowProps) {
+  const connectorLeft =
+    depth > 0 ? (depth - 1) * INDENT_STEP_PX + CONNECTOR_OFFSET_PX : 0;
+
+  return (
+    <View
+      className={
+        isLastInRootSubtree
+          ? "relative mb-3 flex-row items-center"
+          : "relative flex-row items-center"
+      }
+      style={{ paddingLeft: depth * INDENT_STEP_PX, paddingTop: 8 }}
+    >
+      {renderAncestorLines(ancestorHasMore)}
+      <View
+        pointerEvents="none"
+        className="absolute top-0 h-5 w-4 rounded-bl-xl border-b-2 border-l-2 border-gray-300 dark:border-gray-600"
+        style={{ left: connectorLeft }}
+      />
+      <Link
+        href={`/courses/${courseId}/${threadNumber}/${parentCommentId}`}
+        asChild
+      >
+        <Pressable className="rounded-lg bg-gray-100 px-3 py-1.5 dark:bg-gray-800">
+          <Text className="font-display-semibold text-sm text-blue-500 dark:text-blue-400">
+            Continue thread →
+          </Text>
+        </Pressable>
+      </Link>
+    </View>
+  );
+}
+
+export const ContinueThreadRow = memo(ContinueThreadRowImpl);

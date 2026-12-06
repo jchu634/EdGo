@@ -1,9 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import type { CommentComposerTarget } from "@/src/components/CommentComposerModal";
-import type {
-  CommentActions,
-  CommentType,
-} from "@/src/components/ThreadComments";
+import type { CommentType } from "@/src/components/ThreadComments";
 import { useThreadDrafts } from "@/src/hooks/useDrafts";
 import { parseXml } from "@/src/lib/document/xmlParser";
 import { useAppRuntime } from "@/src/lib/effect/runtime";
@@ -95,42 +92,32 @@ export function useThreadCommentController({
     Boolean(thread) &&
     (staff || (currentUserId !== null && thread?.user_id === currentUserId));
 
-  const commentActions = useMemo<CommentActions>(
-    () => ({
-      canReply,
-      canEdit: (comment: CommentType) =>
-        !isHidden &&
-        !isCourseReadonly &&
-        (staff ||
-          (currentUserId !== null && comment.user_id === currentUserId)),
-      onReply: (comment: CommentType, authorName: string) => {
-        setCommentTarget({
-          mode: "create",
-          defaultType: "comment",
-          parentComment: comment,
-          parentAuthorName: authorName,
-        });
-      },
-      onEdit: (comment: CommentType) => {
-        setCommentTarget({
-          mode: "edit",
-          existingComment: comment,
-        });
-      },
-      hasReplyDraft: (commentId: number) =>
-        draftIndicators.replyDraftParentIds.has(commentId),
-      hasEditDraft: (commentId: number) =>
-        draftIndicators.editDraftCommentIds.has(commentId),
-    }),
-    [
-      canReply,
-      isHidden,
-      isCourseReadonly,
-      staff,
-      currentUserId,
-      draftIndicators,
-    ],
+  const canEditComment = useCallback(
+    (comment: CommentType) =>
+      !isHidden &&
+      !isCourseReadonly &&
+      (staff || (currentUserId !== null && comment.user_id === currentUserId)),
+    [isHidden, isCourseReadonly, staff, currentUserId],
   );
+
+  const handleReplyComment = useCallback(
+    (comment: CommentType, authorName: string) => {
+      setCommentTarget({
+        mode: "create",
+        defaultType: "comment",
+        parentComment: comment,
+        parentAuthorName: authorName,
+      });
+    },
+    [],
+  );
+
+  const handleEditComment = useCallback((comment: CommentType) => {
+    setCommentTarget({
+      mode: "edit",
+      existingComment: comment,
+    });
+  }, []);
 
   const handleThreadEditSuccess = useCallback(
     (updated: PostThreadResponseThreadT) => {
@@ -252,7 +239,9 @@ export function useThreadCommentController({
     isThreadLocked,
     canReply,
     canEditThread,
-    commentActions,
+    canEditComment,
+    handleReplyComment,
+    handleEditComment,
     handleThreadEditSuccess,
     handleCommentSuccess,
   };
