@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { ListNumbersIcon, PlayIcon, XIcon } from "phosphor-react-native";
 import type React from "react";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Pressable, Text, type TextInput, View } from "react-native";
 import { useUniwind } from "uniwind";
 import CodeRunOutput from "@/src/components/CodeRunOutput";
@@ -53,6 +53,9 @@ export default function CodeEditorBlock({
   const langRunnable = isLangRunnable(resolvedLang);
 
   const latestCodeRef = useRef(initialCode);
+  useEffect(() => {
+    latestCodeRef.current = initialCode;
+  }, [initialCode]);
   const getCode = useCallback(() => latestCodeRef.current, []);
   const { running, runResult, runError, handleRun, clearOutput } =
     useCodeRunner({

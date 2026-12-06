@@ -42,8 +42,9 @@ jest.mock("@/src/providers/modalProvider", () => ({
   useLinkTextContext: () => ({ openLink: jest.fn(), showMenu: jest.fn() }),
 }));
 
+import WebSnippetEditor from "@/src/components/editor/WebSnippetEditor";
 import MarkdownContent from "@/src/components/MarkdownContent";
-import WebSnippetEditorBlock from "@/src/components/WebSnippetEditorBlock";
+import WebSnippetViewer from "@/src/components/WebSnippetViewer";
 import type { XmlElementNode } from "@/src/lib/document/xmlAst";
 import {
   buildWebSnippetHostHtml,
@@ -56,7 +57,7 @@ import {
   WEB_SNIPPET_INNER_CSP,
 } from "@/src/lib/webSnippetSandbox";
 
-describe("webSnippetSandbox & WebSnippetEditorBlock", () => {
+describe("webSnippetSandbox, WebSnippetViewer & WebSnippetEditor", () => {
   test("enforces strict iframe sandbox, offline CSP, storage shim, and breakout-safe serialization", () => {
     expect(WEB_SNIPPET_IFRAME_SANDBOX).toBe("allow-scripts allow-forms");
     expect(WEB_SNIPPET_IFRAME_SANDBOX).not.toMatch(/allow-same-origin/);
@@ -151,13 +152,12 @@ describe("webSnippetSandbox & WebSnippetEditorBlock", () => {
     }
   });
 
-  test("WebSnippetEditorBlock read-only mode auto-runs locked-down WebView, omits remove button, and shows selectable code tabs", async () => {
+  test("WebSnippetViewer auto-runs locked-down WebView, omits remove button, and shows selectable code tabs", async () => {
     const screen = await render(
-      <WebSnippetEditorBlock
-        initialHtml="<h1>Hello</h1>"
-        initialCss="h1 { color: purple; }"
-        initialJs='localStorage.setItem("x", "1");'
-        readOnly
+      <WebSnippetViewer
+        html="<h1>Hello</h1>"
+        css="h1 { color: purple; }"
+        js='localStorage.setItem("x", "1");'
       />,
     );
     const root = screen.root;
@@ -248,15 +248,15 @@ describe("webSnippetSandbox & WebSnippetEditorBlock", () => {
     expect(screen.getByText("<h1>Hello</h1>")).toBeTruthy();
   });
 
-  test("WebSnippetEditorBlock editor mode starts on HTML and live-previews edited files in the Preview tab", async () => {
+  test("WebSnippetEditor starts on HTML and live-previews edited files in the Preview tab", async () => {
     const updates: Array<{ html: string; css: string; js: string }> = [];
     let removed = false;
 
     const screen = await render(
-      <WebSnippetEditorBlock
-        initialHtml="<p>Initial</p>"
-        initialCss=""
-        initialJs=""
+      <WebSnippetEditor
+        html="<p>Initial</p>"
+        css=""
+        js=""
         onChangeFiles={(files) => updates.push(files)}
         onRemove={() => {
           removed = true;
@@ -362,7 +362,7 @@ describe("webSnippetSandbox & WebSnippetEditorBlock", () => {
     expect(String(webViews[0].props.source.html)).toMatch(/snippet ran/);
   });
 
-  test("WebSnippetEditorBlock aligns line-number gutter width across HTML, CSS, and JS tabs regardless of digit count", async () => {
+  test("WebSnippetViewer aligns line-number gutter width across HTML, CSS, and JS tabs regardless of digit count", async () => {
     const html10 = Array.from({ length: 10 }, (_, i) => `<p>${i + 1}</p>`).join(
       "\n",
     );
@@ -372,11 +372,10 @@ describe("webSnippetSandbox & WebSnippetEditorBlock", () => {
     );
 
     const screen = await render(
-      <WebSnippetEditorBlock
-        initialHtml={html10}
-        initialCss={css100}
-        initialJs={js4}
-        readOnly
+      <WebSnippetViewer
+        html={html10}
+        css={css100}
+        js={js4}
         defaultTab="html"
       />,
     );

@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import WebSnippetEditorBlock from "@/src/components/WebSnippetEditorBlock";
+import WebSnippetViewer from "@/src/components/WebSnippetViewer";
 import {
   extractWebSnippetData,
   type XmlElementNode,
@@ -18,11 +18,10 @@ export default function WebSnippetComponent({
 
   return (
     <View className="my-2">
-      <WebSnippetEditorBlock
-        initialHtml={data.html}
-        initialCss={data.css}
-        initialJs={data.js}
-        readOnly
+      <WebSnippetViewer
+        html={data.html}
+        css={data.css}
+        js={data.js}
         defaultTab={defaultTab}
       />
     </View>

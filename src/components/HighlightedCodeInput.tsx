@@ -1,7 +1,7 @@
 import type { ThemedToken } from "@shikijs/core";
 import { Effect, Fiber } from "effect";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   ScrollView,
@@ -66,6 +66,15 @@ export default function HighlightedCodeInput({
 
   const highlighter = useOptionalHighlighter();
   const [localCode, setLocalCode] = useState(initialCode);
+  const lastReportedCodeRef = useRef(initialCode);
+
+  useEffect(() => {
+    if (initialCode !== lastReportedCodeRef.current) {
+      lastReportedCodeRef.current = initialCode;
+      setLocalCode(initialCode);
+    }
+  }, [initialCode]);
+
   const displayCode = editable ? localCode : initialCode;
   const [grammarTick, setGrammarTick] = useState(0);
   const [asyncResult, setAsyncResult] = useState<{
@@ -290,7 +299,7 @@ export default function HighlightedCodeInput({
                 autoCapitalize="none"
                 autoCorrect={false}
                 spellCheck={false}
-                defaultValue={initialCode}
+                value={localCode}
                 placeholder={placeholder}
                 placeholderTextColor={placeholderColor}
                 underlineColorAndroid="transparent"
@@ -300,6 +309,7 @@ export default function HighlightedCodeInput({
                 }
                 onFocus={onFocus}
                 onChangeText={(nextCode) => {
+                  lastReportedCodeRef.current = nextCode;
                   setLocalCode(nextCode);
                   onChangeCode?.(nextCode);
                 }}
