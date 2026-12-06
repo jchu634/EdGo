@@ -5,7 +5,7 @@ export interface EditorHistoryState {
   lastCommitAt: number;
 }
 
-const MAX_HISTORY_ENTRIES = 100;
+export const MAX_HISTORY_ENTRIES = 100;
 const COALESCE_WINDOW_MS = 800;
 
 export function createEditorHistory(initialValue: string): EditorHistoryState {
@@ -51,6 +51,31 @@ function isSingleCharDeletion(prev: string, next: string): boolean {
   return true;
 }
 
+export function shouldCheckpointTextEdit(
+  prev: string,
+  next: string,
+  options: {
+    hasPast: boolean;
+    lastCommitAt: number;
+    forceCheckpoint?: boolean;
+    now: number;
+  },
+): boolean {
+  const insertedChar = findSingleInsertedChar(prev, next);
+  const isSingleCharEdit =
+    insertedChar !== null || isSingleCharDeletion(prev, next);
+  const insertedBoundary = insertedChar !== null && /[\s\n]/.test(insertedChar);
+
+  return (
+    Boolean(options.forceCheckpoint) ||
+    !options.hasPast ||
+    options.lastCommitAt === 0 ||
+    options.now - options.lastCommitAt > COALESCE_WINDOW_MS ||
+    !isSingleCharEdit ||
+    insertedBoundary
+  );
+}
+
 export function pushEditorHistory(
   state: EditorHistoryState,
   nextValue: string,
@@ -62,18 +87,12 @@ export function pushEditorHistory(
 
   const now = options?.now ?? Date.now();
   const forceCheckpoint = Boolean(options?.forceCheckpoint);
-  const insertedChar = findSingleInsertedChar(state.present, nextValue);
-  const isSingleCharEdit =
-    insertedChar !== null || isSingleCharDeletion(state.present, nextValue);
-  const insertedBoundary = insertedChar !== null && /[\s\n]/.test(insertedChar);
-
-  const shouldCheckpoint =
-    forceCheckpoint ||
-    state.past.length === 0 ||
-    state.lastCommitAt === 0 ||
-    now - state.lastCommitAt > COALESCE_WINDOW_MS ||
-    !isSingleCharEdit ||
-    insertedBoundary;
+  const shouldCheckpoint = shouldCheckpointTextEdit(state.present, nextValue, {
+    hasPast: state.past.length > 0,
+    lastCommitAt: state.lastCommitAt,
+    forceCheckpoint,
+    now,
+  });
 
   if (!shouldCheckpoint) {
     return {
