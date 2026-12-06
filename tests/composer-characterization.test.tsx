@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import {
   clearAllDrafts,
   getDraft,
+  makeEditThreadDraftKey,
   makeNewCommentDraftKey,
   saveDraft,
   setDraftsStoreForTesting,
@@ -77,6 +78,7 @@ jest.mock("@/src/lib/storage", () => ({
 }));
 
 import CommentComposerModal from "@/src/components/CommentComposerModal";
+import ThreadComposerModal from "@/src/components/ThreadComposerModal";
 import { sendSubmissionFailedNotification } from "@/src/lib/notifications";
 
 function createMemoryStore() {
@@ -353,4 +355,211 @@ describe("Transition 7 characterization: CommentComposerModal autosave, restore,
       sqliteDb.close();
     }
   }, 15_000);
+
+  test("never renders nested native RN Modals when opening confirm, link, math, or web snippet fullscreen overlays", async () => {
+    const { db, sqliteDb } = createNodeDrizzleDb();
+    const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "tok" });
+    const runtime = makeAppRuntime(
+      makeAppLayer({
+        db,
+        sessionLayer,
+        edApiClientLayer: makeMockEdApiClientLayer(),
+      }),
+    );
+
+    const thread = makeSampleThread();
+    const draftKey = makeNewCommentDraftKey(101, thread.id, null);
+    saveDraft({
+      key: draftKey,
+      kind: "new-comment",
+      courseId: 101,
+      threadId: thread.id,
+      threadNumber: thread.number,
+      threadTitle: thread.title,
+      parentCommentId: null,
+      parentAuthorName: null,
+      commentType: "comment",
+      body: 'Hello\n\n<web-snippet layout="compact" default-tab="preview"><web-snippet-file language="html">&lt;p&gt;hi&lt;/p&gt;</web-snippet-file><web-snippet-file language="css"></web-snippet-file><web-snippet-file language="js"></web-snippet-file></web-snippet>',
+      editorMode: "markdown",
+      isAnonymous: false,
+      isPrivate: false,
+      updatedAt: Date.now(),
+    });
+
+    try {
+      const screen = await render(
+        <AppRuntimeProvider runtime={runtime}>
+          <CommentComposerModal
+            visible
+            courseId={101}
+            thread={thread}
+            target={{ mode: "create", defaultType: "comment" }}
+            onClose={jest.fn()}
+            onSuccess={jest.fn()}
+          />
+        </AppRuntimeProvider>,
+      );
+      const root = screen.root;
+      if (!root) throw new Error("Expected composer root");
+
+      // Only the composer's own root Modal exists
+      expect(
+        root.queryAll((n) => n.type === "Modal", { includeSelf: true }),
+      ).toHaveLength(1);
+
+      // Opening Link dialog renders inside the in-modal overlay host (no nested Modal)
+      await fireEvent.press(screen.getByLabelText("Insert link"));
+      expect(screen.getByText("Insert Link")).toBeTruthy();
+      expect(
+        root.queryAll((n) => n.type === "Modal", { includeSelf: true }),
+      ).toHaveLength(1);
+      await fireEvent.press(screen.getByText("Cancel"));
+
+      // Opening LaTeX dialog renders inside the in-modal overlay host
+      await fireEvent.press(screen.getByLabelText("LaTeX equation"));
+      expect(screen.getByText("Insert LaTeX Equation")).toBeTruthy();
+      expect(
+        root.queryAll((n) => n.type === "Modal", { includeSelf: true }),
+      ).toHaveLength(1);
+      await fireEvent.press(screen.getByText("Cancel"));
+
+      // Expanding WebSnippet fullscreen preview uses the in-modal overlay host
+      await fireEvent.press(screen.getByLabelText("Preview section"));
+      await fireEvent.press(
+        screen.getByLabelText("Expand web snippet preview"),
+      );
+      expect(screen.getByText("Web Snippet Preview")).toBeTruthy();
+      expect(
+        root.queryAll((n) => n.type === "Modal", { includeSelf: true }),
+      ).toHaveLength(1);
+      await fireEvent.press(
+        screen.getByLabelText("Close fullscreen web snippet preview"),
+      );
+
+      // Opening submit confirmation dialog renders inside the in-modal overlay host
+      await fireEvent.press(screen.getByLabelText("Post comment"));
+      expect(screen.getByText("Post comment?")).toBeTruthy();
+      expect(
+        root.queryAll((n) => n.type === "Modal", { includeSelf: true }),
+      ).toHaveLength(1);
+
+      await screen.unmount();
+    } finally {
+      await runtime.dispose();
+      sqliteDb.close();
+    }
+  });
+
+  test("preserves unsaved edits across background thread refreshes, keeps WebSnippetEditor state on Undo/Redo, and deletes incompatible drafts", async () => {
+    const store = createMemoryStore();
+    setDraftsStoreForTesting(store);
+
+    const { db, sqliteDb } = createNodeDrizzleDb();
+    const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "tok" });
+    const runtime = makeAppRuntime(
+      makeAppLayer({
+        db,
+        sessionLayer,
+        edApiClientLayer: makeMockEdApiClientLayer(),
+      }),
+    );
+
+    const thread: ThreadDetail = {
+      ...makeSampleThread(),
+      content:
+        '<document version="2.0"><paragraph>Original body</paragraph><web-snippet layout="compact" default-tab="preview"><web-snippet-file language="html">&lt;div&gt;demo&lt;/div&gt;</web-snippet-file><web-snippet-file language="css"></web-snippet-file><web-snippet-file language="js"></web-snippet-file></web-snippet></document>',
+    };
+
+    // Seed an incompatible pre-existing draft under the edit-thread key
+    const editDraftKey = makeEditThreadDraftKey(101, thread.id);
+    store.set(
+      editDraftKey,
+      JSON.stringify({ key: editDraftKey, kind: "legacy-draft", body: "old" }),
+    );
+
+    try {
+      const screen = await render(
+        <AppRuntimeProvider runtime={runtime}>
+          <ThreadComposerModal
+            visible
+            mode="edit"
+            courseId={101}
+            existingThread={thread}
+            onClose={jest.fn()}
+            onSuccess={jest.fn()}
+          />
+        </AppRuntimeProvider>,
+      );
+      const root = screen.root;
+      if (!root) throw new Error("Expected thread composer root");
+
+      // Incompatible draft was ignored and deleted on load
+      expect(store.getString(editDraftKey)).toBeUndefined();
+
+      // Switch WebSnippetEditor to CSS tab
+      await fireEvent.press(screen.getByLabelText("CSS section"));
+      expect(
+        screen.getByLabelText("CSS section").props.accessibilityState.selected,
+      ).toBe(true);
+
+      // Edit the body text block
+      const bodyInput = root.queryAll(
+        (n) => n.type === "TextInput" && n.props.value === "Original body",
+      )[0];
+      await act(async () => {
+        bodyInput.props.onChangeText("Edited body ");
+      });
+
+      // Background refresh passes a fresh existingThread object with the same id
+      const refreshedThread: ThreadDetail = {
+        ...thread,
+        view_count: thread.view_count + 5,
+      };
+      await screen.rerender(
+        <AppRuntimeProvider runtime={runtime}>
+          <ThreadComposerModal
+            visible
+            mode="edit"
+            courseId={101}
+            existingThread={refreshedThread}
+            onClose={jest.fn()}
+            onSuccess={jest.fn()}
+          />
+        </AppRuntimeProvider>,
+      );
+
+      // Unsaved body edit is preserved across background refresh
+      expect(
+        root.queryAll(
+          (n) => n.type === "TextInput" && n.props.value === "Edited body ",
+        ),
+      ).toHaveLength(1);
+
+      // Undo & Redo do NOT reset WebSnippetEditor's active CSS tab
+      await fireEvent.press(screen.getByLabelText("Undo"));
+      expect(
+        root.queryAll(
+          (n) => n.type === "TextInput" && n.props.value === "Original body",
+        ),
+      ).toHaveLength(1);
+      expect(
+        screen.getByLabelText("CSS section").props.accessibilityState.selected,
+      ).toBe(true);
+
+      await fireEvent.press(screen.getByLabelText("Redo"));
+      expect(
+        root.queryAll(
+          (n) => n.type === "TextInput" && n.props.value === "Edited body ",
+        ),
+      ).toHaveLength(1);
+      expect(
+        screen.getByLabelText("CSS section").props.accessibilityState.selected,
+      ).toBe(true);
+
+      await screen.unmount();
+    } finally {
+      await runtime.dispose();
+      sqliteDb.close();
+    }
+  });
 });
