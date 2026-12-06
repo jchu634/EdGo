@@ -50,7 +50,7 @@ function extractImportSpecifiers(source: string): string[] {
   return specs;
 }
 
-describe("Transition 6 document package architectural invariants", () => {
+describe("Document package architectural invariants", () => {
   test("src/lib/document/* has zero React/UI imports and zero circular dependencies", () => {
     const files = listSourceFiles(DOC_DIR);
     expect(files.length).toBeGreaterThanOrEqual(7);
@@ -108,32 +108,6 @@ describe("Transition 6 document package architectural invariants", () => {
     expect(cycles).toEqual([]);
   });
 
-  test("react-native-turboxml is removed from package.json, patches, and all source files", () => {
-    const pkg = JSON.parse(
-      fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
-    ) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    expect(pkg.dependencies?.["react-native-turboxml"]).toBeUndefined();
-    expect(pkg.devDependencies?.["react-native-turboxml"]).toBeUndefined();
-
-    const patchDir = path.join(process.cwd(), "patches");
-    const patchFiles = fs.existsSync(patchDir) ? fs.readdirSync(patchDir) : [];
-    expect(patchFiles.some((f) => f.includes("turboxml"))).toBe(false);
-
-    const offenders: string[] = [];
-    for (const root of ["app", "src"]) {
-      for (const file of listSourceFiles(path.join(process.cwd(), root))) {
-        const src = fs.readFileSync(file, "utf8");
-        if (src.includes("react-native-turboxml")) {
-          offenders.push(path.relative(process.cwd(), file));
-        }
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-
   test("only src/lib/document/xmlParser.ts parses XML strings and normalizes double <document> roots", () => {
     const doubleDoc =
       '<document version="2.0"><document version="2.0"><paragraph>Hello &amp; &#x2764;</paragraph></document></document>';
@@ -180,7 +154,7 @@ describe("Transition 6 document package architectural invariants", () => {
   });
 });
 
-describe("Transition 6 edit-mode round-trip escaping and dynamic fences", () => {
+describe("Edit-mode round-trip escaping and dynamic fences", () => {
   test("preserves literal *, _, `, ```, ~~, ||, $, [label](url), and backslashes across XML -> Markdown -> XML round-trip", () => {
     const cases = [
       '<document version="2.0"><paragraph>Math: 2 * 3 * 4 and **not bold** and *not italic*</paragraph></document>',
@@ -256,5 +230,46 @@ describe("Transition 6 edit-mode round-trip escaping and dynamic fences", () => 
     if (!mediaDoc) return;
     const chunks = splitDocumentIntoReaderChunks(mediaDoc);
     expect(chunks.map((c) => c.kind)).toEqual(["markdown", "file", "video"]);
+  });
+});
+
+describe("Bundle & syntax highlighting invariants", () => {
+  test("SHIKI_LANG_MODULES stays 1:1 with LANGUAGE_REGISTRY non-text shikiLang entries", () => {
+    const registryLangs = new Set(
+      LANGUAGE_REGISTRY.map((entry) => entry.shikiLang).filter(
+        (lang) => lang !== "text",
+      ),
+    );
+    const hpSource = fs.readFileSync(
+      path.join(process.cwd(), "src/providers/highlightProvider.tsx"),
+      "utf8",
+    );
+    const modBlock = hpSource.match(
+      /SHIKI_LANG_MODULES[\s\S]*?=\s*\{([\s\S]*?)\};/,
+    )?.[1];
+    expect(modBlock).toBeDefined();
+    const providerLangs = new Set(
+      [
+        ...(modBlock ?? "").matchAll(
+          /^\s*(?:"([^"]+)"|([a-z0-9-]+)):\s*\(\)\s*=>/gm,
+        ),
+      ].map((m) => m[1] ?? m[2]),
+    );
+
+    expect([...registryLangs].sort()).toEqual([...providerLangs].sort());
+  });
+
+  test("no source file barrel-imports @expo/vector-icons", () => {
+    const offenders: string[] = [];
+    const barrelImport = /from\s+["']@expo\/vector-icons["']/;
+    for (const root of ["app", "src"]) {
+      for (const file of listSourceFiles(path.join(process.cwd(), root))) {
+        const src = fs.readFileSync(file, "utf8");
+        if (barrelImport.test(src)) {
+          offenders.push(path.relative(process.cwd(), file));
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });

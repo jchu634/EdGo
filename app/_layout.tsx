@@ -1,5 +1,5 @@
 import "@/global.css";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Stack, useGlobalSearchParams, useRouter } from "expo-router";
 import { NotePencilIcon } from "phosphor-react-native";
 import {
