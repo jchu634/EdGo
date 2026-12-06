@@ -2,6 +2,10 @@
 // Native modules that have no JS runtime implementation are given lightweight
 // default stubs here; individual test files can override them with jest.mock().
 
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => {}),
