@@ -34,6 +34,7 @@ export function syncRecentThreadsProgram(
       courseIds,
       (courseId) =>
         Effect.gen(function* () {
+          const readStateVersion = yield* store.getReadStateVersion();
           const response = yield* api.getThreads(courseId, {
             sort: "new",
             limit: perCourseLimit,
@@ -41,6 +42,7 @@ export function syncRecentThreadsProgram(
           if (response.threads.length > 0) {
             yield* store.upsertThreads(courseId, response.threads, {
               sessionEpoch,
+              readStateVersion,
             });
           }
         }).pipe(

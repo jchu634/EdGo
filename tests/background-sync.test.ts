@@ -63,6 +63,7 @@ function loadBackgroundSyncEnv(options: BackgroundSyncEnvOptions = {}) {
 
   const fakeThreadStore = {
     getExistingThreadIds: () => async () => new Set<number>(),
+    getReadStateVersion: () => async () => 0,
     upsertThreads:
       (
         courseId: number,

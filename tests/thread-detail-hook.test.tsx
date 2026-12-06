@@ -6,6 +6,7 @@ import {
   EdApiClient,
   type EdApiClientShape,
 } from "@/src/lib/effect/edApiClient";
+import { NetworkError } from "@/src/lib/effect/errors";
 import {
   AppRuntimeProvider,
   makeAppLayer,
@@ -45,12 +46,21 @@ function makeMockEdApiClientLayer(overrides: Partial<EdApiClientShape>) {
 }
 
 let mockThreadRowState: {
-  row: { isHidden?: boolean } | undefined;
+  row:
+    | {
+        id?: number;
+        courseId?: number;
+        number?: number;
+        isHidden?: boolean;
+      }
+    | undefined;
   loaded: boolean;
 } = {
   row: undefined,
   loaded: true,
 };
+
+const mockSendThreadViewed = jest.fn<unknown, [number]>();
 
 jest.mock("@/src/hooks/threads/useThreadRow", () => ({
   useThreadRow: () => mockThreadRowState,
@@ -59,7 +69,10 @@ jest.mock("@/src/hooks/threads/useThreadRow", () => ({
 jest.mock("@/src/lib/threads", () => {
   const { Effect: Eff } = require("effect");
   return {
-    sendThreadViewed: () => Eff.void,
+    sendThreadViewed: (threadId: number) => {
+      mockSendThreadViewed(threadId);
+      return Eff.void;
+    },
   };
 });
 
@@ -106,6 +119,7 @@ function makeThreadDetailResponse(
 describe("useThreadDetail non-cache-hit open path", () => {
   beforeEach(() => {
     clearParsedXmlCache();
+    mockSendThreadViewed.mockClear();
     mockThreadRowState = { row: { isHidden: false }, loaded: true };
   });
 
@@ -238,6 +252,83 @@ describe("useThreadDetail non-cache-hit open path", () => {
       });
       expect(hook.result.current.thread).toBeNull();
       expect(apiCalls).toBe(0);
+
+      await hook.unmount();
+    } finally {
+      await runtime.dispose();
+      sqliteDb.close();
+    }
+  });
+
+  test("waits for loaded thread detail before sending viewed event and skips it when uncached fetch fails", async () => {
+    mockThreadRowState = {
+      row: { id: 502, courseId: 101, number: 44, isHidden: false },
+      loaded: true,
+    };
+    const { db, sqliteDb } = createNodeDrizzleDb();
+    const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "tok" });
+    const edApiClientLayer = makeMockEdApiClientLayer({
+      getThreadDetail: () =>
+        Effect.fail(new NetworkError({ message: "Offline" })),
+    });
+    const runtime = makeAppRuntime(
+      makeAppLayer({ db, sessionLayer, edApiClientLayer }),
+    );
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <AppRuntimeProvider runtime={runtime}>{children}</AppRuntimeProvider>
+    );
+
+    try {
+      const hook = await renderHook(() => useThreadDetail(101, 44), {
+        wrapper,
+      });
+
+      await waitFor(() => {
+        expect(hook.result.current.loading).toBe(false);
+      });
+      expect(hook.result.current.thread).toBeNull();
+      expect(mockSendThreadViewed).not.toHaveBeenCalled();
+
+      await hook.unmount();
+    } finally {
+      await runtime.dispose();
+      sqliteDb.close();
+    }
+  });
+
+  test("sends viewed event offline when cached thread detail is available", async () => {
+    mockThreadRowState = {
+      row: { id: 503, courseId: 101, number: 45, isHidden: false },
+      loaded: true,
+    };
+    const { db, sqliteDb } = createNodeDrizzleDb();
+    const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "tok" });
+    const edApiClientLayer = makeMockEdApiClientLayer({
+      getThreadDetail: () =>
+        Effect.fail(new NetworkError({ message: "Offline" })),
+    });
+    const runtime = makeAppRuntime(
+      makeAppLayer({ db, sessionLayer, edApiClientLayer }),
+    );
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <AppRuntimeProvider runtime={runtime}>{children}</AppRuntimeProvider>
+    );
+
+    try {
+      await runtime.runPromise(
+        ThreadStore.use((store) =>
+          store.upsertThreadDetail(101, 45, makeThreadDetailResponse(503, 45)),
+        ),
+      );
+
+      const hook = await renderHook(() => useThreadDetail(101, 45), {
+        wrapper,
+      });
+
+      await waitFor(() => {
+        expect(hook.result.current.thread?.id).toBe(503);
+        expect(mockSendThreadViewed).toHaveBeenCalledWith(503);
+      });
 
       await hook.unmount();
     } finally {

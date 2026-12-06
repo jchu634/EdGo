@@ -665,6 +665,212 @@ describe("Effect command layer & ThreadStore", () => {
     }
   });
 
+  test("stale sync snapshots predating a local view do not revert is_seen, while later syncs still apply", async () => {
+    const { db, sqliteDb } = createNodeDrizzleDb();
+    const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "key-1" });
+
+    let releaseStaleSync!: () => void;
+    const staleSyncGate = new Promise<void>((resolve) => {
+      releaseStaleSync = resolve;
+    });
+    let releaseMidViewSync!: () => void;
+    const midViewSyncGate = new Promise<void>((resolve) => {
+      releaseMidViewSync = resolve;
+    });
+    let releaseMarkViewed!: () => void;
+    const markViewedGate = new Promise<void>((resolve) => {
+      releaseMarkViewed = resolve;
+    });
+
+    let getThreadsCall = 0;
+    const edApiClientLayer = makeMockEdApiClientLayer({
+      getThreads: () => {
+        getThreadsCall += 1;
+        const call = getThreadsCall;
+        if (call === 1) {
+          // Started before local view; commits after markThreadViewed succeeds
+          return Effect.promise(async () => {
+            await staleSyncGate;
+            return {
+              threads: [
+                makeApiThread(42, 7001, 1, { is_seen: false }),
+                makeApiThread(42, 7002, 2, { is_seen: false }),
+              ],
+              users: [],
+            };
+          });
+        }
+        if (call === 2) {
+          // Started while markThreadViewed is still in flight
+          return Effect.promise(async () => {
+            await midViewSyncGate;
+            return {
+              threads: [makeApiThread(42, 7001, 1, { is_seen: false })],
+              users: [],
+            };
+          });
+        }
+        // Started after sendThreadViewed completed (e.g. marked unread elsewhere)
+        return Effect.succeed({
+          threads: [makeApiThread(42, 7001, 1, { is_seen: false })],
+          users: [],
+        });
+      },
+      markThreadViewed: () =>
+        Effect.promise(async () => {
+          await markViewedGate;
+          return true;
+        }),
+    });
+
+    const runtime = makeAppRuntime(
+      makeAppLayer({ db, sessionLayer, edApiClientLayer }),
+    );
+
+    try {
+      // Seed 7001 unread, 7002 read
+      await runtime.runPromise(
+        ThreadStore.use((store) =>
+          store.upsertThreads(42, [
+            makeApiThread(42, 7001, 1, { is_seen: false }),
+            makeApiThread(42, 7002, 2, { is_seen: true }),
+          ]),
+        ),
+      );
+
+      // 1. Start stale sync before the user views thread 7001
+      const staleSyncPromise = runtime.runPromise(syncCoursePage(42));
+      await new Promise((r) => setTimeout(r, 15));
+
+      // 2. User views thread 7001; local markThreadSeen completes while server call is in flight
+      const viewPromise = runtime.runPromise(sendThreadViewed(7001));
+      await new Promise((r) => setTimeout(r, 15));
+
+      const afterLocalMark = sqliteDb
+        .prepare("SELECT is_seen FROM threads WHERE id = 7001")
+        .get() as { is_seen: number };
+      expect(afterLocalMark.is_seen).toBe(1);
+
+      // 3. A second sync starts while api.markThreadViewed is still in flight
+      const midViewSyncPromise = runtime.runPromise(syncCoursePage(42));
+      await new Promise((r) => setTimeout(r, 15));
+
+      // 4. Server confirms markThreadViewed
+      releaseMarkViewed();
+      expect(await viewPromise).toBe(true);
+
+      // 5. Both earlier syncs now commit their stale is_seen=false snapshots
+      releaseStaleSync();
+      releaseMidViewSync();
+      await Promise.all([staleSyncPromise, midViewSyncPromise]);
+
+      const afterStaleCommits = sqliteDb
+        .prepare("SELECT id, is_seen FROM threads ORDER BY id ASC")
+        .all() as Array<{ id: number; is_seen: number }>;
+      // 7001 stays read; 7002 (never locally viewed) still updates to unread
+      expect(afterStaleCommits).toEqual([
+        { id: 7001, is_seen: 1 },
+        { id: 7002, is_seen: 0 },
+      ]);
+
+      // 6. A fresh sync starting AFTER sendThreadViewed completed can mark 7001 unread
+      await runtime.runPromise(syncCoursePage(42));
+      const afterFreshSync = sqliteDb
+        .prepare("SELECT is_seen FROM threads WHERE id = 7001")
+        .get() as { is_seen: number };
+      expect(afterFreshSync.is_seen).toBe(0);
+    } finally {
+      releaseMarkViewed();
+      releaseStaleSync();
+      releaseMidViewSync();
+      await runtime.dispose();
+      sqliteDb.close();
+    }
+  });
+
+  test("sendThreadViewed skips server request on stale session epoch but still calls server on DB error", async () => {
+    let releaseBlocker!: () => void;
+    const blockerGate = new Promise<void>((resolve) => {
+      releaseBlocker = resolve;
+    });
+    let blockNextInsert = true;
+    let failNextUpdate = false;
+
+    const { db, sqliteDb } = createNodeDrizzleDb({
+      onExecute: async (sqlText) => {
+        if (
+          blockNextInsert &&
+          /insert/i.test(sqlText) &&
+          /threads/i.test(sqlText)
+        ) {
+          blockNextInsert = false;
+          await blockerGate;
+        }
+        if (
+          failNextUpdate &&
+          /update/i.test(sqlText) &&
+          /threads/i.test(sqlText)
+        ) {
+          failNextUpdate = false;
+          throw new Error("Simulated SQLite failure");
+        }
+      },
+    });
+
+    const { service: session, layer: sessionLayer } = makeTestSessionLayer({
+      apiKey: "account-a-key",
+    });
+    const viewedRequests: Array<{ threadId: number; apiKey: string | null }> =
+      [];
+    const edApiClientLayer = makeMockEdApiClientLayer({
+      markThreadViewed: (threadId) =>
+        Effect.gen(function* () {
+          const apiKey = yield* session.getOptionalApiKey();
+          viewedRequests.push({ threadId, apiKey });
+          return true;
+        }),
+    });
+
+    const runtime = makeAppRuntime(
+      makeAppLayer({ db, sessionLayer, edApiClientLayer }),
+    );
+
+    try {
+      // Hold writeSemaphore via a blocked insert
+      const holdPromise = runtime.runPromise(
+        ThreadStore.use((store) =>
+          store.upsertThreads(42, [makeApiThread(42, 8001, 1)]),
+        ),
+      );
+      await new Promise((r) => setTimeout(r, 15));
+
+      // Queue sendThreadViewed under Account A's epoch while semaphore is held
+      const staleViewedPromise = runtime.runPromise(sendThreadViewed(8001));
+      await new Promise((r) => setTimeout(r, 15));
+
+      // Switch to Account B before markThreadSeen acquires the semaphore
+      await runtime.runPromise(session.setApiKey("account-b-key"));
+      releaseBlocker();
+      await holdPromise;
+
+      const staleResult = await staleViewedPromise;
+      expect(staleResult).toBe(false);
+      expect(viewedRequests).toEqual([]);
+
+      // When local DB write fails under the current epoch, server request still runs
+      failNextUpdate = true;
+      const dbErrResult = await runtime.runPromise(sendThreadViewed(8001));
+      expect(dbErrResult).toBe(true);
+      expect(viewedRequests).toEqual([
+        { threadId: 8001, apiKey: "account-b-key" },
+      ]);
+    } finally {
+      releaseBlocker();
+      await runtime.dispose();
+      sqliteDb.close();
+    }
+  });
+
   test("EdApiClient maps HTTP status codes and inline errors to unified tagged errors", async () => {
     const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "tok" });
     const runWithResponse = async (

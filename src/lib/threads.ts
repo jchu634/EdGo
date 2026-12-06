@@ -30,11 +30,18 @@ export function sendThreadViewed(threadId: number) {
     const api = yield* EdApiClient;
 
     const sessionEpoch = yield* session.getSessionEpoch();
-    yield* store
+    const seen = yield* store
       .markThreadSeen(threadId, { sessionEpoch })
-      .pipe(Effect.catch(() => Effect.succeed(false)));
+      .pipe(Effect.catch(() => Effect.succeed(true)));
+    if (!seen || (yield* session.getSessionEpoch()) !== sessionEpoch) {
+      return false;
+    }
 
-    return yield* api.markThreadViewed(threadId);
+    return yield* store.trackThreadView(
+      threadId,
+      api.markThreadViewed(threadId),
+      { sessionEpoch },
+    );
   });
 }
 
@@ -109,8 +116,12 @@ export function searchAndSyncThreads(
     const store = yield* ThreadStore;
 
     const sessionEpoch = yield* session.getSessionEpoch();
+    const readStateVersion = yield* store.getReadStateVersion();
     const response = yield* api.searchThreads(courseId, query, options);
-    yield* store.upsertThreads(courseId, response.threads, { sessionEpoch });
+    yield* store.upsertThreads(courseId, response.threads, {
+      sessionEpoch,
+      readStateVersion,
+    });
     return response;
   });
 }
@@ -143,6 +154,7 @@ export function syncCoursePage(
     const store = yield* ThreadStore;
 
     const sessionEpoch = yield* session.getSessionEpoch();
+    const readStateVersion = yield* store.getReadStateVersion();
     const response = yield* api.getThreads(courseId, {
       category: options?.category,
       offset,
@@ -154,6 +166,7 @@ export function syncCoursePage(
       category: options?.category,
       sort: options?.sort,
       sessionEpoch,
+      readStateVersion,
     });
 
     if (response.threads.length === 0) {

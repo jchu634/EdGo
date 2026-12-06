@@ -100,6 +100,9 @@ function defineBackgroundTask() {
           if (!(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
+          const readStateVersion = await runtime.runPromise(
+            ThreadStore.use((store) => store.getReadStateVersion()),
+          );
           const response = await runtime.runPromise(
             EdApiClient.use((api) =>
               api.getThreads(course.id, { sort: "new", apiKey }),
@@ -126,6 +129,7 @@ function defineBackgroundTask() {
             ThreadStore.use((store) =>
               store.upsertThreads(course.id, response.threads, {
                 sessionEpoch,
+                readStateVersion,
               }),
             ),
           );

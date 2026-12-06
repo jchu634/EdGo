@@ -1,5 +1,5 @@
 import { and, eq, inArray, not, sql } from "drizzle-orm";
-import { Context, Effect, Layer, type Schema, Semaphore } from "effect";
+import { Context, Effect, Exit, Layer, type Schema, Semaphore } from "effect";
 import {
   type NewThread,
   threadDetailsTable,
@@ -39,7 +39,10 @@ export interface ThreadStoreShape {
   readonly upsertThreads: (
     courseId: number,
     apiThreads: readonly ApiThreadUser[],
-    options?: { readonly sessionEpoch?: number },
+    options?: {
+      readonly sessionEpoch?: number;
+      readonly readStateVersion?: number;
+    },
   ) => Effect.Effect<boolean, DbError>;
 
   readonly syncCourseThreadsPage: (
@@ -49,6 +52,7 @@ export interface ThreadStoreShape {
       readonly category?: string;
       readonly sort?: string;
       readonly sessionEpoch?: number;
+      readonly readStateVersion?: number;
     },
   ) => Effect.Effect<boolean, DbError>;
 
@@ -93,6 +97,25 @@ export interface ThreadStoreShape {
     threadId: number,
     options?: { readonly sessionEpoch?: number },
   ) => Effect.Effect<boolean, DbError>;
+
+  /**
+   * Returns a monotonic logical version for local read-state updates. Sync
+   * callers should capture this before fetching from the server and pass it
+   * back to `upsertThreads` / `syncCourseThreadsPage` so stale server
+   * snapshots cannot revert a newer local view.
+   */
+  readonly getReadStateVersion: () => Effect.Effect<number>;
+
+  /**
+   * Tracks an in-flight server viewed request for a thread so concurrent sync
+   * snapshots that started before the server confirmed the view cannot revert
+   * `isSeen` back to `false`.
+   */
+  readonly trackThreadView: <E>(
+    threadId: number,
+    effect: Effect.Effect<boolean, E>,
+    options?: { readonly sessionEpoch?: number },
+  ) => Effect.Effect<boolean, E>;
 
   readonly getCachedThreadDetail: (
     courseId: number,
@@ -140,7 +163,10 @@ export class ThreadStore extends Context.Service<
 
 const BATCH_SIZE = 39;
 
-function toDbThread(courseId: number, t: ApiThreadUser): NewThread {
+function toDbThread(
+  courseId: number,
+  t: ApiThreadUser,
+): NewThread & { id: number } {
   return {
     id: t.id,
     courseId,
@@ -314,6 +340,18 @@ export function makeThreadStoreLayer(db: Db) {
     Effect.gen(function* () {
       const session = yield* SessionService;
       const writeSemaphore = yield* Semaphore.make(1);
+      let readStateVersion = 0;
+      const locallySeenVersion = new Map<number, number>();
+      const pendingViews = new Map<number, Set<symbol>>();
+
+      const isReadStateProtected = (
+        threadId: number,
+        observedVersion: number,
+      ): boolean => {
+        if ((pendingViews.get(threadId)?.size ?? 0) > 0) return true;
+        const seenVersion = locallySeenVersion.get(threadId);
+        return seenVersion !== undefined && observedVersion < seenVersion;
+      };
 
       const dbTry = <A>(
         label: string,
@@ -336,8 +374,10 @@ export function makeThreadStoreLayer(db: Db) {
         courseId: number,
         apiThreads: readonly ApiThreadUser[],
         expectedEpoch: number,
+        observedVersion?: number,
       ): Effect.Effect<boolean, DbError> =>
         Effect.gen(function* () {
+          const syncVersion = observedVersion ?? readStateVersion;
           if (!isEpochCurrent(expectedEpoch)) return false;
           const rows = apiThreads.map((t) => toDbThread(courseId, t));
           if (rows.length === 0) return isEpochCurrent(expectedEpoch);
@@ -351,14 +391,36 @@ export function makeThreadStoreLayer(db: Db) {
             const wroteBatch = yield* writeSemaphore.withPermit(
               Effect.gen(function* () {
                 if (!isEpochCurrent(expectedEpoch)) return false;
+                const effectiveBatch: NewThread[] = [];
+                const clearedSeenIds: number[] = [];
+                for (const row of batch) {
+                  if (!row.isSeen) {
+                    if (isReadStateProtected(row.id, syncVersion)) {
+                      effectiveBatch.push({ ...row, isSeen: true });
+                    } else {
+                      effectiveBatch.push(row);
+                      if (locallySeenVersion.has(row.id)) {
+                        clearedSeenIds.push(row.id);
+                      }
+                    }
+                  } else {
+                    effectiveBatch.push(row);
+                  }
+                }
                 yield* dbTry("Failed to upsert threads batch", () =>
                   Promise.resolve(
                     db
                       .insert(threadsTable)
-                      .values(batch as NewThread[])
+                      .values(effectiveBatch)
                       .onConflictDoUpdate(upsertConflict),
                   ),
                 );
+                for (const id of clearedSeenIds) {
+                  const seenVersion = locallySeenVersion.get(id);
+                  if (seenVersion !== undefined && syncVersion >= seenVersion) {
+                    locallySeenVersion.delete(id);
+                  }
+                }
                 return true;
               }),
             );
@@ -377,6 +439,7 @@ export function makeThreadStoreLayer(db: Db) {
           courseId,
           apiThreads,
           options?.sessionEpoch ?? session.getSessionEpochSync(),
+          options?.readStateVersion,
         );
 
       const syncCourseThreadsPage: ThreadStoreShape["syncCourseThreadsPage"] = (
@@ -391,6 +454,7 @@ export function makeThreadStoreLayer(db: Db) {
             courseId,
             apiThreads,
             expectedEpoch,
+            options?.readStateVersion,
           );
           if (!wrote || !isEpochCurrent(expectedEpoch)) return false;
 
@@ -628,10 +692,59 @@ export function makeThreadStoreLayer(db: Db) {
                 is_seen: true,
               }));
             });
+            if (!isEpochCurrent(expectedEpoch)) return false;
+            readStateVersion += 1;
+            locallySeenVersion.set(threadId, readStateVersion);
             return true;
           }),
         );
       };
+
+      const getReadStateVersion: ThreadStoreShape["getReadStateVersion"] = () =>
+        Effect.sync(() => readStateVersion);
+
+      const trackThreadView: ThreadStoreShape["trackThreadView"] = (
+        threadId,
+        effect,
+        options,
+      ) =>
+        Effect.acquireUseRelease(
+          Effect.sync(() => {
+            const expectedEpoch =
+              options?.sessionEpoch ?? session.getSessionEpochSync();
+            if (!isEpochCurrent(expectedEpoch)) {
+              return { token: null as symbol | null, expectedEpoch };
+            }
+            const token = Symbol();
+            let set = pendingViews.get(threadId);
+            if (!set) {
+              set = new Set();
+              pendingViews.set(threadId, set);
+            }
+            set.add(token);
+            return { token, expectedEpoch };
+          }),
+          ({ token }) => (token === null ? Effect.succeed(false) : effect),
+          ({ token, expectedEpoch }, exit) =>
+            Effect.sync(() => {
+              if (token === null) return;
+              const set = pendingViews.get(threadId);
+              if (set) {
+                set.delete(token);
+                if (set.size === 0) {
+                  pendingViews.delete(threadId);
+                }
+              }
+              if (
+                Exit.isSuccess(exit) &&
+                exit.value === true &&
+                isEpochCurrent(expectedEpoch)
+              ) {
+                readStateVersion += 1;
+                locallySeenVersion.set(threadId, readStateVersion);
+              }
+            }),
+        );
 
       const getCachedThreadDetail: ThreadStoreShape["getCachedThreadDetail"] = (
         courseId,
@@ -716,6 +829,8 @@ export function makeThreadStoreLayer(db: Db) {
             dbTry(
               "Failed to clear threads and thread_details tables",
               async () => {
+                locallySeenVersion.clear();
+                pendingViews.clear();
                 clearParsedXmlCache();
                 await db.delete(threadsTable);
                 await db.delete(threadDetailsTable);
@@ -737,6 +852,8 @@ export function makeThreadStoreLayer(db: Db) {
         updateThreadVote,
         updateCommentVote,
         markThreadSeen,
+        getReadStateVersion,
+        trackThreadView,
         getCachedThreadDetail,
         upsertThreadDetail,
         getExistingThreadIds,
