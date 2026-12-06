@@ -10,6 +10,7 @@ export interface RecentThreadCardProps {
   viewCount: number;
   voteCount: number;
   largerCards: boolean;
+  isSeen?: boolean;
   onPress?: () => void;
 }
 
@@ -21,18 +22,29 @@ export default function RecentThreadCard({
   viewCount,
   voteCount,
   largerCards,
+  isSeen = false,
   onPress,
 }: RecentThreadCardProps) {
   const { theme } = useUniwind();
-  const iconColor = theme === "dark" ? "white" : "black";
+  const isRead = isSeen;
+  const iconColor = isRead
+    ? theme === "dark"
+      ? "#a3a3a3"
+      : "#4b5563"
+    : theme === "dark"
+      ? "#e2e8f0"
+      : "#111827";
+  const spacingClass = largerCards ? "mb-3" : "mb-2";
+  const surfaceClass = isRead
+    ? "bg-slate-200 dark:bg-neutral-800"
+    : "bg-white dark:bg-[#333333]";
+  const metaTextClass = isRead
+    ? "font-display pl-2 text-gray-600 dark:text-neutral-400"
+    : "font-display pl-2 text-gray-800 dark:text-slate-100";
 
   return (
     <Pressable
-      className={
-        largerCards
-          ? "mx-1.5 mb-3 flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-slate-200 dark:bg-neutral-800"
-          : "mx-1.5 mb-2 flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-slate-200 dark:bg-neutral-800"
-      }
+      className={`mx-1.5 ${spacingClass} flex-row overflow-hidden rounded-l-sm rounded-r-2xl ${surfaceClass}`}
       onPress={onPress}
       disabled={!onPress}
     >
@@ -44,12 +56,23 @@ export default function RecentThreadCard({
             : "min-w-0 flex-1 px-3 py-2 pl-2.5"
         }
       >
-        <Text className="font-display-bold dark:text-white" numberOfLines={1}>
+        <Text
+          className={
+            isRead
+              ? "font-display-medium text-gray-700 dark:text-neutral-300"
+              : "font-display-bold text-black dark:text-slate-100"
+          }
+          numberOfLines={1}
+        >
           {title}
         </Text>
         <View className="flex-row items-center justify-between gap-x-2">
           <Text
-            className="font-display min-w-0 flex-1 text-xs text-gray-600 dark:text-slate-300"
+            className={
+              isRead
+                ? "font-display min-w-0 flex-1 text-xs text-gray-600 dark:text-neutral-400"
+                : "font-display min-w-0 flex-1 text-xs text-gray-700 dark:text-slate-200"
+            }
             numberOfLines={1}
           >
             {courseCode}
@@ -57,22 +80,16 @@ export default function RecentThreadCard({
           <View className="shrink-0 flex-row">
             {replyCount !== 0 && (
               <View className="flex min-w-10 flex-row items-center">
-                <Text className="font-display pl-2 dark:text-white">
-                  {replyCount}
-                </Text>
+                <Text className={metaTextClass}>{replyCount}</Text>
                 <ChatsIcon size={14} color={iconColor} />
               </View>
             )}
             <View className="flex min-w-10 flex-row items-center">
-              <Text className="font-display pl-2 dark:text-white">
-                {viewCount}
-              </Text>
+              <Text className={metaTextClass}>{viewCount}</Text>
               <EyeIcon size={14} color={iconColor} />
             </View>
             <View className="flex min-w-10 flex-row items-center">
-              <Text className="font-display pl-2 dark:text-white">
-                {voteCount}
-              </Text>
+              <Text className={metaTextClass}>{voteCount}</Text>
               <HeartIcon size={14} color={iconColor} />
             </View>
           </View>

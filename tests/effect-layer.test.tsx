@@ -29,7 +29,7 @@ import { makeTestSessionLayer } from "@/src/lib/effect/session";
 import { ThreadStore } from "@/src/lib/effect/threadStore";
 import { postThread, submitWithDraftFallbackEffect } from "@/src/lib/mutations";
 import type { ThreadDetailResponse, ThreadUser } from "@/src/lib/schema";
-import { syncCoursePage } from "@/src/lib/threads";
+import { sendThreadViewed, syncCoursePage } from "@/src/lib/threads";
 import { DbContext } from "@/src/providers/dbProvider";
 import { createNodeDrizzleDb } from "@/tests/helpers/sqliteTestDb";
 
@@ -578,6 +578,87 @@ describe("Effect command layer & ThreadStore", () => {
       expect(cached?.thread.vote_count).toBe(3);
       expect(cached?.thread.comments[0].vote).toBe(1);
       expect(cached?.thread.comments[0].vote_count).toBe(4);
+    } finally {
+      await runtime.dispose();
+      sqliteDb.close();
+    }
+  });
+
+  test("ThreadStore caches server-authoritative is_seen on sync and sendThreadViewed updates local cache", async () => {
+    const { db, sqliteDb } = createNodeDrizzleDb();
+    const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "key-1" });
+    const viewedIds: number[] = [];
+    const edApiClientLayer = makeMockEdApiClientLayer({
+      markThreadViewed: (threadId) =>
+        Effect.sync(() => {
+          viewedIds.push(threadId);
+          return true;
+        }),
+    });
+    const runtime = makeAppRuntime(
+      makeAppLayer({ db, sessionLayer, edApiClientLayer }),
+    );
+
+    try {
+      // Initial sync caches server is_seen values (one unread, one read)
+      await runtime.runPromise(
+        ThreadStore.use((store) =>
+          store.upsertThreads(42, [
+            makeApiThread(42, 6001, 1, { is_seen: false }),
+            makeApiThread(42, 6002, 2, { is_seen: true }),
+          ]),
+        ),
+      );
+      await runtime.runPromise(
+        ThreadStore.use((store) =>
+          store.upsertThreadDetail(
+            42,
+            1,
+            makeThreadDetailResponse(42, 6001, 1),
+          ),
+        ),
+      );
+
+      const initialRows = sqliteDb
+        .prepare("SELECT id, is_seen FROM threads ORDER BY id ASC")
+        .all() as Array<{ id: number; is_seen: number }>;
+      expect(initialRows).toEqual([
+        { id: 6001, is_seen: 0 },
+        { id: 6002, is_seen: 1 },
+      ]);
+
+      // Viewing an unread thread updates the local cache and calls the server
+      const ok = await runtime.runPromise(sendThreadViewed(6001));
+      expect(ok).toBe(true);
+      expect(viewedIds).toEqual([6001]);
+
+      const afterViewRow = sqliteDb
+        .prepare("SELECT is_seen FROM threads WHERE id = 6001")
+        .get() as { is_seen: number };
+      expect(afterViewRow.is_seen).toBe(1);
+
+      const cachedDetail = await runtime.runPromise(
+        ThreadStore.use((store) => store.getCachedThreadDetail(42, 1)),
+      );
+      expect(cachedDetail?.thread.is_seen).toBe(true);
+
+      // Server remains authoritative on subsequent sync (e.g. marked unread elsewhere)
+      await runtime.runPromise(
+        ThreadStore.use((store) =>
+          store.upsertThreads(42, [
+            makeApiThread(42, 6001, 1, { is_seen: false }),
+            makeApiThread(42, 6002, 2, { is_seen: true }),
+          ]),
+        ),
+      );
+
+      const syncedRows = sqliteDb
+        .prepare("SELECT id, is_seen FROM threads ORDER BY id ASC")
+        .all() as Array<{ id: number; is_seen: number }>;
+      expect(syncedRows).toEqual([
+        { id: 6001, is_seen: 0 },
+        { id: 6002, is_seen: 1 },
+      ]);
     } finally {
       await runtime.dispose();
       sqliteDb.close();

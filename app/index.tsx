@@ -244,6 +244,7 @@ export default function Index() {
           viewCount={thread.viewCount}
           voteCount={thread.voteCount}
           largerCards={largerCards}
+          isSeen={thread.isSeen}
           onPress={() =>
             router.navigate(`/courses/${thread.courseId}/${thread.number}`)
           }

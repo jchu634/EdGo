@@ -89,6 +89,11 @@ export interface ThreadStoreShape {
     options?: { readonly sessionEpoch?: number },
   ) => Effect.Effect<boolean, DbError>;
 
+  readonly markThreadSeen: (
+    threadId: number,
+    options?: { readonly sessionEpoch?: number },
+  ) => Effect.Effect<boolean, DbError>;
+
   readonly getCachedThreadDetail: (
     courseId: number,
     threadNumber: number,
@@ -162,6 +167,7 @@ function toDbThread(courseId: number, t: ApiThreadUser): NewThread {
     updatedAt: t.updated_at ?? null,
     isStarred: t.is_starred,
     isVoted: (t.vote ?? 0) === 1,
+    isSeen: t.is_seen,
     isHidden: false,
   };
 }
@@ -191,6 +197,7 @@ const upsertConflict = {
     updatedAt: sql`excluded.updated_at`,
     isStarred: sql`excluded.is_starred`,
     isVoted: sql`excluded.is_voted`,
+    isSeen: sql`excluded.is_seen`,
     isHidden: sql`excluded.is_hidden`,
   },
 } as const;
@@ -602,6 +609,30 @@ export function makeThreadStoreLayer(db: Db) {
         );
       };
 
+      const markThreadSeen: ThreadStoreShape["markThreadSeen"] = (
+        threadId,
+        options,
+      ) => {
+        const expectedEpoch =
+          options?.sessionEpoch ?? session.getSessionEpochSync();
+        return writeSemaphore.withPermit(
+          Effect.gen(function* () {
+            if (!isEpochCurrent(expectedEpoch)) return false;
+            yield* dbTry("Failed to mark thread seen in DB", async () => {
+              await db
+                .update(threadsTable)
+                .set({ isSeen: true })
+                .where(eq(threadsTable.id, threadId));
+              await patchCachedThreadDetailJson(db, threadId, (detail) => ({
+                ...detail,
+                is_seen: true,
+              }));
+            });
+            return true;
+          }),
+        );
+      };
+
       const getCachedThreadDetail: ThreadStoreShape["getCachedThreadDetail"] = (
         courseId,
         threadNumber,
@@ -705,6 +736,7 @@ export function makeThreadStoreLayer(db: Db) {
         updateThreadStar,
         updateThreadVote,
         updateCommentVote,
+        markThreadSeen,
         getCachedThreadDetail,
         upsertThreadDetail,
         getExistingThreadIds,

@@ -24,7 +24,18 @@ export function fetchThreadDetail(courseId: number, threadNumber: number) {
 }
 
 export function sendThreadViewed(threadId: number) {
-  return EdApiClient.use((api) => api.markThreadViewed(threadId));
+  return Effect.gen(function* () {
+    const session = yield* SessionService;
+    const store = yield* ThreadStore;
+    const api = yield* EdApiClient;
+
+    const sessionEpoch = yield* session.getSessionEpoch();
+    yield* store
+      .markThreadSeen(threadId, { sessionEpoch })
+      .pipe(Effect.catch(() => Effect.succeed(false)));
+
+    return yield* api.markThreadViewed(threadId);
+  });
 }
 
 export function starThread(threadId: number) {

@@ -79,13 +79,22 @@ export default function SearchModal({ courseId, onClose }: SearchModalProps) {
   }
 
   function renderThread({ item }: { item: ThreadUser }) {
+    const isRead = item.isSeen;
     return (
       <Pressable
         onPress={() => handlePressThread(item)}
-        className="border-b border-neutral-100 px-4 py-3 active:bg-neutral-50 dark:border-neutral-800 dark:active:bg-neutral-800"
+        className={
+          isRead
+            ? "border-b border-neutral-100 bg-neutral-100/70 px-4 py-3 active:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900 dark:active:bg-neutral-800"
+            : "border-b border-neutral-100 bg-white px-4 py-3 active:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-800/50 dark:active:bg-neutral-800"
+        }
       >
         <Text
-          className="font-display text-sm text-neutral-800 dark:text-slate-100"
+          className={
+            isRead
+              ? "font-display text-sm text-neutral-600 dark:text-neutral-400"
+              : "font-display-bold text-sm text-neutral-900 dark:text-slate-100"
+          }
           numberOfLines={1}
         >
           {item.title}

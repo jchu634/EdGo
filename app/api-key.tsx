@@ -584,6 +584,7 @@ export default function OnboardingScreen() {
                     viewCount={84}
                     voteCount={9}
                     largerCards={largerCards}
+                    isSeen={false}
                   />
                   <RecentThreadCard
                     title="Lecture 8 notes and practice problems"
@@ -593,6 +594,7 @@ export default function OnboardingScreen() {
                     viewCount={51}
                     voteCount={6}
                     largerCards={largerCards}
+                    isSeen={true}
                   />
                 </View>
               </View>

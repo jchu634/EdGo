@@ -114,11 +114,17 @@ export function useThreadDetail(
     [],
   );
 
-  const threadId = data?.thread.id ?? null;
+  const matchingThreadRow =
+    threadRow &&
+    threadRow.courseId === courseId &&
+    threadRow.number === threadNumber
+      ? threadRow
+      : undefined;
+  const threadId = data?.thread.id ?? matchingThreadRow?.id ?? null;
   useEffect(() => {
-    if (!sendViewed || threadId === null || isHidden) return;
+    if (!sendViewed || !rowLoaded || threadId === null || isHidden) return;
     runtime.runFork(sendThreadViewed(threadId).pipe(Effect.ignore));
-  }, [runtime, threadId, sendViewed, isHidden]);
+  }, [runtime, threadId, sendViewed, rowLoaded, isHidden]);
 
   return {
     thread: data?.thread ?? null,
