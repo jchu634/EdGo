@@ -1,15 +1,14 @@
 import { render } from "@testing-library/react-native";
-import type React from "react";
+import MarkdownContent from "@/src/components/MarkdownContent";
 import {
   edXmlToMarkdown,
   edXmlToPlaintext,
-  extractWebSnippetData,
   hasMeaningfulContent,
   isValidEdXml,
   markdownToEdXml,
-  parseEdXmlToAst,
-} from "@/src/lib/edDocument";
-import { renderXmlNode } from "@/src/lib/renderXML";
+} from "@/src/lib/document/markdownToXml";
+import { extractWebSnippetData } from "@/src/lib/document/xmlAst";
+import { parseXml } from "@/src/lib/document/xmlParser";
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn() }),
@@ -197,17 +196,17 @@ describe("edDocument", () => {
     expect(backToMd).toMatch(/\|\|Whole line spoiler\|\|/);
   });
 
-  test("parseEdXmlToAst output renders cleanly with renderXmlNode via EnrichedMarkdownText", async () => {
+  test("parseXml output renders cleanly with MarkdownContent via EnrichedMarkdownText", async () => {
     const xml = markdownToEdXml(
       "## Preview Title\n\nCheck **this** and `inline()`.\n\n> [!NOTE]\n> Callout text",
     );
-    const ast = parseEdXmlToAst(xml);
+    const ast = parseXml(xml);
     expect(ast).not.toBeNull();
     expect(ast?.tag).toBe("document");
     if (!ast) return;
 
     const screen = await render(
-      renderXmlNode(ast, "preview", 1, { courseId: 42 }) as React.ReactElement,
+      <MarkdownContent node={ast} context={{ courseId: 42 }} />,
     );
     const tree = screen.toJSON() as {
       type: string;
@@ -287,7 +286,7 @@ describe("edDocument", () => {
       /<snippet language="py" runnable="true" line-numbers="true"><snippet-file id="code">def test\(\):/,
     );
 
-    const ast = parseEdXmlToAst(roundTripped);
+    const ast = parseXml(roundTripped);
     const wsNode = ast?.children?.find(
       (c) => c.type === "element" && c.tag === "web-snippet",
     );

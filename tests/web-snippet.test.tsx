@@ -44,7 +44,7 @@ jest.mock("@/src/providers/modalProvider", () => ({
 
 import MarkdownContent from "@/src/components/MarkdownContent";
 import WebSnippetEditorBlock from "@/src/components/WebSnippetEditorBlock";
-import type { XmlElementNode } from "@/src/lib/renderXML";
+import type { XmlElementNode } from "@/src/lib/document/xmlAst";
 import {
   buildWebSnippetHostHtml,
   buildWebSnippetInnerHtml,

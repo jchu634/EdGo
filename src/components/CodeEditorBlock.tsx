@@ -11,7 +11,7 @@ import { isLangRunnable } from "@/src/lib/codeRunner";
 import {
   getCodeLanguageLabel,
   normalizeCodeLanguage,
-} from "@/src/lib/editorBlocks";
+} from "@/src/lib/document/registries";
 
 export interface CodeEditorBlockProps {
   inputRef?: React.Ref<React.ComponentRef<typeof TextInput>>;

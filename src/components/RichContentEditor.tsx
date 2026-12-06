@@ -64,30 +64,37 @@ import WebSnippetComponent from "@/src/components/WebSnippetComponent";
 import WebSnippetEditorBlock from "@/src/components/WebSnippetEditorBlock";
 import { isLangRunnable } from "@/src/lib/codeRunner";
 import {
-  type EdCalloutType,
-  markdownToEdXml,
-  parseEdXmlToAst,
-} from "@/src/lib/edDocument";
-import {
-  CALLOUT_LABELS,
-  CODE_LANGUAGE_OPTIONS,
   createBlockId,
   type EditorBlock,
+  editorBlocksToXmlAst,
   isLikelyBrokenLatex,
-  normalizeCodeLanguage,
   parseMarkdownToEditorBlocks,
   sanitizeUrl,
   sanitizeVideoUrl,
   serializeEditorBlocksToMarkdown,
-} from "@/src/lib/editorBlocks";
+} from "@/src/lib/document/editorBlocks";
+import {
+  CALLOUT_LABELS,
+  CALLOUT_REGISTRY,
+  CALLOUT_TYPES,
+  type CalloutIconKey,
+  CODE_LANGUAGE_OPTIONS,
+  type EdCalloutType,
+  getCalloutSpec,
+  normalizeCodeLanguage,
+} from "@/src/lib/document/registries";
+import {
+  findFirstElement,
+  type XmlElementNode,
+} from "@/src/lib/document/xmlAst";
+import { parseXml } from "@/src/lib/document/xmlParser";
+import { formatLatexForMarkdown } from "@/src/lib/document/xmlToMarkdown";
 import {
   ED_FONTS,
   getMarkdownPalette,
   getReaderMarkdownStyle,
   READER_MD4C_FLAGS,
 } from "@/src/lib/markdownTheme";
-import { formatLatexForMarkdown } from "@/src/lib/readerMarkdown";
-import type { XmlElementNode } from "@/src/lib/renderXML";
 
 const QUICK_MATH_SNIPPETS: { label: string; insert: string }[] = [
   { label: "a/b", insert: "\\frac{}{}" },
@@ -526,28 +533,23 @@ interface LangModalState {
   query: string;
 }
 
-const CALLOUT_DROPDOWN_OPTIONS: InlineDropdownOption<EdCalloutType>[] = [
-  {
-    value: "info",
-    label: CALLOUT_LABELS.info,
-    icon: () => <InfoIcon size={15} color="#2563eb" weight="bold" />,
-  },
-  {
-    value: "warning",
-    label: CALLOUT_LABELS.warning,
-    icon: () => <WarningIcon size={15} color="#d97706" weight="bold" />,
-  },
-  {
-    value: "success",
-    label: CALLOUT_LABELS.success,
-    icon: () => <CheckCircleIcon size={15} color="#059669" weight="bold" />,
-  },
-  {
-    value: "error",
-    label: CALLOUT_LABELS.error,
-    icon: () => <WarningOctagonIcon size={15} color="#dc2626" weight="bold" />,
-  },
-];
+const CALLOUT_ICONS: Record<CalloutIconKey, typeof InfoIcon> = {
+  info: InfoIcon,
+  warning: WarningIcon,
+  "check-circle": CheckCircleIcon,
+  "warning-octagon": WarningOctagonIcon,
+};
+
+const CALLOUT_DROPDOWN_OPTIONS: InlineDropdownOption<EdCalloutType>[] =
+  CALLOUT_TYPES.map((type) => {
+    const spec = CALLOUT_REGISTRY[type];
+    const IconComp = CALLOUT_ICONS[spec.icon];
+    return {
+      value: type,
+      label: spec.label,
+      icon: () => <IconComp size={15} color={spec.accentColor} weight="bold" />,
+    };
+  });
 
 // Cache LaTeX expressions that RaTeX failed to parse so returning to a broken
 // expression never flashes EnrichedMarkdownText's `$$...$$` fallback text
@@ -629,54 +631,17 @@ function LatexPreview({
 }
 
 function getCalloutVisuals(calloutType: EdCalloutType) {
-  switch (calloutType) {
-    case "success":
-      return {
-        containerClass: "bg-emerald-50 dark:bg-emerald-950",
-        edgeClass: "bg-emerald-600 dark:bg-emerald-500",
-        badgeClass: "bg-emerald-600 dark:bg-emerald-500",
-        Icon: CheckCircleIcon,
-      };
-    case "warning":
-      return {
-        containerClass: "bg-amber-50 dark:bg-amber-950",
-        edgeClass: "bg-amber-600 dark:bg-amber-500",
-        badgeClass: "bg-amber-600 dark:bg-amber-500",
-        Icon: WarningIcon,
-      };
-    case "error":
-      return {
-        containerClass: "bg-red-50 dark:bg-red-950",
-        edgeClass: "bg-red-600 dark:bg-red-500",
-        badgeClass: "bg-red-600 dark:bg-red-500",
-        Icon: WarningOctagonIcon,
-      };
-    default:
-      return {
-        containerClass: "bg-blue-50 dark:bg-blue-950",
-        edgeClass: "bg-blue-600 dark:bg-blue-500",
-        badgeClass: "bg-blue-600 dark:bg-blue-500",
-        Icon: InfoIcon,
-      };
-  }
-}
-
-function findFirstElementByTag(
-  node: XmlElementNode,
-  tag: string,
-): XmlElementNode | null {
-  if (node.tag === tag) return node;
-  for (const child of node.children) {
-    if (child.type === "element") {
-      const found = findFirstElementByTag(child, tag);
-      if (found) return found;
-    }
-  }
-  return null;
+  const spec = getCalloutSpec(calloutType);
+  return {
+    containerClass: spec.containerClass,
+    edgeClass: spec.edgeClass,
+    badgeClass: spec.badgeClass,
+    Icon: CALLOUT_ICONS[spec.icon],
+  };
 }
 
 function PreservedAttachmentPreview({ rawXml }: { rawXml: string }) {
-  const ast = useMemo(() => parseEdXmlToAst(rawXml), [rawXml]);
+  const ast = useMemo(() => parseXml(rawXml), [rawXml]);
   const mediaNode = useMemo(() => {
     if (!ast) return null;
     if (ast.tag === "document") {
@@ -696,7 +661,7 @@ function PreservedAttachmentPreview({ rawXml }: { rawXml: string }) {
     );
   }
 
-  const imgNode = findFirstElementByTag(mediaNode, "image");
+  const imgNode = findFirstElement(mediaNode, "image");
   if (imgNode?.attrs.src) {
     const w = Number(imgNode.attrs.width);
     const h = Number(imgNode.attrs.height);
@@ -705,17 +670,17 @@ function PreservedAttachmentPreview({ rawXml }: { rawXml: string }) {
     return <ContentImage uri={imgNode.attrs.src} aspectRatio={ratio} />;
   }
 
-  const fileNode = findFirstElementByTag(mediaNode, "file");
+  const fileNode = findFirstElement(mediaNode, "file");
   if (fileNode) {
     return <FileComponent node={fileNode} />;
   }
 
-  const videoNode = findFirstElementByTag(mediaNode, "video");
+  const videoNode = findFirstElement(mediaNode, "video");
   if (videoNode) {
     return <VideoComponent node={videoNode} />;
   }
 
-  const webSnippetNode = findFirstElementByTag(mediaNode, "web-snippet");
+  const webSnippetNode = findFirstElement(mediaNode, "web-snippet");
   if (webSnippetNode) {
     return <WebSnippetComponent node={webSnippetNode} />;
   }
@@ -1020,16 +985,14 @@ export default function RichContentEditor({
     setSyncVersion((v) => v + 1);
   }, [activeViewMode, reportFormats]);
 
-  const deferredValue = useDeferredValue(value);
-  const previewMarkdown = isSplitView ? deferredValue : value;
+  const deferredSplitBlocks = useDeferredValue(isSplitView ? blocks : null);
+  const previewBlocks = isSplitView ? (deferredSplitBlocks ?? blocks) : blocks;
 
   const previewAst = useMemo(() => {
     if (!showPreviewPane) return null;
-    const trimmed = previewMarkdown.trim();
-    if (!trimmed) return null;
-    const xml = markdownToEdXml(previewMarkdown);
-    return parseEdXmlToAst(xml);
-  }, [showPreviewPane, previewMarkdown]);
+    const ast = editorBlocksToXmlAst(previewBlocks);
+    return ast.children.length > 0 ? ast : null;
+  }, [showPreviewPane, previewBlocks]);
 
   const focusBlockById = useCallback((targetId: string) => {
     const rawInst = rawRefs.current.get(targetId);

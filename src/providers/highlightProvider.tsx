@@ -17,6 +17,7 @@ import {
   createNativeEngine,
   isNativeEngineAvailable,
 } from "react-native-shiki-engine";
+import { getShikiLanguage } from "@/src/lib/document/registries";
 
 export type HighlightTheme = "github-light" | "github-dark";
 
@@ -99,66 +100,8 @@ const SHIKI_LANG_MODULES: Record<
   yaml: () => import("@shikijs/langs/yaml"),
 };
 
-const LANG_TO_SHIKI: Record<string, string> = {
-  // Assembly
-  x86: "asm",
-  aarch64: "asm",
-  mips: "mipsasm",
-  adb: "ada",
-  sh: "shellscript",
-  // C-family
-  c: "c",
-  cc: "cpp",
-  cs: "csharp",
-  css: "css",
-  html: "html",
-  dart: "dart",
-  f95: "fortran-free-form",
-  go: "go",
-  hs: "haskell",
-  java: "java",
-  kt: "kotlin",
-  scala: "scala",
-  js: "javascript",
-  jsweb: "javascript",
-  jsx: "jsx",
-  ts: "typescript",
-  json: "json",
-  jl: "julia",
-  tex: "latex",
-  lisp: "common-lisp",
-  lua: "lua",
-  // SQL (no per-dialect grammar available; fall back to generic sql)
-  mysql: "sql",
-  sql: "sql",
-  sqlite: "sql",
-  nim: "nim",
-  ml: "ocaml",
-  m: "matlab",
-  php: "php",
-  pro: "prolog",
-  // Python (sage is Python-based)
-  py: "python",
-  sage: "python",
-  r: "r",
-  rkt: "racket",
-  rb: "ruby",
-  rs: "rust",
-  svelte: "svelte",
-  swift: "swift",
-  v: "verilog",
-  vue: "vue",
-  vb: "vb",
-  yaml: "yaml",
-  // Plain text / no shiki grammar available
-  txt: "text",
-  karel: "text",
-  arr: "text",
-  dl: "text",
-};
-
 function resolveShikiLang(lang: string): string {
-  return LANG_TO_SHIKI[lang] ?? lang;
+  return getShikiLanguage(lang);
 }
 
 // Module-level singleton.

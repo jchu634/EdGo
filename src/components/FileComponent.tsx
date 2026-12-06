@@ -1,7 +1,7 @@
 import { Text, View } from "react-native";
 
 import LinkText from "@/src/components/LinkText";
-import type { XmlElementNode } from "@/src/lib/renderXML";
+import type { XmlElementNode } from "@/src/lib/document/xmlAst";
 
 interface FileComponentProps {
   node: XmlElementNode;

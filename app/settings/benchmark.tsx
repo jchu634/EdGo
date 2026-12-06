@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { parseXml } from "react-native-turboxml";
 import MarkdownContent from "@/src/components/MarkdownContent";
 import {
   buildMediumThreadFixture,
@@ -8,13 +7,15 @@ import {
   buildSmallPostFixture,
   type SyntheticThreadFixture,
 } from "@/src/lib/baselineFixtures";
-import { edXmlToMarkdown, parseEdXmlToAst } from "@/src/lib/edDocument";
-import { parseMarkdownToEditorBlocks } from "@/src/lib/editorBlocks";
 import {
-  edXmlNodeToReaderMarkdown,
-  splitDocumentAroundSpoilers,
-} from "@/src/lib/readerMarkdown";
-import type { XmlElementNode } from "@/src/lib/renderXML";
+  editorBlocksToXmlAst,
+  parseMarkdownToEditorBlocks,
+} from "@/src/lib/document/editorBlocks";
+import { edXmlToMarkdown } from "@/src/lib/document/markdownToXml";
+import { splitDocumentIntoReaderChunks } from "@/src/lib/document/readerChunks";
+import type { XmlElementNode } from "@/src/lib/document/xmlAst";
+import { parseXml } from "@/src/lib/document/xmlParser";
+import { edXmlNodeToReaderMarkdown } from "@/src/lib/document/xmlToMarkdown";
 
 interface FixtureTiming {
   id: string;
@@ -22,7 +23,6 @@ interface FixtureTiming {
   totalBytes: number;
   jsParseMedianMs: number;
   jsParseP95Ms: number;
-  turboXmlMedianMs: number | null;
   readerMdMedianMs: number;
   editorRoundTripMs: number;
   editorBlockCount: number;
@@ -66,9 +66,9 @@ async function benchmarkFixture(
 
   // Warmup pure-JS path
   for (const xml of allXmls) {
-    const ast = parseEdXmlToAst(xml);
+    const ast = parseXml(xml);
     if (ast) {
-      splitDocumentAroundSpoilers(ast);
+      splitDocumentIntoReaderChunks(ast);
       edXmlNodeToReaderMarkdown(ast, { courseId: 101, maxThreadNumber: 500 });
     }
   }
@@ -81,12 +81,12 @@ async function benchmarkFixture(
     const t0 = nowMs();
     const asts: XmlElementNode[] = [];
     for (const xml of allXmls) {
-      const ast = parseEdXmlToAst(xml);
+      const ast = parseXml(xml);
       if (ast) asts.push(ast);
     }
     const t1 = nowMs();
     for (const ast of asts) {
-      splitDocumentAroundSpoilers(ast);
+      splitDocumentIntoReaderChunks(ast);
       edXmlNodeToReaderMarkdown(ast, { courseId: 101, maxThreadNumber: 500 });
     }
     const t2 = nowMs();
@@ -95,25 +95,10 @@ async function benchmarkFixture(
     lastAsts = asts;
   }
 
-  // Compare against native react-native-turboxml parseXml (async native bridge)
-  let turboXmlMedianMs: number | null = null;
-  try {
-    await Promise.all(allXmls.map((xml) => parseXml(xml))); // warmup
-    const turboRuns: number[] = [];
-    const turboIterations = Math.min(iterations, 5);
-    for (let i = 0; i < turboIterations; i++) {
-      const t0 = nowMs();
-      await Promise.all(allXmls.map((xml) => parseXml(xml)));
-      turboRuns.push(nowMs() - t0);
-    }
-    turboXmlMedianMs = median(turboRuns);
-  } catch (err) {
-    console.warn("[EDGO_BASELINE] turboxml benchmark failed:", err);
-  }
-
   const tEd0 = nowMs();
   const editorMd = edXmlToMarkdown(fixture.threadXml);
   const blocks = parseMarkdownToEditorBlocks(editorMd);
+  editorBlocksToXmlAst(blocks);
   const editorRoundTripMs = Number((nowMs() - tEd0).toFixed(2));
 
   return {
@@ -123,7 +108,6 @@ async function benchmarkFixture(
       totalBytes: fixture.totalBytes,
       jsParseMedianMs: median(jsParseRuns),
       jsParseP95Ms: percentile(jsParseRuns, 95),
-      turboXmlMedianMs,
       readerMdMedianMs: median(readerRuns),
       editorRoundTripMs,
       editorBlockCount: blocks.length,
@@ -222,8 +206,7 @@ export default function BenchmarkScreen() {
               {t.id} ({t.docs} docs, {t.totalBytes} B)
             </Text>
             <Text className="text-xs text-gray-600 dark:text-neutral-300">
-              JS parse: {t.jsParseMedianMs} ms (p95 {t.jsParseP95Ms} ms) |
-              turboxml: {t.turboXmlMedianMs ?? "n/a"} ms
+              XML parse: {t.jsParseMedianMs} ms (p95 {t.jsParseP95Ms} ms)
             </Text>
             <Text className="text-xs text-gray-600 dark:text-neutral-300">
               Reader MD: {t.readerMdMedianMs} ms | Editor round-trip:{" "}

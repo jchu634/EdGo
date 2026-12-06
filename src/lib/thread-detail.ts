@@ -1,10 +1,10 @@
 import { Effect, type Schema } from "effect";
-import { parseXml } from "react-native-turboxml";
+import type { XmlNode } from "@/src/lib/document/xmlAst";
+import { parseXml } from "@/src/lib/document/xmlParser";
 import { EdApiClient } from "@/src/lib/effect/edApiClient";
 import type { DbError, EdApiFailure } from "@/src/lib/effect/errors";
 import { SessionService } from "@/src/lib/effect/session";
 import { ThreadStore } from "@/src/lib/effect/threadStore";
-import { isXmlNode, type XmlNode } from "@/src/lib/renderXML";
 import type { ThreadDetailResponse } from "@/src/lib/schema";
 import {
   getCachedParsedXmlMap,
@@ -66,35 +66,17 @@ function collectXmlTargets(
   return targets;
 }
 
-async function parseXmlString(xmlString: string): Promise<XmlNode | null> {
-  try {
-    const result = await parseXml(xmlString);
-    if (isXmlNode(result)) return result as XmlNode;
-    const doc = (result as Record<string, unknown>)?.document;
-    if (doc && isXmlNode(doc)) return doc as XmlNode;
-    return null;
-  } catch (e) {
-    console.warn("[XML] Failed to parse:", e);
-    return null;
-  }
-}
-
-async function parseThreadXmlMap(
+function parseThreadXmlMap(
   thread: ThreadDetail,
   courseId: number,
   threadNumber: number,
-): Promise<Map<string, XmlNode>> {
+): Map<string, XmlNode> {
   const targets = collectXmlTargets(thread);
   const parsedXmlMap = new Map<string, XmlNode>();
-  const results = await Promise.all(
-    targets.map(async (target) => ({
-      key: target.key,
-      node: await parseXmlString(target.content),
-    })),
-  );
-  for (const entry of results) {
-    if (entry.node) {
-      parsedXmlMap.set(entry.key, entry.node);
+  for (const target of targets) {
+    const node = parseXml(target.content);
+    if (node) {
+      parsedXmlMap.set(target.key, node);
     }
   }
   setCachedParsedXmlMap(courseId, threadNumber, parsedXmlMap);
@@ -112,9 +94,7 @@ export function readCachedThreadDetailData(
 
     const parsedXmlMap =
       getCachedParsedXmlMap(courseId, threadNumber) ??
-      (yield* Effect.promise(() =>
-        parseThreadXmlMap(cached.thread, courseId, threadNumber),
-      ));
+      parseThreadXmlMap(cached.thread, courseId, threadNumber);
 
     return {
       thread: cached.thread,
@@ -152,8 +132,10 @@ export function loadFreshThreadDetailData(
         Effect.catch(() => Effect.void),
       );
 
-    const parsedXmlMap = yield* Effect.promise(() =>
-      parseThreadXmlMap(response.thread, courseId, threadNumber),
+    const parsedXmlMap = parseThreadXmlMap(
+      response.thread,
+      courseId,
+      threadNumber,
     );
 
     return {

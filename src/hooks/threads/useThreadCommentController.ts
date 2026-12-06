@@ -5,7 +5,7 @@ import type {
   CommentType,
 } from "@/src/components/ThreadComments";
 import { useThreadDrafts } from "@/src/hooks/useDrafts";
-import { parseEdXmlToAst } from "@/src/lib/edDocument";
+import { parseXml } from "@/src/lib/document/xmlParser";
 import { useAppRuntime } from "@/src/lib/effect/runtime";
 import {
   applyCommentEditToDetail,
@@ -136,7 +136,7 @@ export function useThreadCommentController({
     (updated: PostThreadResponseThreadT) => {
       if (!thread) return;
       const mergedDetail = applyThreadEditToDetail(thread, updated);
-      const parsedMain = parseEdXmlToAst(updated.content);
+      const parsedMain = parseXml(updated.content);
 
       runtime
         .runPromise(
@@ -184,7 +184,7 @@ export function useThreadCommentController({
           ? insertCommentIntoDetail(thread, comment)
           : applyCommentEditToDetail(thread, comment);
       const xmlKey = `comment-${comment.id}`;
-      const parsedComment = parseEdXmlToAst(comment.content);
+      const parsedComment = parseXml(comment.content);
 
       runtime
         .runPromise(

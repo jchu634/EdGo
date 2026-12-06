@@ -1,7 +1,7 @@
 import { Duration, Effect, Schedule, type Schema } from "effect";
-
+import { edXmlToPlaintext } from "@/src/lib/document/markdownToXml";
+import { parseXml } from "@/src/lib/document/xmlParser";
 import { type Draft, deleteDraft, saveDraft } from "@/src/lib/drafts";
-import { edXmlToPlaintext, parseEdXmlToAst } from "@/src/lib/edDocument";
 import {
   buildEditCommentPayload,
   buildEditThreadPayload,
@@ -481,7 +481,7 @@ export function persistUpdatedThreadDetailCache(
     });
 
     for (const update of xmlUpdates) {
-      const ast = parseEdXmlToAst(update.content);
+      const ast = parseXml(update.content);
       if (ast) {
         cacheParsedXml(courseId, threadNumber, update.key, ast);
       }

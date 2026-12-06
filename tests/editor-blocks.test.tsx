@@ -148,7 +148,7 @@ import {
   parseMarkdownToEditorBlocks,
   sanitizeVideoUrl,
   serializeEditorBlocksToMarkdown,
-} from "@/src/lib/editorBlocks";
+} from "@/src/lib/document/editorBlocks";
 import {
   ED_FONTS,
   getEditorMarkdownStyle,

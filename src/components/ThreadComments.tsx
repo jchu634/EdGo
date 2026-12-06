@@ -17,7 +17,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import MarkdownContent from "@/src/components/MarkdownContent";
-import type { XmlNode } from "@/src/lib/renderXML";
+import type { XmlNode } from "@/src/lib/document/xmlAst";
 import type { EdComment as CommentSchema } from "@/src/lib/schema";
 import { settings } from "@/src/lib/storage";
 

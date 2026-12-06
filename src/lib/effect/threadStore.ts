@@ -5,7 +5,7 @@ import {
   threadDetailsTable,
   threadsTable,
 } from "@/src/db/schema";
-import { edXmlToPlaintext } from "@/src/lib/edDocument";
+import { edXmlToPlaintext } from "@/src/lib/document/markdownToXml";
 import { DbError } from "@/src/lib/effect/errors";
 import { SessionService } from "@/src/lib/effect/session";
 import {

@@ -4,7 +4,10 @@ import type {
   MarkdownTextInputStyle,
   Md4cFlags,
 } from "react-native-enriched-markdown";
-import type { EdCalloutType } from "@/src/lib/edDocument";
+import {
+  CALLOUT_REGISTRY,
+  type EdCalloutType,
+} from "@/src/lib/document/registries";
 
 export const ED_FONTS = {
   display: "Rokkitt_400Regular",
@@ -314,16 +317,31 @@ const CALLOUT_READER_STYLES: Record<
   Record<EdCalloutType, MarkdownStyle>
 > = {
   light: {
-    info: buildReaderStyle(LIGHT_PALETTE, "#172554"),
-    warning: buildReaderStyle(LIGHT_PALETTE, "#451a03"),
-    success: buildReaderStyle(LIGHT_PALETTE, "#022c22"),
-    error: buildReaderStyle(LIGHT_PALETTE, "#450a0a"),
+    info: buildReaderStyle(LIGHT_PALETTE, CALLOUT_REGISTRY.info.lightTextColor),
+    warning: buildReaderStyle(
+      LIGHT_PALETTE,
+      CALLOUT_REGISTRY.warning.lightTextColor,
+    ),
+    success: buildReaderStyle(
+      LIGHT_PALETTE,
+      CALLOUT_REGISTRY.success.lightTextColor,
+    ),
+    error: buildReaderStyle(
+      LIGHT_PALETTE,
+      CALLOUT_REGISTRY.error.lightTextColor,
+    ),
   },
   dark: {
-    info: buildReaderStyle(DARK_PALETTE, "#eff6ff"),
-    warning: buildReaderStyle(DARK_PALETTE, "#fffbeb"),
-    success: buildReaderStyle(DARK_PALETTE, "#ecfdf5"),
-    error: buildReaderStyle(DARK_PALETTE, "#fef2f2"),
+    info: buildReaderStyle(DARK_PALETTE, CALLOUT_REGISTRY.info.darkTextColor),
+    warning: buildReaderStyle(
+      DARK_PALETTE,
+      CALLOUT_REGISTRY.warning.darkTextColor,
+    ),
+    success: buildReaderStyle(
+      DARK_PALETTE,
+      CALLOUT_REGISTRY.success.darkTextColor,
+    ),
+    error: buildReaderStyle(DARK_PALETTE, CALLOUT_REGISTRY.error.darkTextColor),
   },
 };
 

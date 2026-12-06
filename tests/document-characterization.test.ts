@@ -1,4 +1,21 @@
 import {
+  editorBlocksToXmlAst,
+  parseMarkdownToEditorBlocks,
+  serializeEditorBlocksToMarkdown,
+} from "@/src/lib/document/editorBlocks";
+import {
+  edXmlToMarkdown,
+  edXmlToPlaintext,
+  markdownToEdXml,
+} from "@/src/lib/document/markdownToXml";
+import {
+  needsGfmFlavor,
+  splitDocumentIntoReaderChunks,
+} from "@/src/lib/document/readerChunks";
+import { serializeXmlNode } from "@/src/lib/document/xmlAst";
+import { parseXml } from "@/src/lib/document/xmlParser";
+import { edXmlNodeToReaderMarkdown } from "@/src/lib/document/xmlToMarkdown";
+import {
   clearAllDrafts,
   type Draft,
   type EditCommentDraft,
@@ -14,21 +31,6 @@ import {
   saveDraft,
   setDraftsStoreForTesting,
 } from "@/src/lib/drafts";
-import {
-  edXmlToMarkdown,
-  edXmlToPlaintext,
-  markdownToEdXml,
-  parseEdXmlToAst,
-} from "@/src/lib/edDocument";
-import {
-  parseMarkdownToEditorBlocks,
-  serializeEditorBlocksToMarkdown,
-} from "@/src/lib/editorBlocks";
-import {
-  edXmlNodeToReaderMarkdown,
-  needsGfmFlavor,
-  splitDocumentAroundSpoilers,
-} from "@/src/lib/readerMarkdown";
 import {
   buildMediumThreadFixture,
   buildMegathreadFixture,
@@ -71,15 +73,21 @@ describe("Transition 6 characterization: golden Ed XML fixtures", () => {
     const editorOutputs: Record<string, string> = {};
     const chunkSummaries: Record<string, string[]> = {};
 
+    const astsById: Record<
+      string,
+      NonNullable<ReturnType<typeof parseXml>>
+    > = {};
+
     for (const fixture of GOLDEN_ED_XML_CASES) {
-      const ast = parseEdXmlToAst(fixture.xml);
+      const ast = parseXml(fixture.xml);
       expect(ast).not.toBeNull();
       if (!ast) continue;
+      astsById[fixture.id] = ast;
 
       const readerMd = edXmlNodeToReaderMarkdown(ast, fixture.context);
       readerOutputs[fixture.id] = readerMd;
 
-      const chunks = splitDocumentAroundSpoilers(ast);
+      const chunks = splitDocumentIntoReaderChunks(ast);
       chunkSummaries[fixture.id] = chunks.map((c) => c.kind);
 
       const editorMd = edXmlToMarkdown(fixture.xml);
@@ -94,10 +102,13 @@ describe("Transition 6 characterization: golden Ed XML fixtures", () => {
         ),
       ).toBe(reserializedMd);
 
-      // Editor Markdown -> XML -> AST remains valid XML with non-empty plaintext
+      // 1-hop editorBlocksToXmlAst matches full Markdown -> XML serialization
       const roundTrippedXml = markdownToEdXml(editorMd);
       expect(markdownToEdXml(reserializedMd)).toBe(roundTrippedXml);
-      const roundTrippedAst = parseEdXmlToAst(roundTrippedXml);
+      expect(serializeXmlNode(editorBlocksToXmlAst(blocks))).toBe(
+        roundTrippedXml,
+      );
+      const roundTrippedAst = parseXml(roundTrippedXml);
       expect(roundTrippedAst).not.toBeNull();
       expect(roundTrippedAst?.tag).toBe("document");
       expect(edXmlToPlaintext(roundTrippedXml).length).toBeGreaterThan(0);
@@ -118,15 +129,13 @@ describe("Transition 6 characterization: golden Ed XML fixtures", () => {
     expect(chunkSummaries["snippets-websnippet-media"]).toContain(
       "web-snippet",
     );
+    expect(chunkSummaries["snippets-websnippet-media"]).toContain("file");
+    expect(chunkSummaries["snippets-websnippet-media"]).toContain("video");
     expect(readerOutputs["snippets-websnippet-media"]).toContain("```py~rl\n");
     expect(readerOutputs["snippets-websnippet-media"]).toContain(
       "ed-img:800x400",
     );
-    expect(readerOutputs["snippets-websnippet-media"]).toContain("ed-file");
-    expect(readerOutputs["snippets-websnippet-media"]).toContain(
-      "ed-video:640x360",
-    );
-    expect(needsGfmFlavor(readerOutputs["table-and-display-math"])).toBe(true);
+    expect(needsGfmFlavor(astsById["table-and-display-math"])).toBe(true);
     expect(readerOutputs["table-and-display-math"]).toContain(
       "| Algorithm | Time | Space |",
     );
@@ -149,11 +158,11 @@ describe("Transition 6 characterization: golden Ed XML fixtures", () => {
     let spoilerChunks = 0;
 
     for (const xml of allDocs) {
-      const ast = parseEdXmlToAst(xml);
+      const ast = parseXml(xml);
       expect(ast).not.toBeNull();
       if (!ast) continue;
 
-      const chunks = splitDocumentAroundSpoilers(ast);
+      const chunks = splitDocumentIntoReaderChunks(ast);
       totalChunks += chunks.length;
       for (const c of chunks) {
         if (c.kind === "web-snippet") webSnippetChunks += 1;
@@ -166,7 +175,7 @@ describe("Transition 6 characterization: golden Ed XML fixtures", () => {
         maxThreadNumber: 500,
       });
       expect(readerMd.length).toBeGreaterThan(0);
-      expect(needsGfmFlavor(readerMd)).toBe(true);
+      expect(needsGfmFlavor(ast)).toBe(true);
     }
 
     expect(totalChunks).toBeGreaterThan(200);

@@ -1,7 +1,7 @@
 import { View } from "react-native";
 import { WebView } from "react-native-webview";
 
-import type { XmlElementNode } from "@/src/lib/renderXML";
+import type { XmlElementNode } from "@/src/lib/document/xmlAst";
 
 interface VideoComponentProps {
   node: XmlElementNode;

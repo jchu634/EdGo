@@ -8,11 +8,8 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { useUniwind } from "uniwind";
 import CodeRunOutput from "@/src/components/CodeRunOutput";
 import { useCodeRunner } from "@/src/hooks/useCodeRunner";
-import {
-  decodeFontStyle,
-  isLangRunnable,
-  LANG_TO_READABLE_LANG,
-} from "@/src/lib/codeRunner";
+import { decodeFontStyle, isLangRunnable } from "@/src/lib/codeRunner";
+import { getCodeLanguageLabel } from "@/src/lib/document/registries";
 import { useHighlighter } from "@/src/providers/highlightProvider";
 
 interface CodeBlockProps {
@@ -124,7 +121,7 @@ export default function CodeBlock({
         )}
       >
         <Text className="font-mono-bold text-sm text-gray-800 dark:text-gray-100">
-          {lang ? LANG_TO_READABLE_LANG[lang] : "Unknown Language"}
+          {lang ? getCodeLanguageLabel(lang) : "Unknown Language"}
         </Text>
         {canRun && (
           <Pressable

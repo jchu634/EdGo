@@ -49,13 +49,12 @@ jest.mock("@/src/providers/modalProvider", () => ({
 }));
 
 import MarkdownContent from "@/src/components/MarkdownContent";
-import { edXmlToMarkdown, parseEdXmlToAst } from "@/src/lib/edDocument";
-import { parseMarkdownToEditorBlocks } from "@/src/lib/editorBlocks";
-import {
-  edXmlNodeToReaderMarkdown,
-  splitDocumentAroundSpoilers,
-} from "@/src/lib/readerMarkdown";
-import type { XmlElementNode } from "@/src/lib/renderXML";
+import { parseMarkdownToEditorBlocks } from "@/src/lib/document/editorBlocks";
+import { edXmlToMarkdown } from "@/src/lib/document/markdownToXml";
+import { splitDocumentIntoReaderChunks } from "@/src/lib/document/readerChunks";
+import type { XmlElementNode } from "@/src/lib/document/xmlAst";
+import { parseXml } from "@/src/lib/document/xmlParser";
+import { edXmlNodeToReaderMarkdown } from "@/src/lib/document/xmlToMarkdown";
 import {
   buildMediumThreadFixture,
   buildMegathreadFixture,
@@ -75,9 +74,9 @@ function measureFixture(fixture: SyntheticThreadFixture, iterations: number) {
   const allXmls = [fixture.threadXml, ...fixture.commentXmls];
   // Warmup
   for (const xml of allXmls) {
-    const ast = parseEdXmlToAst(xml);
+    const ast = parseXml(xml);
     if (ast) {
-      splitDocumentAroundSpoilers(ast);
+      splitDocumentIntoReaderChunks(ast);
       edXmlNodeToReaderMarkdown(ast, { courseId: 101, maxThreadNumber: 500 });
     }
   }
@@ -90,12 +89,12 @@ function measureFixture(fixture: SyntheticThreadFixture, iterations: number) {
     const t0 = performance.now();
     const asts: XmlElementNode[] = [];
     for (const xml of allXmls) {
-      const ast = parseEdXmlToAst(xml);
+      const ast = parseXml(xml);
       if (ast) asts.push(ast);
     }
     const t1 = performance.now();
     for (const ast of asts) {
-      splitDocumentAroundSpoilers(ast);
+      splitDocumentIntoReaderChunks(ast);
       edXmlNodeToReaderMarkdown(ast, { courseId: 101, maxThreadNumber: 500 });
     }
     const t2 = performance.now();

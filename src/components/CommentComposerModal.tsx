@@ -43,6 +43,12 @@ import RichContentEditor, {
 } from "@/src/components/RichContentEditor";
 import type { CommentType } from "@/src/components/ThreadComments";
 import {
+  edXmlToMarkdown,
+  edXmlToPlaintext,
+  hasMeaningfulContent,
+  markdownToEdXml,
+} from "@/src/lib/document/markdownToXml";
+import {
   type CommentPostType,
   deleteDraft,
   type EditCommentDraft,
@@ -52,12 +58,6 @@ import {
   type NewCommentDraft,
   saveDraft,
 } from "@/src/lib/drafts";
-import {
-  edXmlToMarkdown,
-  edXmlToPlaintext,
-  hasMeaningfulContent,
-  markdownToEdXml,
-} from "@/src/lib/edDocument";
 import {
   createEditorHistory,
   type EditorHistoryState,

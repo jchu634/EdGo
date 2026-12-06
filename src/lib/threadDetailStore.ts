@@ -4,7 +4,7 @@
  * SQLite `thread_details` helpers live in `@/src/lib/effect/threadDetailDb`
  * and may only be used by `ThreadStore`.
  */
-import type { XmlNode } from "@/src/lib/renderXML";
+import type { XmlNode } from "@/src/lib/document/xmlAst";
 
 export const MAX_CACHED_XML_THREADS = 20;
 

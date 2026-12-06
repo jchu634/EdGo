@@ -1,5 +1,4 @@
 import { render } from "@testing-library/react-native";
-import type React from "react";
 import { useUniwind } from "uniwind";
 
 const mockPushedRoutes: string[] = [];
@@ -49,15 +48,17 @@ jest.mock("@/src/providers/modalProvider", () => ({
   }),
 }));
 
-import { READER_BLOCK_RENDERERS } from "@/src/components/MarkdownContent";
-import { getReaderMarkdownStyle } from "@/src/lib/markdownTheme";
+import MarkdownContent, {
+  READER_BLOCK_RENDERERS,
+} from "@/src/components/MarkdownContent";
+import { needsGfmFlavor } from "@/src/lib/document/readerChunks";
+import type { XmlElementNode } from "@/src/lib/document/xmlAst";
 import {
   edXmlNodeToReaderMarkdown,
-  needsGfmFlavor,
   splitEmails,
   splitLinks,
-} from "@/src/lib/readerMarkdown";
-import { renderXmlNode, type XmlElementNode } from "@/src/lib/renderXML";
+} from "@/src/lib/document/xmlToMarkdown";
+import { getReaderMarkdownStyle } from "@/src/lib/markdownTheme";
 
 interface JsonNode {
   type: string;
@@ -103,7 +104,7 @@ describe("renderXML & readerMarkdown", () => {
       ],
     };
 
-    const screen = await render(renderXmlNode(doc) as React.ReactElement);
+    const screen = await render(<MarkdownContent node={doc} />);
     const tree = screen.toJSON() as unknown as JsonNode;
     const quoteCard = tree.children[0];
     expect(quoteCard.type).toBe("View");
@@ -126,7 +127,7 @@ describe("renderXML & readerMarkdown", () => {
       children: [{ type: "text", value: "Direct quote" }],
     };
 
-    const screen = await render(renderXmlNode(node) as React.ReactElement);
+    const screen = await render(<MarkdownContent node={node} />);
     const tree = screen.toJSON() as unknown as JsonNode;
     const quoteCard = tree.children[0];
     const mdNode = quoteCard.children[1].children[0];
@@ -157,7 +158,7 @@ describe("renderXML & readerMarkdown", () => {
         children: [{ type: "text", value: "Callout message" }],
       };
 
-      const screen = await render(renderXmlNode(node) as React.ReactElement);
+      const screen = await render(<MarkdownContent node={node} />);
       const tree = screen.toJSON() as unknown as JsonNode;
       const calloutView = tree.children[0];
       expect(calloutView.type).toBe("View");
@@ -516,10 +517,13 @@ describe("renderXML & readerMarkdown", () => {
     };
 
     const screen = await render(
-      renderXmlNode(doc, "doc-0", 1, {
-        courseId: 7,
-        maxThreadNumber: 100,
-      }) as React.ReactElement,
+      <MarkdownContent
+        node={doc}
+        context={{
+          courseId: 7,
+          maxThreadNumber: 100,
+        }}
+      />,
     );
     const tree = screen.toJSON() as unknown as JsonNode;
     expect(tree.props.markdown).toBe(
@@ -593,7 +597,7 @@ describe("renderXML & readerMarkdown", () => {
     ]);
   });
 
-  test("READER_BLOCK_RENDERERS replaces runnable code blocks, images, files, videos, and web-snippets with native EdGo components", () => {
+  test("READER_BLOCK_RENDERERS renders code and images while MarkdownContent lifts file and video into native AST chunks", async () => {
     const snippetNode: XmlElementNode = {
       type: "element",
       tag: "snippet",
@@ -610,7 +614,7 @@ describe("renderXML & readerMarkdown", () => {
 
     const md = edXmlNodeToReaderMarkdown(snippetNode);
     expect(md).toBe("```py~rl\nprint(1 + 2)\n```");
-    expect(needsGfmFlavor(md)).toBe(true);
+    expect(needsGfmFlavor(snippetNode)).toBe(true);
 
     const codeEl = READER_BLOCK_RENDERERS.code?.({
       id: "b1",
@@ -637,38 +641,58 @@ describe("renderXML & readerMarkdown", () => {
     expect(imgEl.type).toBe("ContentImage");
     expect(imgEl.props.aspectRatio).toBe(2);
 
-    const fileEl = READER_BLOCK_RENDERERS.link?.({
-      id: "b3",
-      kind: "link",
-      placement: "root",
-      url: "https://static.edusercontent.com/hw.pdf",
-      label: "hw.pdf",
-      title: "ed-file",
-    }) as { type: string; props: { node: XmlElementNode } };
-    expect(fileEl.type).toBe("FileComponent");
-    expect(fileEl.props.node.attrs?.filename).toBe("hw.pdf");
+    // No link renderer title smuggling ("ed-file" / "ed-video")
+    expect(READER_BLOCK_RENDERERS.link).toBeUndefined();
 
-    const videoEl = READER_BLOCK_RENDERERS.link?.({
-      id: "b4",
-      kind: "link",
-      placement: "root",
-      url: "https://youtu.be/dQw4w9WgXcQ",
-      label: "Video",
-      title: "ed-video:1600x900",
-    }) as { type: string; props: { node: XmlElementNode } };
-    expect(videoEl.type).toBe("VideoComponent");
-    expect(videoEl.props.node.attrs?.width).toBe("1600");
+    // <file> and <video> render directly as native chunks from AST
+    const mediaDoc: XmlElementNode = {
+      type: "document",
+      tag: "document",
+      attrs: {},
+      children: [
+        {
+          type: "element",
+          tag: "file",
+          attrs: {
+            url: "https://static.edusercontent.com/hw.pdf",
+            filename: "hw.pdf",
+          },
+          children: [],
+          selfClosing: true,
+        },
+        {
+          type: "element",
+          tag: "figure",
+          attrs: {},
+          children: [
+            {
+              type: "element",
+              tag: "video",
+              attrs: {
+                src: "https://youtu.be/dQw4w9WgXcQ",
+                width: "1600",
+                height: "900",
+              },
+              children: [],
+              selfClosing: true,
+            },
+          ],
+        },
+      ],
+    };
 
-    // Ordinary standalone links stay native (renderer returns undefined)
-    const regularLink = READER_BLOCK_RENDERERS.link?.({
-      id: "b6",
-      kind: "link",
-      placement: "root",
-      url: "https://example.com",
-      label: "Example",
-      title: "",
-    });
-    expect(regularLink).toBeUndefined();
+    const mediaScreen = await render(<MarkdownContent node={mediaDoc} />);
+    const mediaTree = mediaScreen.toJSON() as unknown as JsonNode;
+    expect(mediaTree.type).toBe("View");
+    expect(mediaTree.children).toHaveLength(2);
+    expect(mediaTree.children[0].type).toBe("FileComponent");
+    expect(
+      (mediaTree.children[0].props.node as XmlElementNode).attrs.filename,
+    ).toBe("hw.pdf");
+    expect(mediaTree.children[1].type).toBe("VideoComponent");
+    expect(
+      (mediaTree.children[1].props.node as XmlElementNode).attrs.width,
+    ).toBe("1600");
   });
 
   test("renders display and inline LaTeX as single-line $$...$$ and $...$ with transparent math background", async () => {
@@ -713,9 +737,9 @@ describe("renderXML & readerMarkdown", () => {
       "Given $x = 2$, compute:\n\n$$\\begin{aligned} a &= 1 \\\\ b &= 2 \\end{aligned}$$",
     );
     expect(md.includes("$$\n")).toBe(false);
-    expect(needsGfmFlavor(md)).toBe(true);
+    expect(needsGfmFlavor(doc)).toBe(true);
 
-    const screen = await render(renderXmlNode(doc) as React.ReactElement);
+    const screen = await render(<MarkdownContent node={doc} />);
     const tree = screen.toJSON() as unknown as JsonNode;
     expect(tree.type).toBe("EnrichedMarkdownText");
     expect(tree.props.flavor).toBe("github");
@@ -791,7 +815,7 @@ describe("renderXML & readerMarkdown", () => {
       ],
     };
 
-    const screen = await render(renderXmlNode(doc) as React.ReactElement);
+    const screen = await render(<MarkdownContent node={doc} />);
     const tree = screen.toJSON() as unknown as JsonNode;
     expect(tree.type).toBe("View");
     expect(tree.children).toHaveLength(3);
@@ -879,9 +903,7 @@ describe("renderXML & readerMarkdown", () => {
       ],
     };
 
-    const screen = await render(
-      renderXmlNode(turboXmlAst) as React.ReactElement,
-    );
+    const screen = await render(<MarkdownContent node={turboXmlAst} />);
     const tree = screen.toJSON() as unknown as JsonNode;
     expect(tree.type).toBe("View");
     expect(tree.children).toHaveLength(2);
@@ -1098,7 +1120,7 @@ describe("renderXML & readerMarkdown", () => {
       ],
     };
 
-    const screen = await render(renderXmlNode(doc) as React.ReactElement);
+    const screen = await render(<MarkdownContent node={doc} />);
     const tree = screen.toJSON() as unknown as JsonNode;
     expect(tree.type).toBe("View");
     expect(tree.children).toHaveLength(4);

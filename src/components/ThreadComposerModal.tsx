@@ -44,6 +44,11 @@ import RichContentEditor, {
   RichContentToolbar,
 } from "@/src/components/RichContentEditor";
 import {
+  edXmlToMarkdown,
+  hasMeaningfulContent,
+  markdownToEdXml,
+} from "@/src/lib/document/markdownToXml";
+import {
   createDraftId,
   deleteDraft,
   type EditThreadDraft,
@@ -54,11 +59,6 @@ import {
   saveDraft,
   type ThreadPostType,
 } from "@/src/lib/drafts";
-import {
-  edXmlToMarkdown,
-  hasMeaningfulContent,
-  markdownToEdXml,
-} from "@/src/lib/edDocument";
 import {
   createEditorHistory,
   type EditorHistoryState,

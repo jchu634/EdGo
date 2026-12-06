@@ -1,7 +1,9 @@
 import { View } from "react-native";
 import WebSnippetEditorBlock from "@/src/components/WebSnippetEditorBlock";
-import { extractWebSnippetData } from "@/src/lib/edDocument";
-import type { XmlElementNode } from "@/src/lib/renderXML";
+import {
+  extractWebSnippetData,
+  type XmlElementNode,
+} from "@/src/lib/document/xmlAst";
 import { resolveWebSnippetDefaultTab } from "@/src/lib/webSnippetSandbox";
 
 export interface WebSnippetComponentProps {
