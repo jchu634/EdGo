@@ -1,12 +1,8 @@
 // Single XML parser boundary for EdGo.
 // Only this module parses raw XML strings into XmlElementNode ASTs.
-//
-// Benchmark decision (docs/baselines.md, Transition 6b):
-// Even unoptimized pure-JS parsing outperformed the legacy native XML parser on
-// real Hermes hardware for single posts (0.20 ms vs 0.68 ms) and 25-comment
-// threads (1.62 ms vs 1.70 ms). This tightened single-pass scanner eliminates
-// whole-string copies, per-attribute regex iterators, and unnecessary entity
-// decoding passes while normalizing double <document> roots in one place.
+// Uses a tightened single-pass pure-JS scanner that avoids whole-string copies,
+// per-attribute regex iterators, and unnecessary entity decoding passes while
+// normalizing double <document> roots in one place.
 
 import {
   unescapeXml,

@@ -274,15 +274,6 @@ export default function DeveloperSettingsScreen() {
               Clear All Drafts
             </Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push("/settings/benchmark" as never)}
-            className="items-center rounded-xl border border-purple-200 bg-purple-50 px-4 py-3 active:bg-purple-100 dark:border-purple-900/60 dark:bg-purple-950/50 dark:active:bg-purple-950"
-          >
-            <Text className="font-display-semibold text-base text-[#70069e] dark:text-purple-300">
-              Run Performance Benchmarks
-            </Text>
-          </Pressable>
         </View>
       </View>
     </ScrollView>

@@ -154,7 +154,7 @@ function makeMockEdApiClientLayer(overrides: Partial<EdApiClientShape> = {}) {
   } as EdApiClientShape);
 }
 
-describe("Transition 7 characterization: CommentComposerModal autosave, restore, undo/redo, and retry fallback", () => {
+describe("CommentComposerModal autosave, restore, undo/redo, and retry fallback", () => {
   beforeEach(() => {
     setDraftsStoreForTesting(createMemoryStore());
     mockShowDialog.mockClear();

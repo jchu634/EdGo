@@ -32,9 +32,7 @@ import {
   setDraftsStoreForTesting,
 } from "@/src/lib/drafts";
 import {
-  buildMediumThreadFixture,
   buildMegathreadFixture,
-  buildSmallPostFixture,
   GOLDEN_ED_XML_CASES,
 } from "@/tests/fixtures/edXmlFixtures";
 
@@ -52,22 +50,7 @@ function createMemoryStore() {
   };
 }
 
-describe("Transition 6 characterization: golden Ed XML fixtures", () => {
-  test("synthetic fixture budgets match ~2 KB post, ~20 KB medium thread (25 comments), and ~150-200 KB megathread", () => {
-    const small = buildSmallPostFixture();
-    expect(small.totalBytes).toBeGreaterThanOrEqual(1_500);
-    expect(small.totalBytes).toBeLessThanOrEqual(3_500);
-
-    const medium = buildMediumThreadFixture();
-    expect(medium.commentXmls).toHaveLength(25);
-    expect(medium.totalBytes).toBeGreaterThanOrEqual(15_000);
-    expect(medium.totalBytes).toBeLessThanOrEqual(30_000);
-
-    const mega = buildMegathreadFixture();
-    expect(mega.totalBytes).toBeGreaterThanOrEqual(140_000);
-    expect(mega.totalBytes).toBeLessThanOrEqual(220_000);
-  });
-
+describe("Document pipeline golden Ed XML fixtures", () => {
   test("golden Ed XML cases lock in reader Markdown, chunk splitting, and editor round-trips", () => {
     const readerOutputs: Record<string, string> = {};
     const editorOutputs: Record<string, string> = {};
@@ -114,7 +97,7 @@ describe("Transition 6 characterization: golden Ed XML fixtures", () => {
       expect(edXmlToPlaintext(roundTrippedXml).length).toBeGreaterThan(0);
     }
 
-    // Lock exact expected reader outputs for key constructs so Transition 6a/6b
+    // Lock exact expected reader outputs for key constructs so refactors
     // cannot silently drift formatting, auto-linking, entity decoding, or chunking.
     expect(readerOutputs["inline-marks-links-entities"]).toBe(
       "See [#42](edgo-thread://101/42) & **Assignment 3** (*updated*, _mandatory_) — check `a < b && c > 0`, [the spec](https://example.edu/spec?x=1&y=2), or email [staff@example.edu](mailto:staff@example.edu).",
@@ -195,7 +178,7 @@ describe("Transition 6 characterization: golden Ed XML fixtures", () => {
   });
 });
 
-describe("Transition 7 draft compatibility: all persisted draft shapes", () => {
+describe("Persisted draft shapes", () => {
   afterEach(() => {
     setDraftsStoreForTesting(null);
   });
