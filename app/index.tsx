@@ -7,18 +7,12 @@ import { useMMKVBoolean } from "react-native-mmkv";
 import { useUniwind } from "uniwind";
 import RecentThreadCard from "@/src/components/RecentThreadCard";
 import { useRecentThreads } from "@/src/hooks/useRecentThreads";
+import { refreshUserAndCourses } from "@/src/lib/courses";
 import { EdApiClient } from "@/src/lib/effect/edApiClient";
 import { useAppRuntime } from "@/src/lib/effect/runtime";
 import type { Course } from "@/src/lib/schema";
-import {
-  cacheCourseRoles,
-  cacheCourses,
-  getCachedCourses,
-  setCurrentUser,
-  settings,
-} from "@/src/lib/storage";
+import { getCachedCourses, settings } from "@/src/lib/storage";
 import { getUnreadCounts, type UnreadCountEntry } from "@/src/lib/stream";
-import { syncWidgetConfig } from "@/src/lib/widgets";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useNetwork } from "@/src/providers/networkProvider";
 
@@ -97,39 +91,9 @@ export default function Index() {
 
   useEffect(() => {
     const coursesFiber = runtime.runFork(
-      EdApiClient.use((api) => api.getUserAndCourses()).pipe(
-        Effect.flatMap((response) =>
-          Effect.sync(() => {
-            const mappedCourses = response.courses.map((c) => c.course);
-            mappedCourses.sort((a, b) => a.id - b.id);
-            setCourses(mappedCourses);
-            cacheCourses(mappedCourses);
-            syncWidgetConfig(
-              {
-                courses: mappedCourses.map((c) => ({
-                  id: c.id,
-                  code: c.code,
-                  name: c.name,
-                  status: c.status,
-                })),
-              },
-              { refresh: true },
-            );
-            const roles: Record<
-              number,
-              (typeof response.courses)[number]["role"]["role"]
-            > = {};
-            for (const entry of response.courses) {
-              roles[entry.course.id] = entry.role.role;
-            }
-            cacheCourseRoles(roles);
-            setCurrentUser({
-              id: response.user.id,
-              name: response.user.name,
-              email: response.user.email,
-              avatar: response.user.avatar,
-            });
-          }),
+      refreshUserAndCourses().pipe(
+        Effect.tap((mappedCourses) =>
+          Effect.sync(() => setCourses(mappedCourses)),
         ),
         Effect.tapError((error) =>
           Effect.sync(() => console.error("error", error)),

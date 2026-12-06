@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useMMKVBoolean } from "react-native-mmkv";
 import { useUniwind } from "uniwind";
+import { refreshUserAndCourses } from "@/src/lib/courses";
 import { clearAllDrafts } from "@/src/lib/drafts";
 import { useAppRuntime } from "@/src/lib/effect/runtime";
 import { ThreadStore } from "@/src/lib/effect/threadStore";
@@ -44,6 +45,24 @@ export default function DeveloperSettingsScreen() {
     getAndroidWidgetStatus(),
   );
   const [widgetSyncing, setWidgetSyncing] = useState(false);
+  const [purgingCourseCache, setPurgingCourseCache] = useState(false);
+
+  const handlePurgeCourseCache = useCallback(() => {
+    if (purgingCourseCache) return;
+    clearCourseCache();
+    setPurgingCourseCache(true);
+    runtime
+      .runPromise(refreshUserAndCourses())
+      .catch((err) => {
+        console.error(
+          "[DeveloperSettings] Failed to re-fetch courses after purge:",
+          err,
+        );
+      })
+      .finally(() => {
+        setPurgingCourseCache(false);
+      });
+  }, [purgingCourseCache, runtime]);
 
   const handleRunWidgetSync = useCallback(async () => {
     if (widgetSyncing) return;
@@ -193,18 +212,21 @@ export default function DeveloperSettingsScreen() {
 
           <Pressable
             accessibilityRole="button"
+            disabled={purgingCourseCache}
             onPress={() =>
               confirmAction(
                 "Purge course cache?",
                 "Cached course metadata and roles will be cleared and re-fetched.",
                 "Purge",
-                () => clearCourseCache(),
+                handlePurgeCourseCache,
               )
             }
             className="items-center rounded-xl border border-red-200 bg-red-50 px-4 py-3 active:bg-red-100 dark:border-red-900/60 dark:bg-red-950/50 dark:active:bg-red-950"
           >
             <Text className="font-display-semibold text-base text-red-600 dark:text-red-400">
-              Purge Course Cache
+              {purgingCourseCache
+                ? "Re-fetching Courses…"
+                : "Purge Course Cache"}
             </Text>
           </Pressable>
 

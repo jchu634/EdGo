@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import type { Schema } from "effect";
+import { Effect, Fiber, type Schema } from "effect";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   CaretRightIcon,
@@ -32,12 +32,13 @@ import { useSearchSync } from "@/src/hooks/search/useSearchSync";
 import { useThreadsDbQuery } from "@/src/hooks/threads/useThreadsDbQuery";
 import { useThreadsSync } from "@/src/hooks/threads/useThreadsSync";
 import { useCourseDrafts } from "@/src/hooks/useDrafts";
+import { type CourseT, refreshUserAndCourses } from "@/src/lib/courses";
 import { type Draft, getDraft, type NewThreadDraft } from "@/src/lib/drafts";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
 import type { PostThreadResponseThreadT } from "@/src/lib/mutations";
-import type { CourseCategory } from "@/src/lib/schema";
+import type { CourseCategory, CourseRoleName } from "@/src/lib/schema";
 import {
   getCachedCourse,
-  getCachedCourseCategory,
   getCachedCourseRole,
   isStaffRole,
   settings,
@@ -74,6 +75,7 @@ export default function CourseThreadList({
   courseId: number;
   sidebar?: boolean;
 }) {
+  const runtime = useAppRuntime();
   const { theme } = useUniwind();
   const [largerCards = false] = useMMKVBoolean(
     "ui.larger_cards",
@@ -104,12 +106,42 @@ export default function CourseThreadList({
     }
     previousSearchRequest.current = searchRequest;
   }, [sidebar, searchRequest]);
-  const courseCategories = getCachedCourseCategory(courseIdNum);
-  const course = useMemo(() => getCachedCourse(courseIdNum), [courseIdNum]);
-  const courseRole = useMemo(
-    () => getCachedCourseRole(courseIdNum),
-    [courseIdNum],
-  );
+  const cachedCourse = getCachedCourse(courseIdNum);
+  const cachedRole = getCachedCourseRole(courseIdNum);
+  const [hydratedCourse, setHydratedCourse] = useState<{
+    courseId: number;
+    course: CourseT | null;
+    role: CourseRoleName | null;
+  } | null>(null);
+
+  const course =
+    cachedCourse ??
+    (hydratedCourse?.courseId === courseIdNum ? hydratedCourse.course : null);
+  const courseRole =
+    cachedRole ??
+    (hydratedCourse?.courseId === courseIdNum ? hydratedCourse.role : null);
+  const courseCategories = course?.settings.discussion.categories ?? null;
+
+  useEffect(() => {
+    if (cachedCourse !== null) return;
+    const fiber = runtime.runFork(
+      refreshUserAndCourses().pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            setHydratedCourse({
+              courseId: courseIdNum,
+              course: getCachedCourse(courseIdNum),
+              role: getCachedCourseRole(courseIdNum),
+            });
+          }),
+        ),
+        Effect.catch(() => Effect.void),
+      ),
+    );
+    return () => {
+      Effect.runFork(Fiber.interrupt(fiber));
+    };
+  }, [cachedCourse, courseIdNum, runtime]);
   const isCourseReadonly =
     Boolean(course?.settings.discussion.readonly) && !isStaffRole(courseRole);
 
