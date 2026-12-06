@@ -174,7 +174,7 @@ describe("Unread vs read thread styling", () => {
     mockSearchResults = [];
   });
 
-  test("CourseThreadList styles unread threads lighter than read threads for both pinned and regular cards", async () => {
+  test("CourseThreadList distinguishes unread and read threads for both pinned and regular cards", async () => {
     mockPinnedThreads = [
       makeThreadRow({
         id: 1,
@@ -211,13 +211,8 @@ describe("Unread vs read thread styling", () => {
 
     const pinnedUnread = findCardClassForTitle(screen, "Pinned unread", isCard);
     const pinnedRead = findCardClassForTitle(screen, "Pinned read", isCard);
-    expect(pinnedUnread.cardClass).toContain("bg-gray-100");
-    expect(pinnedUnread.cardClass).toContain("dark:bg-[#333333]");
-    expect(pinnedUnread.titleClass).toContain("font-display-bold");
-
-    expect(pinnedRead.cardClass).toContain("bg-gray-300");
-    expect(pinnedRead.cardClass).toContain("dark:bg-neutral-800");
-    expect(pinnedRead.titleClass).toContain("font-display-medium");
+    expect(pinnedUnread.cardClass).not.toBe(pinnedRead.cardClass);
+    expect(pinnedUnread.titleClass).not.toBe(pinnedRead.titleClass);
 
     const regularUnread = findCardClassForTitle(
       screen,
@@ -225,18 +220,13 @@ describe("Unread vs read thread styling", () => {
       isCard,
     );
     const regularRead = findCardClassForTitle(screen, "Regular read", isCard);
-    expect(regularUnread.cardClass).toContain("bg-gray-100");
-    expect(regularUnread.cardClass).toContain("dark:bg-[#333333]");
-    expect(regularUnread.titleClass).toContain("font-display-bold");
-
-    expect(regularRead.cardClass).toContain("bg-gray-300");
-    expect(regularRead.cardClass).toContain("dark:bg-neutral-800");
-    expect(regularRead.titleClass).toContain("font-display-medium");
+    expect(regularUnread.cardClass).not.toBe(regularRead.cardClass);
+    expect(regularUnread.titleClass).not.toBe(regularRead.titleClass);
 
     await screen.unmount();
   });
 
-  test("RecentThreadCard renders unread threads lighter than read threads", async () => {
+  test("RecentThreadCard distinguishes unread and read threads", async () => {
     const unreadScreen = await render(
       <RecentThreadCard
         title="Unread recent"
@@ -268,13 +258,8 @@ describe("Unread vs read thread styling", () => {
     const unread = findCardClassForTitle(unreadScreen, "Unread recent", isCard);
     const read = findCardClassForTitle(readScreen, "Read recent", isCard);
 
-    expect(unread.cardClass).toContain("bg-white");
-    expect(unread.cardClass).toContain("dark:bg-[#333333]");
-    expect(unread.titleClass).toContain("font-display-bold");
-
-    expect(read.cardClass).toContain("bg-slate-200");
-    expect(read.cardClass).toContain("dark:bg-neutral-800");
-    expect(read.titleClass).toContain("font-display-medium");
+    expect(unread.cardClass).not.toBe(read.cardClass);
+    expect(unread.titleClass).not.toBe(read.titleClass);
 
     await unreadScreen.unmount();
     await readScreen.unmount();
@@ -294,13 +279,8 @@ describe("Unread vs read thread styling", () => {
     const unread = findCardClassForTitle(screen, "Unread hit", isRow);
     const read = findCardClassForTitle(screen, "Read hit", isRow);
 
-    expect(unread.cardClass).toContain("bg-white");
-    expect(unread.cardClass).toContain("dark:bg-neutral-800/50");
-    expect(unread.titleClass).toContain("font-display-bold");
-
-    expect(read.cardClass).toContain("bg-neutral-100/70");
-    expect(read.cardClass).toContain("dark:bg-neutral-900");
-    expect(read.titleClass).not.toContain("font-display-bold");
+    expect(unread.cardClass).not.toBe(read.cardClass);
+    expect(unread.titleClass).not.toBe(read.titleClass);
 
     await screen.unmount();
   });

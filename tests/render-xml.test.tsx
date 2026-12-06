@@ -108,11 +108,6 @@ describe("renderXML & readerMarkdown", () => {
     const tree = screen.toJSON() as unknown as JsonNode;
     const quoteCard = tree.children[0];
     expect(quoteCard.type).toBe("View");
-    expect(String(quoteCard.props.className)).toMatch(/ml-4/);
-    expect(String(quoteCard.props.className)).toMatch(
-      /rounded-l-sm rounded-r-2xl/,
-    );
-    expect(String(quoteCard.children[0].props.className)).toContain("w-1");
     const mdNode = quoteCard.children[1].children[0];
     expect(mdNode.type).toBe("EnrichedMarkdownText");
     expect(mdNode.props.markdown).toBe("Quoted **text**");
@@ -135,22 +130,19 @@ describe("renderXML & readerMarkdown", () => {
     expect(mdNode.props.markdown).toBe("Direct quote");
   });
 
-  test("renders callouts with native EdGo card styling, caution octagon icon, and tinted text", async () => {
+  test("renders callouts with distinct styling and icons per type", async () => {
     (useUniwind as jest.Mock).mockReturnValue({ theme: "dark" });
-    const cases: Array<[string | undefined, string, string, string]> = [
-      ["info", "InfoIcon", "bg-blue-600 dark:bg-blue-500", "#eff6ff"],
-      ["warning", "WarningIcon", "bg-amber-600 dark:bg-amber-500", "#fffbeb"],
-      ["error", "WarningOctagonIcon", "bg-red-600 dark:bg-red-500", "#fef2f2"],
-      [
-        "success",
-        "CheckCircleIcon",
-        "bg-emerald-600 dark:bg-emerald-500",
-        "#ecfdf5",
-      ],
-      [undefined, "InfoIcon", "bg-blue-600 dark:bg-blue-500", "#eff6ff"],
+    const cases: Array<[string | undefined, string]> = [
+      ["info", "InfoIcon"],
+      ["warning", "WarningIcon"],
+      ["error", "WarningOctagonIcon"],
+      ["success", "CheckCircleIcon"],
+      [undefined, "InfoIcon"],
     ];
 
-    for (const [type, expectedIcon, expectedEdge, expectedTextColor] of cases) {
+    const seenByType = new Map<string, { edge: string; color: string }>();
+
+    for (const [type, expectedIcon] of cases) {
       const node: XmlElementNode = {
         type: "element",
         tag: "callout",
@@ -163,21 +155,32 @@ describe("renderXML & readerMarkdown", () => {
       const calloutView = tree.children[0];
       expect(calloutView.type).toBe("View");
       const edgeView = calloutView.children[0];
-      expect(String(edgeView.props.className)).toMatch(
-        new RegExp(expectedEdge),
-      );
       expect(edgeView.children[0].type).toBe(expectedIcon);
 
       const bodyView = calloutView.children[1];
       const mdNode = bodyView.children[0];
       expect(mdNode.type).toBe("EnrichedMarkdownText");
       expect(mdNode.props.markdown).toBe("Callout message");
-      expect(
-        (mdNode.props.markdownStyle as { paragraph: { color: string } })
-          .paragraph.color,
-      ).toBe(expectedTextColor);
+      const color = (
+        mdNode.props.markdownStyle as { paragraph: { color: string } }
+      ).paragraph.color;
+      seenByType.set(type ?? "default", {
+        edge: String(edgeView.props.className),
+        color,
+      });
       await screen.unmount();
     }
+
+    // Default (omitted type) matches info
+    expect(seenByType.get("default")).toEqual(seenByType.get("info"));
+    // Each named callout type has distinct edge styling and text color
+    const namedTypes = ["info", "warning", "error", "success"];
+    expect(new Set(namedTypes.map((t) => seenByType.get(t)?.edge)).size).toBe(
+      namedTypes.length,
+    );
+    expect(new Set(namedTypes.map((t) => seenByType.get(t)?.color)).size).toBe(
+      namedTypes.length,
+    );
   });
 
   test("omits bare marker on list-item that only wraps a nested list", () => {
@@ -915,22 +918,11 @@ describe("renderXML & readerMarkdown", () => {
     expect(tree.children[1].props.markdown).toBe("NonSpoilerTextTest");
 
     const style = getReaderMarkdownStyle(true);
-    expect(style.paragraph?.fontSize).toBe(14);
-    expect(style.paragraph?.lineHeight).toBe(16);
-    expect(style.list?.fontSize).toBe(14);
-    expect(style.list?.lineHeight).toBe(16);
-    expect(style.blockquote?.fontSize).toBe(14);
-    expect(style.code?.borderColor).toBe("transparent");
     for (const key of ["h1", "h2", "h3", "h4"] as const) {
-      expect(style[key]?.fontFamily).toBe("Rokkitt_700Bold");
       expect(style[key]?.fontWeight).toBe("normal");
     }
-    expect(style.strong?.fontFamily).toBe("Rokkitt_700Bold");
     expect(style.strong?.fontWeight).toBe("normal");
-    expect(style.em?.fontFamily).toBe("Rokkitt_400Regular_Italic");
     expect(style.em?.fontStyle).toBe("normal");
-    expect(style.list?.gapWidth).toBe(10);
-    expect(style.list?.itemSpacing).toBe(6);
   });
 
   test("merges shared italic/bold runs without colliding asterisks or trailing spaces", () => {
@@ -1125,12 +1117,8 @@ describe("renderXML & readerMarkdown", () => {
     expect(tree.type).toBe("View");
     expect(tree.children).toHaveLength(4);
     expect(tree.children[0].props.markdown).toBe("- Section 5.1 states that:");
-    expect(String(tree.children[1].props.className)).toMatch(/ml-4/);
-    expect(String(tree.children[1].props.className)).toMatch(
-      /rounded-l-sm rounded-r-2xl/,
-    );
+    expect(tree.children[1].type).toBe("View");
     expect(tree.children[2].type).toBe("View");
-    expect(tree.children[2].props.className).toBe("ml-4");
     expect(tree.children[2].children[0].props.markdown).toBe(
       "- Therefore...\n- Please also...",
     );

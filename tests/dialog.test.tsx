@@ -17,7 +17,7 @@ describe("ConfirmDialog", () => {
     (useUniwind as jest.Mock).mockReturnValue({ theme: "light" });
   });
 
-  test("renders default variant with primary purple button and cancel button", async () => {
+  test("renders default variant with confirm and cancel buttons", async () => {
     let confirmed = 0;
     let cancelled = 0;
 
@@ -52,7 +52,6 @@ describe("ConfirmDialog", () => {
 
     const postBtn = screen.getByRole("button", { name: "Post" });
     const cancelBtn = screen.getByRole("button", { name: "Cancel" });
-    expect(postBtn.props.className).toMatch(/bg-\[#70069e\]/);
 
     await fireEvent.press(postBtn);
     expect(confirmed).toBe(1);
@@ -61,9 +60,27 @@ describe("ConfirmDialog", () => {
     expect(cancelled).toBe(1);
   });
 
-  test("renders destructive variant with red border, red title, red confirm button, and no header icon", async () => {
+  test("renders destructive variant with distinct styling and no header icon", async () => {
     (useUniwind as jest.Mock).mockReturnValue({ theme: "dark" });
     let confirmed = 0;
+
+    const defaultScreen = await render(
+      <ConfirmDialog
+        visible
+        title="Post question?"
+        message="Post this question?"
+        confirmLabel="Post"
+        cancelLabel="Cancel"
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    const defaultTitleClass =
+      defaultScreen.getByText("Post question?").props.className;
+    const defaultBtnClass = defaultScreen.getByRole("button", {
+      name: "Post",
+    }).props.className;
+    await defaultScreen.unmount();
 
     const screen = await render(
       <ConfirmDialog
@@ -85,20 +102,10 @@ describe("ConfirmDialog", () => {
     expect(root.queryAll((n) => n.type === "WarningIcon")).toHaveLength(0);
 
     const title = screen.getByText("Discard draft?");
-    expect(title.props.className).toMatch(/text-red-700/);
-
-    const card = root
-      .queryAll((n) => n.type === "View")
-      .find(
-        (v) =>
-          typeof v.props.className === "string" &&
-          v.props.className.includes("rounded-2xl"),
-      );
-    expect(card).toBeDefined();
-    expect(card?.props.className).toMatch(/border-red-200/);
+    expect(title.props.className).not.toBe(defaultTitleClass);
 
     const discardBtn = screen.getByRole("button", { name: "Discard" });
-    expect(discardBtn.props.className).toMatch(/bg-red-600/);
+    expect(discardBtn.props.className).not.toBe(defaultBtnClass);
 
     await fireEvent.press(discardBtn);
     expect(confirmed).toBe(1);

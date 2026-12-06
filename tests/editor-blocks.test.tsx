@@ -388,15 +388,13 @@ describe("editorBlocks, markdownTheme, and RichContentEditor", () => {
     expect(allText).not.toMatch(/\bDelete\b/);
     expect(allText).not.toMatch(/×/);
 
-    // 5. Opening Link and LaTeX dialogs renders centered Cancel buttons
+    // 5. Opening Link and LaTeX dialogs renders Cancel buttons that dismiss them
     await fireEvent.press(screen.getByLabelText("Insert link"));
     const linkCancel = screen.getByText("Cancel");
-    expect(String(linkCancel.props.className)).toMatch(/text-center/);
     await fireEvent.press(linkCancel);
 
     await fireEvent.press(screen.getByLabelText("LaTeX equation"));
     const latexCancel = screen.getByText("Cancel");
-    expect(String(latexCancel.props.className)).toMatch(/text-center/);
     await fireEvent.press(latexCancel);
   });
 

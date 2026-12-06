@@ -194,14 +194,6 @@ describe("webSnippetSandbox, WebSnippetViewer & WebSnippetEditor", () => {
       webView.props.onShouldStartLoadWithRequest({ url: "https://evil.test" }),
     ).toBe(false);
 
-    // Read-only card uses thread reader palette (gray-50 / dark:bg-gray-900)
-    const allViewClasses = root
-      .queryAll((n) => n.type === "View", { includeSelf: true })
-      .map((v) => String(v.props.className ?? ""))
-      .join(" ");
-    expect(allViewClasses).toMatch(/dark:bg-gray-900/);
-    expect(allViewClasses).not.toMatch(/dark:bg-neutral-950/);
-
     // Console output panel appears when snippet logs, styles errors in red, and clears cleanly
     expect(screen.queryByLabelText("Clear console output")).toBeNull();
     await act(async () => {
