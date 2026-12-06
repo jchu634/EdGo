@@ -87,21 +87,20 @@ export function useThreadDetail(
     // Wait for the DB row lookup so we know whether the thread is hidden before
     // deciding to hit the API. A hidden thread returns nothing from the server,
     // so we serve only the cached copy.
-    if (!rowLoaded) return;
-
-    if (isHidden) {
-      if (cacheSettled) {
-        setLoading(false);
-      }
-      return;
-    }
+    if (!rowLoaded || isHidden) return;
 
     fetchFresh();
 
     return () => {
       interruptFiber(fiberRef);
     };
-  }, [rowLoaded, isHidden, cacheSettled, fetchFresh]);
+  }, [rowLoaded, isHidden, fetchFresh]);
+
+  useEffect(() => {
+    if (rowLoaded && isHidden && cacheSettled) {
+      setLoading(false);
+    }
+  }, [rowLoaded, isHidden, cacheSettled]);
 
   const reload = useCallback(() => {
     if (isHidden) return;

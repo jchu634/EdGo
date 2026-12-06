@@ -120,22 +120,27 @@ export function loadFreshThreadDetailData(
     const sessionEpoch = yield* session.getSessionEpoch();
     const response = yield* api.getThreadDetail(courseId, threadNumber);
 
-    yield* store
-      .upsertThreadDetail(courseId, threadNumber, response, { sessionEpoch })
-      .pipe(
-        Effect.tapError((err) =>
-          Effect.logWarning(
-            `[Thread] Failed to cache thread detail #${threadNumber} in SQLite:`,
-            err,
-          ),
-        ),
-        Effect.catch(() => Effect.void),
-      );
-
     const parsedXmlMap = parseThreadXmlMap(
       response.thread,
       courseId,
       threadNumber,
+    );
+
+    // Persist to SQLite in the background (still serialized by ThreadStore's
+    // writeSemaphore and guarded by sessionEpoch) so the UI renders immediately
+    // without blocking on SQLite writes or course-sync write contention.
+    yield* Effect.forkDetach(
+      store
+        .upsertThreadDetail(courseId, threadNumber, response, { sessionEpoch })
+        .pipe(
+          Effect.tapError((err) =>
+            Effect.logWarning(
+              `[Thread] Failed to cache thread detail #${threadNumber} in SQLite:`,
+              err,
+            ),
+          ),
+          Effect.catch(() => Effect.void),
+        ),
     );
 
     return {

@@ -43,12 +43,25 @@ export async function evictStaleThreadDetails(
   );
 }
 
-export async function getCachedThreadDetailFromDb(
+export type CachedThreadDetailReadResult =
+  | { readonly status: "miss" }
+  | { readonly status: "corrupt"; readonly threadId: number }
+  | {
+      readonly status: "hit";
+      readonly threadId: number;
+      readonly data: ThreadDetailResponseT;
+    };
+
+/**
+ * Pure read-only SQLite lookup (safe to run outside `writeSemaphore` in WAL mode).
+ * Callers serialize any follow-up `touchThreadDetailAccess` or corrupt-row
+ * deletion through `ThreadStore`'s write semaphore.
+ */
+export async function readCachedThreadDetailFromDb(
   db: Db,
   courseId: number,
   threadNumber: number,
-  options?: { now?: number; touch?: boolean },
-): Promise<ThreadDetailResponseT | null> {
+): Promise<CachedThreadDetailReadResult> {
   const rows = await db
     .select()
     .from(threadDetailsTable)
@@ -61,7 +74,7 @@ export async function getCachedThreadDetailFromDb(
     .limit(1);
 
   const row = rows[0];
-  if (!row) return null;
+  if (!row) return { status: "miss" };
 
   try {
     const raw: unknown = {
@@ -69,16 +82,37 @@ export async function getCachedThreadDetailFromDb(
       users: JSON.parse(row.usersJson),
     };
     const decoded = Schema.decodeUnknownSync(ThreadDetailResponse)(raw);
-    if (options?.touch !== false) {
-      await touchThreadDetailAccess(db, row.threadId, options?.now);
-    }
-    return decoded;
+    return { status: "hit", threadId: row.threadId, data: decoded };
   } catch {
-    await db
-      .delete(threadDetailsTable)
-      .where(eq(threadDetailsTable.threadId, row.threadId));
+    return { status: "corrupt", threadId: row.threadId };
+  }
+}
+
+export async function deleteThreadDetailById(
+  db: Db,
+  threadId: number,
+): Promise<void> {
+  await db
+    .delete(threadDetailsTable)
+    .where(eq(threadDetailsTable.threadId, threadId));
+}
+
+export async function getCachedThreadDetailFromDb(
+  db: Db,
+  courseId: number,
+  threadNumber: number,
+  options?: { now?: number; touch?: boolean },
+): Promise<ThreadDetailResponseT | null> {
+  const result = await readCachedThreadDetailFromDb(db, courseId, threadNumber);
+  if (result.status === "miss") return null;
+  if (result.status === "corrupt") {
+    await deleteThreadDetailById(db, result.threadId);
     return null;
   }
+  if (options?.touch !== false) {
+    await touchThreadDetailAccess(db, result.threadId, options?.now);
+  }
+  return result.data;
 }
 
 export async function upsertThreadDetailInDb(

@@ -9,8 +9,10 @@ import { edXmlToPlaintext } from "@/src/lib/document/markdownToXml";
 import { DbError } from "@/src/lib/effect/errors";
 import { SessionService } from "@/src/lib/effect/session";
 import {
-  getCachedThreadDetailFromDb,
+  deleteThreadDetailById,
   MAX_CACHED_THREAD_DETAILS,
+  readCachedThreadDetailFromDb,
+  touchThreadDetailAccess,
   upsertThreadDetailInDb,
 } from "@/src/lib/effect/threadDetailDb";
 import type {
@@ -605,11 +607,32 @@ export function makeThreadStoreLayer(db: Db) {
         threadNumber,
         options,
       ) =>
-        writeSemaphore.withPermit(
-          dbTry("Failed to read cached thread detail", () =>
-            getCachedThreadDetailFromDb(db, courseId, threadNumber, options),
-          ),
-        );
+        Effect.gen(function* () {
+          // Run the read-only SELECT outside `writeSemaphore` (WAL mode) so
+          // cache misses never stall behind active course-sync SQLite writes.
+          const read = yield* dbTry("Failed to read cached thread detail", () =>
+            readCachedThreadDetailFromDb(db, courseId, threadNumber),
+          );
+          if (read.status === "miss") {
+            return null;
+          }
+          if (read.status === "corrupt") {
+            yield* writeSemaphore.withPermit(
+              dbTry("Failed to remove corrupt cached thread detail", () =>
+                deleteThreadDetailById(db, read.threadId),
+              ),
+            );
+            return null;
+          }
+          if (options?.touch !== false) {
+            yield* writeSemaphore.withPermit(
+              dbTry("Failed to update cached thread detail access time", () =>
+                touchThreadDetailAccess(db, read.threadId, options?.now),
+              ),
+            );
+          }
+          return read.data;
+        });
 
       const upsertThreadDetail: ThreadStoreShape["upsertThreadDetail"] = (
         courseId,
