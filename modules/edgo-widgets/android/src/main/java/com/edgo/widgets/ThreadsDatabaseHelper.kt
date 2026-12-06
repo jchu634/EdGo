@@ -42,6 +42,15 @@ internal object ThreadsDatabaseHelper {
   private const val BUSY_TIMEOUT_MS = 5_000
   private const val FRESH_THREAD_WINDOW_MS = 24L * 60L * 60L * 1000L
 
+  // The exact `threads` columns the native sync binds; must stay in sync with the drizzle/ migrations.
+  internal val REQUIRED_THREAD_COLUMNS: Set<String> = setOf(
+    "id", "course_id", "title", "number", "user_id", "type", "content", "document",
+    "category", "subcategory", "subsubcategory",
+    "star_count", "view_count", "vote_count", "reply_count",
+    "is_pinned", "is_answered", "is_student_answered", "is_staff_answered", "is_anonymous",
+    "user", "created_at", "updated_at", "is_starred", "is_voted", "is_seen", "is_hidden",
+  )
+
   fun getDatabaseFile(context: Context): File =
     File(File(context.applicationContext.filesDir, DB_DIR_NAME), DB_FILE_NAME)
 
@@ -200,14 +209,7 @@ internal object ThreadsDatabaseHelper {
       configureBusyTimeout(db)
 
       val columns = getThreadsTableColumns(db)
-      val requiredColumns = setOf(
-        "id", "course_id", "title", "number", "user_id", "type", "content", "document",
-        "category", "subcategory", "subsubcategory",
-        "star_count", "view_count", "vote_count", "reply_count",
-        "is_pinned", "is_answered", "is_student_answered", "is_staff_answered", "is_anonymous",
-        "user", "created_at", "updated_at", "is_starred", "is_voted", "is_seen", "is_hidden",
-      )
-      if (!columns.containsAll(requiredColumns)) {
+      if (!columns.containsAll(REQUIRED_THREAD_COLUMNS)) {
         Log.w(TAG, "edgo.db threads table is not yet migrated to expected schema; skipping native write")
         return CourseSyncDbResult(
           upsertedCount = 0,

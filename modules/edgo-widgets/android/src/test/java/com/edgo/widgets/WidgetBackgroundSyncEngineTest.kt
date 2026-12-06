@@ -3,7 +3,6 @@ package com.edgo.widgets
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
-import android.database.sqlite.SQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,47 +75,8 @@ class WidgetBackgroundSyncEngineTest {
   )
 
   private fun createMigratedAppDb() {
-    val dbFile = ThreadsDatabaseHelper.getDatabaseFile(context)
-    dbFile.parentFile?.mkdirs()
-    if (dbFile.exists()) dbFile.delete()
-    val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
-    try {
-      db.execSQL(
-        """
-        CREATE TABLE `threads` (
-          `id` integer PRIMARY KEY NOT NULL,
-          `course_id` integer NOT NULL,
-          `title` text NOT NULL,
-          `number` integer NOT NULL,
-          `user_id` integer NOT NULL,
-          `type` text NOT NULL,
-          `content` text NOT NULL,
-          `document` text DEFAULT '' NOT NULL,
-          `category` text DEFAULT '' NOT NULL,
-          `subcategory` text DEFAULT '' NOT NULL,
-          `subsubcategory` text DEFAULT '' NOT NULL,
-          `star_count` integer DEFAULT 0 NOT NULL,
-          `view_count` integer DEFAULT 0 NOT NULL,
-          `vote_count` integer DEFAULT 0 NOT NULL,
-          `reply_count` integer DEFAULT 0 NOT NULL,
-          `is_pinned` integer DEFAULT false NOT NULL,
-          `is_answered` integer DEFAULT false NOT NULL,
-          `is_student_answered` integer DEFAULT false NOT NULL,
-          `is_staff_answered` integer DEFAULT false NOT NULL,
-          `is_anonymous` integer DEFAULT false NOT NULL,
-          `user` text,
-          `created_at` text NOT NULL DEFAULT '',
-          `updated_at` text,
-          `is_starred` integer DEFAULT false NOT NULL,
-          `is_voted` integer DEFAULT false NOT NULL,
-          `is_seen` integer DEFAULT false NOT NULL,
-          `is_hidden` integer DEFAULT false NOT NULL
-        );
-        """.trimIndent(),
-      )
-    } finally {
-      db.close()
-    }
+    // Built from the app's real drizzle/*.sql migrations (schema drift guard)
+    DrizzleMigrations.createMigratedDatabase(ThreadsDatabaseHelper.getDatabaseFile(context))
   }
 
   private fun localTime(hour: Int, minute: Int = 0): Long {

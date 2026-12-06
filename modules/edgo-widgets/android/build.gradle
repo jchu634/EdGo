@@ -17,6 +17,12 @@ android {
   testOptions {
     unitTests {
       includeAndroidResources = true
+      // Robolectric tests build their schema from the app's real Drizzle migrations.
+      all {
+        def drizzleDir = new File(projectDir, '../../../drizzle').canonicalFile
+        systemProperty 'edgo.drizzleDir', drizzleDir.path
+        inputs.dir(drizzleDir)
+      }
     }
   }
 }
