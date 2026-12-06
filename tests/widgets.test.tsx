@@ -207,7 +207,10 @@ jest.mock("@/src/lib/effect/threadStore", () => ({
 }));
 
 import * as widgets from "@/src/lib/widgets";
-import { KeyProvider, useApiKey } from "@/src/providers/keyProvider";
+import {
+  AuthSessionProvider,
+  useAuthSession,
+} from "@/src/providers/authSessionProvider";
 
 const originalPlatformOs = Platform.OS;
 
@@ -329,7 +332,7 @@ describe("widgets bridge", () => {
   });
 });
 
-describe("KeyProvider widget & session lifecycle", () => {
+describe("AuthSessionProvider widget & session lifecycle", () => {
   beforeEach(() => {
     resetMockState();
     Object.defineProperty(Platform, "OS", {
@@ -342,18 +345,18 @@ describe("KeyProvider widget & session lifecycle", () => {
     mockState.isPendingResetThrows = true;
     mockState.clearSessionResult = false;
 
-    let api!: ReturnType<typeof useApiKey>;
+    let api!: ReturnType<typeof useAuthSession>;
     function Consumer() {
-      api = useApiKey();
+      api = useAuthSession();
       return null;
     }
 
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     try {
       const screen = await render(
-        <KeyProvider>
+        <AuthSessionProvider>
           <Consumer />
-        </KeyProvider>,
+        </AuthSessionProvider>,
       );
 
       await waitFor(() => {
@@ -400,16 +403,16 @@ describe("KeyProvider widget & session lifecycle", () => {
     });
     mockState.storedApiKey = "existing-key";
 
-    let api!: ReturnType<typeof useApiKey>;
+    let api!: ReturnType<typeof useAuthSession>;
     function Consumer() {
-      api = useApiKey();
+      api = useAuthSession();
       return null;
     }
 
     const screen = await render(
-      <KeyProvider>
+      <AuthSessionProvider>
         <Consumer />
-      </KeyProvider>,
+      </AuthSessionProvider>,
     );
 
     await waitFor(() => {

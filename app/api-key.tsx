@@ -45,7 +45,7 @@ import {
   settings,
   type ThemePreference,
 } from "@/src/lib/storage";
-import { useApiKey } from "@/src/providers/keyProvider";
+import { useAuthSession } from "@/src/providers/authSessionProvider";
 
 type OnboardingStep = 1 | 2 | 3;
 
@@ -91,7 +91,7 @@ function isSupportedRegion(value: string): value is EdRegion {
 export default function OnboardingScreen() {
   const runtime = useAppRuntime();
   const insets = useSafeAreaInsets();
-  const { setApiKey } = useApiKey();
+  const { setApiKey } = useAuthSession();
   const { theme } = useUniwind();
   const isDark = theme === "dark";
 

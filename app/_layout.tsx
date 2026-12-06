@@ -32,13 +32,16 @@ import {
   getCachedCourseRole,
   isStaffRole,
 } from "@/src/lib/storage";
+import { AppBootstrap } from "@/src/providers/appBootstrap";
+import {
+  AuthSessionProvider,
+  useAuthSession,
+} from "@/src/providers/authSessionProvider";
 import {
   CourseLayoutProvider,
   useCourseLayout,
 } from "@/src/providers/courseLayoutProvider";
-import { DbProvider } from "@/src/providers/dbProvider";
 import { HighlighterProvider } from "@/src/providers/highlightProvider";
-import { KeyProvider, useApiKey } from "@/src/providers/keyProvider";
 import { ModalProvider, useSearchModal } from "@/src/providers/modalProvider";
 import { NetworkProvider } from "@/src/providers/networkProvider";
 import { NotificationProvider } from "@/src/providers/notificationProvider";
@@ -220,7 +223,7 @@ function AppNavigator() {
   const insets = useSafeAreaInsets();
   const { isWide } = useCourseLayout();
   const { theme } = useUniwind();
-  const { apiKey } = useApiKey();
+  const { apiKey } = useAuthSession();
 
   return (
     <CourseFrame
@@ -379,9 +382,9 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <RootErrorBoundary>
         <Suspense fallback={<ActivityIndicator size="large" />}>
-          <DbProvider>
+          <AppBootstrap>
             <AppRuntimeProvider>
-              <KeyProvider>
+              <AuthSessionProvider>
                 <NotificationProvider>
                   <NetworkProvider>
                     <HighlighterProvider>
@@ -396,9 +399,9 @@ export default function RootLayout() {
                     </HighlighterProvider>
                   </NetworkProvider>
                 </NotificationProvider>
-              </KeyProvider>
+              </AuthSessionProvider>
             </AppRuntimeProvider>
-          </DbProvider>
+          </AppBootstrap>
         </Suspense>
       </RootErrorBoundary>
     </GestureHandlerRootView>

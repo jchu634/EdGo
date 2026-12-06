@@ -22,8 +22,11 @@ import { ThreadStore } from "@/src/lib/effect/threadStore";
 import type { ThreadDetailResponse, ThreadUser } from "@/src/lib/schema";
 import type { ThreadDetail } from "@/src/lib/thread-detail";
 import { syncCoursePage } from "@/src/lib/threads";
+import {
+  AuthSessionProvider,
+  useAuthSession,
+} from "@/src/providers/authSessionProvider";
 import { DbContext } from "@/src/providers/dbProvider";
-import { KeyProvider, useApiKey } from "@/src/providers/keyProvider";
 import { createNodeDrizzleDb } from "@/tests/helpers/sqliteTestDb";
 
 // Execute Drizzle queries passed to `useLiveQuery` directly against the real
@@ -457,9 +460,9 @@ describe("hooks & auth integration coverage", () => {
       makeAppLayer({ db, sessionLayer, edApiClientLayer }),
     );
 
-    let auth!: ReturnType<typeof useApiKey>;
+    let auth!: ReturnType<typeof useAuthSession>;
     function AuthConsumer() {
-      auth = useApiKey();
+      auth = useAuthSession();
       return null;
     }
 
@@ -467,9 +470,9 @@ describe("hooks & auth integration coverage", () => {
       const screen = await render(
         <DbContext.Provider value={db}>
           <AppRuntimeProvider runtime={runtime}>
-            <KeyProvider>
+            <AuthSessionProvider>
               <AuthConsumer />
-            </KeyProvider>
+            </AuthSessionProvider>
           </AppRuntimeProvider>
         </DbContext.Provider>,
       );
