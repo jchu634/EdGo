@@ -284,6 +284,19 @@ function AppNavigator() {
         <Stack.Protected guard={!apiKey}>
           <Stack.Screen name="api-key" options={{ headerShown: false }} />
         </Stack.Protected>
+        <Stack.Screen
+          name="settings/benchmark"
+          options={{
+            headerTitle: "Performance Benchmarks",
+            headerTitleStyle: {
+              fontFamily: "Rokkitt_700Bold",
+              fontSize: 22,
+              color: "white",
+            },
+            headerLeft: undefined,
+            headerRight: () => null,
+          }}
+        />
       </Stack>
     </CourseFrame>
   );
