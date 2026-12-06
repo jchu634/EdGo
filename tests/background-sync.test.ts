@@ -17,6 +17,7 @@ interface BackgroundSyncEnvOptions {
     courseId: number,
   ) => Promise<{ threads: Array<Record<string, unknown>> }>;
   onSendNotification?: (...args: unknown[]) => Promise<void>;
+  onCaptureReadStateVersion?: () => Promise<number>;
   initialShouldNotify?: boolean;
   initialReserveSlot?: boolean;
 }
@@ -63,7 +64,10 @@ function loadBackgroundSyncEnv(options: BackgroundSyncEnvOptions = {}) {
 
   const fakeThreadStore = {
     getExistingThreadIds: () => async () => new Set<number>(),
-    captureReadStateVersion: () => async () => 1,
+    captureReadStateVersion: () => async () =>
+      options.onCaptureReadStateVersion
+        ? await options.onCaptureReadStateVersion()
+        : 1,
     upsertThreads:
       (
         courseId: number,
@@ -560,5 +564,32 @@ describe("backgroundSync", () => {
     expect(calls.execSync).toHaveLength(1);
     expect(calls.execSync[0]).toMatch(/PRAGMA journal_mode = WAL/i);
     expect(calls.execSync[0]).toMatch(/PRAGMA busy_timeout = 5000/i);
+  });
+
+  test("returns Failed when a non-access error prevents every course from syncing", async () => {
+    const courseA = {
+      id: 101,
+      code: "CS101",
+      name: "Intro CS",
+      status: "active",
+    };
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const env = loadBackgroundSyncEnv({
+        initialApiKey: "account-a-key",
+        initialCachedCourses: [courseA],
+        onFetchCourses: async () => ({ courses: [{ course: courseA }] }),
+        onCaptureReadStateVersion: async () => {
+          throw new Error("no such table: read_state_clock");
+        },
+      });
+
+      const result = await env.runTask();
+      expect(result).toBe(2); // BackgroundTaskResult.Failed
+      expect(env.calls.syncThreadsToDb).toHaveLength(0);
+      expect(env.calls.syncWidgetConfig).toHaveLength(0);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

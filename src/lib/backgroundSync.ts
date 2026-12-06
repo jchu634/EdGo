@@ -94,6 +94,8 @@ function defineBackgroundTask() {
       }
 
       let hasNotifiedInRun = false;
+      let syncedAnyCourse = false;
+      let hadNonAccessError = false;
 
       for (const course of courses) {
         try {
@@ -111,7 +113,10 @@ function defineBackgroundTask() {
           if (!(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
-          if (!response || response.threads.length === 0) continue;
+          if (!response || response.threads.length === 0) {
+            syncedAnyCourse = true;
+            continue;
+          }
 
           const apiIds = response.threads.map((t) => t.id);
 
@@ -136,6 +141,7 @@ function defineBackgroundTask() {
           if (!wrote || !(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
+          syncedAnyCourse = true;
 
           if (
             !hasNotifiedInRun &&
@@ -174,6 +180,7 @@ function defineBackgroundTask() {
               err instanceof Error ? err.message : err,
             );
           } else {
+            hadNonAccessError = true;
             console.error(
               `[backgroundSync] Error syncing course ${course.id}:`,
               err,
@@ -183,6 +190,9 @@ function defineBackgroundTask() {
       }
 
       if (!(await isSessionValid())) {
+        return BackgroundTask.BackgroundTaskResult.Failed;
+      }
+      if (hadNonAccessError && !syncedAnyCourse) {
         return BackgroundTask.BackgroundTaskResult.Failed;
       }
       syncWidgetConfig(undefined, { refresh: true });

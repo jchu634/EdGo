@@ -775,9 +775,9 @@ export function makeThreadStoreLayer(db: Db) {
             return { token, expectedEpoch };
           }),
           ({ token }) => (token === null ? Effect.succeed(false) : effect),
-          ({ token, expectedEpoch }, exit) =>
-            Effect.gen(function* () {
-              if (token === null) return;
+          ({ token, expectedEpoch }, exit) => {
+            if (token === null) return Effect.void;
+            const releasePending = Effect.sync(() => {
               const set = pendingViews.get(threadId);
               if (set) {
                 set.delete(token);
@@ -785,43 +785,64 @@ export function makeThreadStoreLayer(db: Db) {
                   pendingViews.delete(threadId);
                 }
               }
-              if (
-                Exit.isSuccess(exit) &&
-                exit.value === true &&
-                isEpochCurrent(expectedEpoch)
-              ) {
-                yield* writeSemaphore
-                  .withPermit(
-                    Effect.gen(function* () {
-                      if (!isEpochCurrent(expectedEpoch)) return;
-                      const version = yield* dbTry(
-                        "Failed to confirm thread view in DB",
-                        async () => {
-                          const nextVersion =
-                            await allocateReadStateVersionInDb();
-                          await db
-                            .update(threadsTable)
-                            .set({
-                              isSeen: true,
-                              readStateVersion: nextVersion,
-                            })
-                            .where(
-                              and(
-                                eq(threadsTable.id, threadId),
-                                lte(threadsTable.readStateVersion, nextVersion),
-                              ),
-                            );
-                          return nextVersion;
-                        },
-                      );
-                      if (isEpochCurrent(expectedEpoch)) {
-                        locallySeenVersion.set(threadId, version);
-                      }
-                    }),
-                  )
-                  .pipe(Effect.catch(() => Effect.void));
+            });
+            const recordLocalSeen = (version: number) => {
+              if (!isEpochCurrent(expectedEpoch)) return;
+              const prev = locallySeenVersion.get(threadId) ?? 0;
+              if (version > prev) {
+                locallySeenVersion.set(threadId, version);
               }
-            }),
+            };
+
+            if (
+              !Exit.isSuccess(exit) ||
+              exit.value !== true ||
+              !isEpochCurrent(expectedEpoch)
+            ) {
+              return releasePending;
+            }
+
+            return writeSemaphore
+              .withPermit(
+                Effect.gen(function* () {
+                  if (!isEpochCurrent(expectedEpoch)) return;
+                  let allocatedVersion: number | null = null;
+                  yield* dbTry(
+                    "Failed to confirm thread view in DB",
+                    async () => {
+                      const nextVersion = await allocateReadStateVersionInDb();
+                      allocatedVersion = nextVersion;
+                      recordLocalSeen(nextVersion);
+                      await db
+                        .update(threadsTable)
+                        .set({
+                          isSeen: true,
+                          readStateVersion: nextVersion,
+                        })
+                        .where(
+                          and(
+                            eq(threadsTable.id, threadId),
+                            lte(threadsTable.readStateVersion, nextVersion),
+                          ),
+                        );
+                    },
+                  ).pipe(
+                    Effect.catch(() =>
+                      Effect.sync(() => {
+                        if (
+                          allocatedVersion === null &&
+                          isEpochCurrent(expectedEpoch)
+                        ) {
+                          fallbackReadStateVersion += 1;
+                          recordLocalSeen(fallbackReadStateVersion);
+                        }
+                      }),
+                    ),
+                  );
+                }),
+              )
+              .pipe(Effect.ensuring(releasePending));
+          },
         );
 
       const getCachedThreadDetail: ThreadStoreShape["getCachedThreadDetail"] = (

@@ -669,13 +669,25 @@ describe("Effect command layer & ThreadStore", () => {
     const { db, sqliteDb } = createNodeDrizzleDb();
     const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "key-1" });
 
+    let staleSyncStartedResolve!: () => void;
+    const staleSyncStarted = new Promise<void>((resolve) => {
+      staleSyncStartedResolve = resolve;
+    });
     let releaseStaleSync!: () => void;
     const staleSyncGate = new Promise<void>((resolve) => {
       releaseStaleSync = resolve;
     });
+    let midViewSyncStartedResolve!: () => void;
+    const midViewSyncStarted = new Promise<void>((resolve) => {
+      midViewSyncStartedResolve = resolve;
+    });
     let releaseMidViewSync!: () => void;
     const midViewSyncGate = new Promise<void>((resolve) => {
       releaseMidViewSync = resolve;
+    });
+    let markViewedStartedResolve!: () => void;
+    const markViewedStarted = new Promise<void>((resolve) => {
+      markViewedStartedResolve = resolve;
     });
     let releaseMarkViewed!: () => void;
     const markViewedGate = new Promise<void>((resolve) => {
@@ -690,6 +702,7 @@ describe("Effect command layer & ThreadStore", () => {
         if (call === 1) {
           // Started before local view; commits after markThreadViewed succeeds
           return Effect.promise(async () => {
+            staleSyncStartedResolve();
             await staleSyncGate;
             return {
               threads: [
@@ -703,6 +716,7 @@ describe("Effect command layer & ThreadStore", () => {
         if (call === 2) {
           // Started while markThreadViewed is still in flight
           return Effect.promise(async () => {
+            midViewSyncStartedResolve();
             await midViewSyncGate;
             return {
               threads: [makeApiThread(42, 7001, 1, { is_seen: false })],
@@ -718,6 +732,7 @@ describe("Effect command layer & ThreadStore", () => {
       },
       markThreadViewed: () =>
         Effect.promise(async () => {
+          markViewedStartedResolve();
           await markViewedGate;
           return true;
         }),
@@ -740,11 +755,11 @@ describe("Effect command layer & ThreadStore", () => {
 
       // 1. Start stale sync before the user views thread 7001
       const staleSyncPromise = runtime.runPromise(syncCoursePage(42));
-      await new Promise((r) => setTimeout(r, 15));
+      await staleSyncStarted;
 
       // 2. User views thread 7001; local markThreadSeen completes while server call is in flight
       const viewPromise = runtime.runPromise(sendThreadViewed(7001));
-      await new Promise((r) => setTimeout(r, 15));
+      await markViewedStarted;
 
       const afterLocalMark = sqliteDb
         .prepare("SELECT is_seen FROM threads WHERE id = 7001")
@@ -753,7 +768,7 @@ describe("Effect command layer & ThreadStore", () => {
 
       // 3. A second sync starts while api.markThreadViewed is still in flight
       const midViewSyncPromise = runtime.runPromise(syncCoursePage(42));
-      await new Promise((r) => setTimeout(r, 15));
+      await midViewSyncStarted;
 
       // 4. Server confirms markThreadViewed
       releaseMarkViewed();
@@ -876,6 +891,10 @@ describe("Effect command layer & ThreadStore", () => {
     const { layer: fgSessionLayer } = makeTestSessionLayer({ apiKey: "key-1" });
     const { layer: bgSessionLayer } = makeTestSessionLayer({ apiKey: "key-1" });
 
+    let bgSync1StartedResolve!: () => void;
+    const bgSync1Started = new Promise<void>((resolve) => {
+      bgSync1StartedResolve = resolve;
+    });
     let releaseBgSync1!: () => void;
     const bgSync1Gate = new Promise<void>((resolve) => {
       releaseBgSync1 = resolve;
@@ -900,6 +919,7 @@ describe("Effect command layer & ThreadStore", () => {
             bgCalls += 1;
             if (bgCalls === 1) {
               return Effect.promise(async () => {
+                bgSync1StartedResolve();
                 await bgSync1Gate;
                 return {
                   threads: [makeApiThread(42, 9001, 1, { is_seen: false })],
@@ -927,7 +947,7 @@ describe("Effect command layer & ThreadStore", () => {
 
       // Background runtime starts sync BEFORE user views thread in foreground runtime
       const bgSync1Promise = bgRuntime.runPromise(syncCoursePage(42));
-      await new Promise((r) => setTimeout(r, 15));
+      await bgSync1Started;
 
       // User views thread in foreground runtime
       expect(await fgRuntime.runPromise(sendThreadViewed(9001))).toBe(true);
@@ -958,9 +978,17 @@ describe("Effect command layer & ThreadStore", () => {
     const { db, sqliteDb } = createNodeDrizzleDb();
     const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "key-1" });
 
+    let heldUnreadStartedResolve!: () => void;
+    const heldUnreadStarted = new Promise<void>((resolve) => {
+      heldUnreadStartedResolve = resolve;
+    });
     let releaseHeldUnread!: () => void;
     const heldUnreadGate = new Promise<void>((resolve) => {
       releaseHeldUnread = resolve;
+    });
+    let olderReadStartedResolve!: () => void;
+    const olderReadStarted = new Promise<void>((resolve) => {
+      olderReadStartedResolve = resolve;
     });
     let releaseOlderRead!: () => void;
     const olderReadGate = new Promise<void>((resolve) => {
@@ -975,6 +1003,7 @@ describe("Effect command layer & ThreadStore", () => {
         if (callNum === 1) {
           // Held original unread sync started before view
           return Effect.promise(async () => {
+            heldUnreadStartedResolve();
             await heldUnreadGate;
             return {
               threads: [makeApiThread(42, 9101, 1, { is_seen: false })],
@@ -999,6 +1028,7 @@ describe("Effect command layer & ThreadStore", () => {
         if (callNum === 4) {
           // Older read sync that commits after a newer unread sync
           return Effect.promise(async () => {
+            olderReadStartedResolve();
             await olderReadGate;
             return {
               threads: [makeApiThread(42, 9101, 1, { is_seen: true })],
@@ -1029,7 +1059,7 @@ describe("Effect command layer & ThreadStore", () => {
 
       // 1. Start original unread sync and hold it
       const heldUnreadPromise = runtime.runPromise(syncCoursePage(42));
-      await new Promise((r) => setTimeout(r, 15));
+      await heldUnreadStarted;
 
       // 2. View locally, apply fresh unread sync, then apply fresh read sync
       expect(await runtime.runPromise(sendThreadViewed(9101))).toBe(true);
@@ -1064,7 +1094,7 @@ describe("Effect command layer & ThreadStore", () => {
 
       // 4. Overlapping older read sync vs newer unread sync
       const olderReadPromise = runtime.runPromise(syncCoursePage(42));
-      await new Promise((r) => setTimeout(r, 15));
+      await olderReadStarted;
 
       await runtime.runPromise(syncCoursePage(42));
       expect(
@@ -1088,6 +1118,94 @@ describe("Effect command layer & ThreadStore", () => {
     } finally {
       releaseHeldUnread();
       releaseOlderRead();
+      await runtime.dispose();
+      sqliteDb.close();
+    }
+  });
+
+  test("preserves view protection if confirmation SQLite UPDATE fails transiently", async () => {
+    let failConfirmationUpdate = false;
+    const { db, sqliteDb } = createNodeDrizzleDb({
+      onExecute: async (sqlText) => {
+        if (failConfirmationUpdate && /^\s*update\s+"threads"/i.test(sqlText)) {
+          failConfirmationUpdate = false;
+          throw new Error("Simulated confirmation SQLite failure");
+        }
+      },
+    });
+    const { layer: sessionLayer } = makeTestSessionLayer({ apiKey: "key-1" });
+
+    let markViewedStartedResolve!: () => void;
+    const markViewedStarted = new Promise<void>((resolve) => {
+      markViewedStartedResolve = resolve;
+    });
+    let releaseMarkViewed!: () => void;
+    const markViewedGate = new Promise<void>((resolve) => {
+      releaseMarkViewed = resolve;
+    });
+    let midSyncStartedResolve!: () => void;
+    const midSyncStarted = new Promise<void>((resolve) => {
+      midSyncStartedResolve = resolve;
+    });
+    let releaseMidSync!: () => void;
+    const midSyncGate = new Promise<void>((resolve) => {
+      releaseMidSync = resolve;
+    });
+
+    const edApiClientLayer = makeMockEdApiClientLayer({
+      markThreadViewed: () =>
+        Effect.promise(async () => {
+          markViewedStartedResolve();
+          await markViewedGate;
+          return true;
+        }),
+      getThreads: () =>
+        Effect.promise(async () => {
+          midSyncStartedResolve();
+          await midSyncGate;
+          return {
+            threads: [makeApiThread(42, 9201, 1, { is_seen: false })],
+            users: [],
+          };
+        }),
+    });
+
+    const runtime = makeAppRuntime(
+      makeAppLayer({ db, sessionLayer, edApiClientLayer }),
+    );
+
+    try {
+      await runtime.runPromise(
+        ThreadStore.use((store) =>
+          store.upsertThreads(42, [
+            makeApiThread(42, 9201, 1, { is_seen: false }),
+          ]),
+        ),
+      );
+
+      // Start view; local markThreadSeen succeeds, server request is in flight
+      const viewPromise = runtime.runPromise(sendThreadViewed(9201));
+      await markViewedStarted;
+
+      // Start an unread sync while api.markThreadViewed is still in flight
+      const midSyncPromise = runtime.runPromise(syncCoursePage(42));
+      await midSyncStarted;
+
+      // Inject failure on the post-confirmation UPDATE threads
+      failConfirmationUpdate = true;
+      releaseMarkViewed();
+      expect(await viewPromise).toBe(true);
+
+      // SQLite recovers; held mid-view unread sync commits -> must stay read
+      releaseMidSync();
+      await midSyncPromise;
+      const row = sqliteDb
+        .prepare("SELECT is_seen FROM threads WHERE id = 9201")
+        .get() as { is_seen: number };
+      expect(row.is_seen).toBe(1);
+    } finally {
+      releaseMarkViewed();
+      releaseMidSync();
       await runtime.dispose();
       sqliteDb.close();
     }
