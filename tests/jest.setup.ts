@@ -61,10 +61,6 @@ jest.mock("expo-drizzle-studio-plugin", () => ({
   useDrizzleStudio: jest.fn(),
 }));
 
-jest.mock("react-native-turboxml", () => ({
-  parseXml: jest.fn(async () => null),
-}));
-
 jest.mock("uniwind", () => ({
   Uniwind: {
     setTheme: jest.fn(),
