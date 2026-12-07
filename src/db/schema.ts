@@ -4,6 +4,7 @@ import {
   integer,
   sqliteTable,
   text,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 export const threadsTable = sqliteTable(
@@ -44,6 +45,7 @@ export const threadsTable = sqliteTable(
       .notNull(),
     isVoted: integer("is_voted", { mode: "boolean" }).default(false).notNull(),
     isSeen: integer("is_seen", { mode: "boolean" }).default(false).notNull(),
+    readStateVersion: integer("read_state_version").default(0).notNull(),
     isHidden: integer("is_hidden", { mode: "boolean" })
       .default(false)
       .notNull(),
@@ -55,8 +57,49 @@ export const threadsTable = sqliteTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at"),
   },
-  (table) => [index("threads_course_id_idx").on(table.courseId)],
+  (table) => [
+    index("threads_course_id_idx").on(table.courseId),
+    index("threads_course_pinned_id_idx").on(
+      table.courseId,
+      table.isPinned,
+      table.id,
+    ),
+    index("threads_course_number_idx").on(table.courseId, table.number),
+    index("threads_course_category_idx").on(table.courseId, table.category),
+    index("threads_hidden_activity_idx").on(
+      table.isHidden,
+      table.updatedAt,
+      table.createdAt,
+    ),
+  ],
 );
+
+export const threadDetailsTable = sqliteTable(
+  "thread_details",
+  {
+    threadId: int("thread_id").primaryKey(),
+    courseId: int("course_id").notNull(),
+    threadNumber: int("thread_number").notNull(),
+    detailJson: text("detail_json").notNull(),
+    usersJson: text("users_json").notNull(),
+    cachedAt: integer("cached_at").notNull(),
+    lastAccessedAt: integer("last_accessed_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("thread_details_course_number_uidx").on(
+      table.courseId,
+      table.threadNumber,
+    ),
+    index("thread_details_lru_idx").on(table.lastAccessedAt),
+  ],
+);
+
+export const readStateClockTable = sqliteTable("read_state_clock", {
+  id: int("id").primaryKey(),
+  version: integer("version").default(0).notNull(),
+});
 
 export type ThreadUser = typeof threadsTable.$inferSelect;
 export type NewThread = typeof threadsTable.$inferInsert;
+export type ThreadDetailRow = typeof threadDetailsTable.$inferSelect;
+export type NewThreadDetailRow = typeof threadDetailsTable.$inferInsert;

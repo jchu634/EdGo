@@ -1,4 +1,3 @@
-import "@/global.css";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { useRouter } from "expo-router";
 import {
@@ -31,7 +30,7 @@ import {
   type ThemePreference,
 } from "@/src/lib/storage";
 import { syncWidgetConfig } from "@/src/lib/widgets";
-import { useApiKey } from "@/src/providers/keyProvider";
+import { useAuthSession } from "@/src/providers/authSessionProvider";
 import { useDialog } from "@/src/providers/modalProvider";
 import { useNotificationSync } from "@/src/providers/notificationProvider";
 
@@ -83,7 +82,7 @@ export default function SettingsScreen() {
     settings ?? undefined,
   );
 
-  const { clearApiKey } = useApiKey();
+  const { clearApiKey } = useAuthSession();
   const { showDialog } = useDialog();
   const { updateSyncSettings } = useNotificationSync();
 

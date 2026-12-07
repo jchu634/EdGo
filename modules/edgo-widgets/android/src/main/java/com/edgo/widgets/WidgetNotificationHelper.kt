@@ -22,7 +22,7 @@ internal data class CourseNewThreads(
 
 internal object WidgetNotificationHelper {
   private const val TAG = "EdGoWidgetNotif"
-  const val CHANNEL_ID = "edgo_new_threads"
+  private const val CHANNEL_ID = "edgo_new_threads"
   private const val SUMMARY_NOTIFICATION_ID = 42_000
 
   fun postNewThreadsNotification(
@@ -142,7 +142,6 @@ internal object WidgetNotificationHelper {
   }
 
   private fun ensureNotificationChannel(context: Context) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
     if (nm.getNotificationChannel(CHANNEL_ID) != null) return
     val channel = NotificationChannel(

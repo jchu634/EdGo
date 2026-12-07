@@ -1,10 +1,4 @@
-import { Duration, Effect, Fiber, Schedule, type Schema } from "effect";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-} from "effect/http";
+import { Effect, Fiber, type Schema } from "effect";
 import { useRouter } from "expo-router";
 import { CaretDownIcon, CaretRightIcon } from "phosphor-react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -13,21 +7,14 @@ import { useMMKVBoolean } from "react-native-mmkv";
 import { useUniwind } from "uniwind";
 import RecentThreadCard from "@/src/components/RecentThreadCard";
 import { useRecentThreads } from "@/src/hooks/useRecentThreads";
-import { type Course, RegionResponse, UserResponse } from "@/src/lib/schema";
-import {
-  cacheCourseRoles,
-  cacheCourses,
-  getApiKey,
-  getCachedCourses,
-  setCurrentUser,
-  settings,
-} from "@/src/lib/storage";
+import { refreshUserAndCourses } from "@/src/lib/courses";
+import { EdApiClient } from "@/src/lib/effect/edApiClient";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
+import type { Course } from "@/src/lib/schema";
+import { getCachedCourses, settings } from "@/src/lib/storage";
 import { getUnreadCounts, type UnreadCountEntry } from "@/src/lib/stream";
-import { syncWidgetConfig } from "@/src/lib/widgets";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
 import { useNetwork } from "@/src/providers/networkProvider";
-
-import "@/global.css";
 
 const courseColours = ["#16DB93", "#F72585", "#014d3a", "#6A66A3", "#FF7F11"];
 
@@ -38,7 +25,34 @@ type CourseListItem =
   | { kind: "course"; course: Schema.Schema.Type<typeof Course> }
   | { kind: "archivedHeader"; count: number };
 
+const loadRegion = () =>
+  EdApiClient.use((api) =>
+    api.getRegion({ requireAuth: true, retry: true }),
+  ).pipe(
+    Effect.tap((region) =>
+      Effect.sync(() => {
+        settings?.set("user.default_region", region.default_region);
+        settings?.set("user.country_code", region.country_code);
+      }),
+    ),
+    Effect.matchEffect({
+      onSuccess: () => Effect.void,
+      onFailure: (error) =>
+        Effect.sync(() => {
+          console.error("error", error);
+        }),
+    }),
+  );
+
+const wrapNumbers = (num: number) => {
+  if (num > 99) return "99+";
+  return num;
+};
+
+const SKELETON_SLOTS = [0, 1, 2, 3, 4, 5] as const;
+
 export default function Index() {
+  const runtime = useAppRuntime();
   const { theme } = useUniwind();
   const { isWide } = useCourseLayout();
   const [largerCards = false] = useMMKVBoolean(
@@ -55,7 +69,7 @@ export default function Index() {
   const router = useRouter();
   const [courses, setCourses] = useState<
     Schema.Schema.Type<typeof Course>[] | undefined
-  >();
+  >(() => getCachedCourses() ?? undefined);
 
   const [unreadCounts, setUnreadCounts] = useState<
     Record<string, UnreadCountEntry> | undefined
@@ -75,114 +89,11 @@ export default function Index() {
     return map;
   }, [courses]);
 
-  const fetchCourses = () =>
-    Effect.gen(function* () {
-      const apiKey = yield* Effect.promise(() => getApiKey());
-      if (!apiKey) {
-        return yield* Effect.fail(new Error("Missing API Key"));
-      }
-      const client = yield* HttpClient.HttpClient;
-      const request = HttpClientRequest.get(`https://edstem.org/api/user`).pipe(
-        HttpClientRequest.bearerToken(apiKey),
-        HttpClientRequest.acceptJson,
-      );
-
-      const response = yield* client.execute(request);
-      return yield* HttpClientResponse.schemaBodyJson(UserResponse)(response);
-      // return yield* response.json;
-    }).pipe(Effect.provide(FetchHttpClient.layer));
-
-  const loadRegion = () =>
-    Effect.gen(function* () {
-      const apiKey = yield* Effect.promise(() => getApiKey());
-
-      if (!apiKey) {
-        return yield* Effect.fail(new Error("Missing API Key"));
-      }
-
-      const client = yield* HttpClient.HttpClient;
-
-      const request = HttpClientRequest.get(
-        "https://edstem.org/api/region",
-      ).pipe(
-        HttpClientRequest.bearerToken(apiKey),
-        HttpClientRequest.acceptJson,
-      );
-
-      const region = yield* Effect.gen(function* () {
-        const response = yield* client.execute(request);
-        return yield* HttpClientResponse.schemaBodyJson(RegionResponse)(
-          response,
-        );
-      }).pipe(
-        Effect.retry({
-          schedule: Schedule.exponential(Duration.seconds(1)),
-          times: 5,
-        }),
-      );
-
-      yield* Effect.sync(() => {
-        settings!.set("user.default_region", region.default_region);
-        settings!.set("user.country_code", region.country_code);
-      });
-    }).pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.matchEffect({
-        onSuccess: () => Effect.void,
-        onFailure: (error) =>
-          Effect.sync(() => {
-            console.error("error", error);
-          }),
-      }),
-    );
-
-  const wrapNumbers = (num: number) => {
-    if (num > 99) return "99+";
-    else return num;
-  };
-
   useEffect(() => {
-    // Load cached courses from MMKV for instant display
-    const cached = getCachedCourses();
-    if (cached) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- cached data for instant display
-      setCourses(cached);
-    }
-
-    const coursesFiber = Effect.runFork(
-      fetchCourses().pipe(
-        Effect.flatMap((response) =>
-          Effect.sync(() => {
-            const mappedCourses = response.courses.map((c) => c.course);
-            mappedCourses.sort((a, b) => a.id - b.id);
-            setCourses(mappedCourses);
-            cacheCourses(mappedCourses);
-            syncWidgetConfig(
-              {
-                courses: mappedCourses.map((c) => ({
-                  id: c.id,
-                  code: c.code,
-                  name: c.name,
-                  status: c.status,
-                })),
-              },
-              { refresh: true },
-            );
-            const roles: Record<
-              number,
-              (typeof response.courses)[number]["role"]["role"]
-            > = {};
-            for (const entry of response.courses) {
-              roles[entry.course.id] = entry.role.role;
-            }
-            cacheCourseRoles(roles);
-            setCurrentUser({
-              id: response.user.id,
-              name: response.user.name,
-              email: response.user.email,
-              avatar: response.user.avatar,
-            });
-          }),
+    const coursesFiber = runtime.runFork(
+      refreshUserAndCourses().pipe(
+        Effect.tap((mappedCourses) =>
+          Effect.sync(() => setCourses(mappedCourses)),
         ),
         Effect.tapError((error) =>
           Effect.sync(() => console.error("error", error)),
@@ -190,13 +101,13 @@ export default function Index() {
         Effect.catch(() => Effect.void),
       ),
     );
-    const regionFiber = Effect.runFork(loadRegion());
+    const regionFiber = runtime.runFork(loadRegion());
 
     return () => {
       Effect.runFork(Fiber.interrupt(coursesFiber));
       Effect.runFork(Fiber.interrupt(regionFiber));
     };
-  }, []);
+  }, [runtime]);
 
   useEffect(() => {
     if (!isOnline) return;
@@ -333,6 +244,7 @@ export default function Index() {
           viewCount={thread.viewCount}
           voteCount={thread.voteCount}
           largerCards={largerCards}
+          isSeen={thread.isSeen}
           onPress={() =>
             router.navigate(`/courses/${thread.courseId}/${thread.number}`)
           }
@@ -378,11 +290,11 @@ export default function Index() {
       </Text>
       {recentLoading && recentThreads.length === 0 ? (
         <View className="flex gap-y-2 px-4">
-          {Array.from({ length: isWide ? 6 : 3 }).map((_, i) => (
+          {SKELETON_SLOTS.slice(0, isWide ? 6 : 3).map((slot) => (
             <View
-              key={i}
+              key={`skeleton-${slot}`}
               className="h-20 rounded-2xl bg-gray-200 dark:bg-neutral-800"
-              style={{ opacity: Math.max(0.2, 1 - i * 0.15) }}
+              style={{ opacity: Math.max(0.2, 1 - slot * 0.15) }}
             />
           ))}
         </View>

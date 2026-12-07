@@ -8,7 +8,6 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.lang.ref.WeakReference
 
 class EdGoWidgetsModule : Module() {
   private val context: Context
@@ -16,18 +15,6 @@ class EdGoWidgetsModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("EdGoWidgets")
-
-    Events("onWidgetSyncCompleted")
-
-    OnCreate {
-      activeModuleRef = WeakReference(this@EdGoWidgetsModule)
-    }
-
-    OnDestroy {
-      if (activeModuleRef?.get() === this@EdGoWidgetsModule) {
-        activeModuleRef = null
-      }
-    }
 
     Function("syncConfig") { configJson: String ->
       val appCtx = context.applicationContext
@@ -59,23 +46,11 @@ class EdGoWidgetsModule : Module() {
         WidgetPreferences.saveNotificationConfig(
           appCtx,
           NotificationConfig(
-            enabled = if (rawNotif.has("enabled")) rawNotif.optBoolean("enabled", existing.enabled) else existing.enabled,
+            enabled = rawNotif.optBoolean("enabled", existing.enabled),
             frequency = rawNotif.optString("frequency", existing.frequency).ifEmpty { existing.frequency },
-            sleepHoursEnabled = if (rawNotif.has("sleepHoursEnabled")) {
-              rawNotif.optBoolean("sleepHoursEnabled", existing.sleepHoursEnabled)
-            } else {
-              existing.sleepHoursEnabled
-            },
-            sleepHoursStart = if (rawNotif.has("sleepHoursStart")) {
-              rawNotif.optInt("sleepHoursStart", existing.sleepHoursStart)
-            } else {
-              existing.sleepHoursStart
-            },
-            sleepHoursEnd = if (rawNotif.has("sleepHoursEnd")) {
-              rawNotif.optInt("sleepHoursEnd", existing.sleepHoursEnd)
-            } else {
-              existing.sleepHoursEnd
-            },
+            sleepHoursEnabled = rawNotif.optBoolean("sleepHoursEnabled", existing.sleepHoursEnabled),
+            sleepHoursStart = rawNotif.optInt("sleepHoursStart", existing.sleepHoursStart),
+            sleepHoursEnd = rawNotif.optInt("sleepHoursEnd", existing.sleepHoursEnd),
           ),
         )
       }
@@ -163,46 +138,6 @@ class EdGoWidgetsModule : Module() {
           "notified" to outcome.notified,
         )
       }
-    }
-  }
-
-  private fun emitSyncCompleted(
-    status: String,
-    syncedCourses: Int,
-    newThreadsCount: Int,
-    notified: Boolean,
-  ) {
-    try {
-      sendEvent(
-        "onWidgetSyncCompleted",
-        mapOf(
-          "status" to status,
-          "syncedCourses" to syncedCourses,
-          "newThreadsCount" to newThreadsCount,
-          "notified" to notified,
-        ),
-      )
-    } catch (_: Exception) {
-      // RN bridge may not be attached in headless background execution
-    }
-  }
-
-  companion object {
-    @Volatile
-    private var activeModuleRef: WeakReference<EdGoWidgetsModule>? = null
-
-    internal fun notifyJsSyncCompleted(
-      status: String,
-      syncedCourses: Int,
-      newThreadsCount: Int,
-      notified: Boolean,
-    ) {
-      activeModuleRef?.get()?.emitSyncCompleted(
-        status = status,
-        syncedCourses = syncedCourses,
-        newThreadsCount = newThreadsCount,
-        notified = notified,
-      )
     }
   }
 }

@@ -6,7 +6,7 @@ import {
   unregisterBackgroundSyncTask,
 } from "@/src/lib/backgroundSync";
 import { addNotificationResponseListener } from "@/src/lib/notifications";
-import { useApiKey } from "@/src/providers/keyProvider";
+import { useAuthSession } from "@/src/providers/authSessionProvider";
 
 interface NotificationContextType {
   updateSyncSettings: () => Promise<void>;
@@ -26,7 +26,7 @@ export function NotificationProvider({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const { apiKey } = useApiKey();
+  const { apiKey } = useAuthSession();
 
   const updateSyncSettings = useCallback(async () => {
     if (apiKey) {

@@ -20,7 +20,7 @@ export type WebSnippetConsoleEvent =
 
 export const MAX_CONSOLE_ENTRIES = 100;
 export const MAX_CONSOLE_LINE_LENGTH = 2000;
-export const MAX_RAW_CONSOLE_MESSAGE_LENGTH = 4096;
+const MAX_RAW_CONSOLE_MESSAGE_LENGTH = 4096;
 
 /**
  * Intentionally omits `allow-same-origin`, `allow-popups`, `allow-modals`,
@@ -44,7 +44,7 @@ export const WEB_SNIPPET_INNER_CSP =
  * `srcdoc` iframe. Allows `about:` / `self` for `srcdoc` across WebKit and
  * Chromium while blocking all network requests.
  */
-export const WEB_SNIPPET_OUTER_CSP =
+const WEB_SNIPPET_OUTER_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; child-src 'self' about: data: blob:; frame-src 'self' about: data: blob:; base-uri 'none'; form-action 'none';";
 
 const EPHEMERAL_STORAGE_SHIM = [

@@ -17,7 +17,6 @@ import {
   type ConfirmDialogConfig,
 } from "@/src/components/Dialog";
 import { clearCourseDrafts, type Draft, deleteDraft } from "@/src/lib/drafts";
-import { edXmlToPlaintext } from "@/src/lib/edDocument";
 
 interface DraftsModalProps {
   visible: boolean;
@@ -47,9 +46,7 @@ function getDraftMeta(draft: Draft): {
   title: string;
   snippet: string;
 } {
-  const rawBody =
-    draft.editorMode === "xml" ? edXmlToPlaintext(draft.body) : draft.body;
-  const snippet = rawBody.replace(/\s+/g, " ").trim();
+  const snippet = draft.body.replace(/\s+/g, " ").trim();
 
   switch (draft.kind) {
     case "new-thread": {

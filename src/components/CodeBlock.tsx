@@ -1,25 +1,15 @@
 import type { ThemedToken } from "@shikijs/core";
 import { cn } from "cn";
 import { Effect, Fiber } from "effect";
-import { useGlobalSearchParams } from "expo-router";
 import { PlayIcon } from "phosphor-react-native";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  Text,
-  useColorScheme,
-  View,
-} from "react-native";
-import {
-  type CodeRunResultT,
-  decodeFontStyle,
-  isLangRunnable,
-  LANG_TO_READABLE_LANG,
-  runCode,
-} from "@/src/lib/codeRunner";
-import { interruptFiber } from "@/src/lib/utils";
+import { useCallback, useEffect, useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { useUniwind } from "uniwind";
+import CodeRunOutput from "@/src/components/CodeRunOutput";
+import { useCodeRunner } from "@/src/hooks/useCodeRunner";
+import { decodeFontStyle, isLangRunnable } from "@/src/lib/codeRunner";
+import { getCodeLanguageLabel } from "@/src/lib/document/registries";
 import { useHighlighter } from "@/src/providers/highlightProvider";
 
 interface CodeBlockProps {
@@ -41,7 +31,7 @@ function renderLine(
 ): React.ReactNode {
   const gutter = lineNumbers ? (
     <Text className="text-gray-400 dark:text-gray-500">
-      {`${parseInt(lineKey) + 1}`.padStart(3, " ") + " "}
+      {`${String(Number.parseInt(lineKey, 10) + 1).padStart(3, " ")} `}
     </Text>
   ) : null;
   if (line.length === 0) {
@@ -55,9 +45,9 @@ function renderLine(
   return (
     <Text key={lineKey} className={CODE_LINE_CLASSNAME} selectable>
       {gutter}
-      {line.map((token, i) => (
+      {line.map((token) => (
         <Text
-          key={`${lineKey}-${i}`}
+          key={`${lineKey}-${token.offset}`}
           style={{
             ...(token.color ? { color: token.color } : {}),
             ...decodeFontStyle(token.fontStyle),
@@ -77,8 +67,8 @@ export default function CodeBlock({
   runnable,
 }: CodeBlockProps) {
   const { ready, error, tokenize } = useHighlighter();
-  const colorScheme = useColorScheme();
-  const theme = colorScheme === "dark" ? "github-dark" : "github-light";
+  const { theme: appTheme } = useUniwind();
+  const theme = appTheme === "dark" ? "github-dark" : "github-light";
   const resolvedLang = lang ?? "text";
   const canRun = Boolean(runnable && isLangRunnable(resolvedLang));
 
@@ -91,11 +81,13 @@ export default function CodeBlock({
     tokens: ThemedToken[][] | null;
   } | null>(null);
 
-  const [runResult, setRunResult] = useState<CodeRunResultT | null>(null);
-  const [runError, setRunError] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
-
-  const runFiberRef = useRef<Fiber.Fiber<any, any> | null>(null);
+  const getCode = useCallback(() => code, [code]);
+  const { running, runResult, runError, handleRun } = useCodeRunner({
+    getCode,
+    lang: resolvedLang,
+    enabled: canRun,
+    logLabel: "Code run failed:",
+  });
 
   useEffect(() => {
     if (!ready || error) return;
@@ -111,59 +103,6 @@ export default function CodeBlock({
       Effect.runFork(Fiber.interrupt(fiber));
     };
   }, [code, resolvedLang, theme, ready, error, tokenize]);
-
-  const { courseid } = useGlobalSearchParams();
-  const courseIdNum = courseid
-    ? Number(Array.isArray(courseid) ? courseid[0] : courseid)
-    : NaN;
-
-  const handleRun = () => {
-    if (runFiberRef.current) return;
-    if (Number.isNaN(courseIdNum)) {
-      setRunError("Cannot run code: course ID is unavailable in this context.");
-      return;
-    }
-    setRunning(true);
-    setRunResult(null);
-    setRunError(null);
-    let fiber: Fiber.Fiber<any, any> | null = null;
-    let completedDuringFork = false;
-    const program = runCode(courseIdNum, code, resolvedLang).pipe(
-      // Bound the whole run so a hung submit or silent websocket close can't
-      // spin forever; the timeout failure is interrupted, which also triggers
-      // the AbortSignal cleanup inside streamCodeRunResult.
-      Effect.timeout("180 seconds"),
-      Effect.tap((res) => Effect.sync(() => setRunResult(res))),
-      Effect.tapError((err) =>
-        Effect.sync(() => {
-          const message = err instanceof Error ? err.message : String(err);
-          setRunError(message);
-          console.warn("Code run failed:", err);
-        }),
-      ),
-      Effect.ensuring(
-        Effect.sync(() => {
-          if (fiber === null) {
-            completedDuringFork = true;
-          } else if (runFiberRef.current === fiber) {
-            runFiberRef.current = null;
-          }
-          setRunning(false);
-        }),
-      ),
-    );
-    fiber = Effect.runFork(program);
-    if (!completedDuringFork) {
-      runFiberRef.current = fiber;
-    }
-  };
-
-  useEffect(
-    () => () => {
-      interruptFiber(runFiberRef);
-    },
-    [],
-  );
 
   const tokens =
     result &&
@@ -182,7 +121,7 @@ export default function CodeBlock({
         )}
       >
         <Text className="font-mono-bold text-sm text-gray-800 dark:text-gray-100">
-          {lang ? LANG_TO_READABLE_LANG[lang] : "Unknown Language"}
+          {lang ? getCodeLanguageLabel(lang) : "Unknown Language"}
         </Text>
         {canRun && (
           <Pressable
@@ -226,61 +165,12 @@ export default function CodeBlock({
         </ScrollView>
       )}
 
-      {running ? (
-        <View className="mt-2 rounded-lg bg-gray-900 p-3">
-          <Text className="font-mono text-sm text-gray-400">Running…</Text>
-        </View>
-      ) : null}
-
-      {runResult ? (
-        <View className="mt-2 overflow-hidden rounded-lg">
-          <View
-            className={cn(
-              "px-3 py-1.5",
-              runResult.exit_code === 0 ? "bg-green-900" : "bg-red-900",
-            )}
-          >
-            <Text className="font-mono-bold text-xs tracking-wide text-gray-100 uppercase">
-              {runResult.exit_code === 0 ? "Success" : "Failed"} · exit{" "}
-              {runResult.exit_code}
-            </Text>
-          </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            className="bg-gray-900 p-3"
-          >
-            <View>
-              {runResult.stdout ? (
-                <Text className="font-mono text-sm text-gray-100" selectable>
-                  {runResult.stdout}
-                </Text>
-              ) : null}
-              {runResult.stderr ? (
-                <Text className="font-mono text-sm text-red-400" selectable>
-                  {runResult.stderr}
-                </Text>
-              ) : null}
-              {!runResult.stdout && !runResult.stderr ? (
-                <Text className="font-mono text-sm text-gray-500">
-                  (no output)
-                </Text>
-              ) : null}
-            </View>
-          </ScrollView>
-        </View>
-      ) : null}
-
-      {runError ? (
-        <View className="mt-2 rounded-lg bg-red-950 p-3">
-          <Text className="font-mono-bold mb-1 text-xs tracking-wide text-red-300 uppercase">
-            Error
-          </Text>
-          <Text className="font-mono text-sm text-red-300" selectable>
-            {runError}
-          </Text>
-        </View>
-      ) : null}
+      <CodeRunOutput
+        running={running}
+        runResult={runResult}
+        runError={runError}
+        className="mt-2"
+      />
     </View>
   );
 }

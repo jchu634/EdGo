@@ -1,7 +1,3 @@
-## 1.0 Features
-
-- Support input + replying
-
 ## Potential Features
 
 - Render ANSI color codes in code-run output (currently stripped)

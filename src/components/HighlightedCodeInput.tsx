@@ -1,7 +1,7 @@
 import type { ThemedToken } from "@shikijs/core";
 import { Effect, Fiber } from "effect";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   ScrollView,
@@ -66,6 +66,15 @@ export default function HighlightedCodeInput({
 
   const highlighter = useOptionalHighlighter();
   const [localCode, setLocalCode] = useState(initialCode);
+  const lastReportedCodeRef = useRef(initialCode);
+
+  useEffect(() => {
+    if (initialCode !== lastReportedCodeRef.current) {
+      lastReportedCodeRef.current = initialCode;
+      setLocalCode(initialCode);
+    }
+  }, [initialCode]);
+
   const displayCode = editable ? localCode : initialCode;
   const [grammarTick, setGrammarTick] = useState(0);
   const [asyncResult, setAsyncResult] = useState<{
@@ -167,18 +176,20 @@ export default function HighlightedCodeInput({
           }}
           className="border-r border-gray-200 dark:border-neutral-800"
         >
-          {Array.from({ length: lineCount }, (_, idx) => (
-            <Text
-              key={idx}
-              style={[
-                BASE_CODE_STYLE,
-                { textAlign: "right", minWidth: gutterMinWidth },
-              ]}
-              className="text-gray-400 dark:text-gray-500"
-            >
-              {String(idx + 1).padStart(gutterDigits, " ")}
-            </Text>
-          ))}
+          {Array.from({ length: lineCount }, (_, idx) => idx + 1).map(
+            (lineNumber) => (
+              <Text
+                key={`gutter-${lineNumber}`}
+                style={[
+                  BASE_CODE_STYLE,
+                  { textAlign: "right", minWidth: gutterMinWidth },
+                ]}
+                className="text-gray-400 dark:text-gray-500"
+              >
+                {String(lineNumber).padStart(gutterDigits, " ")}
+              </Text>
+            ),
+          )}
         </View>
       )}
 
@@ -201,23 +212,29 @@ export default function HighlightedCodeInput({
               }}
             >
               {showHighlighted && tokens ? (
-                tokens.map((line, lineIdx) => (
-                  <Text key={lineIdx} style={BASE_CODE_STYLE} selectable>
-                    {line.length === 0
-                      ? " "
-                      : line.map((token, tokenIdx) => (
-                          <Text
-                            key={tokenIdx}
-                            style={{
-                              color: token.color ?? defaultTextColor,
-                              ...decodeFontStyle(token.fontStyle),
-                            }}
-                          >
-                            {token.content}
-                          </Text>
-                        ))}
-                  </Text>
-                ))
+                tokens
+                  .map((line, idx) => ({ lineNumber: idx + 1, line }))
+                  .map(({ lineNumber, line }) => (
+                    <Text
+                      key={`ro-line-${lineNumber}`}
+                      style={BASE_CODE_STYLE}
+                      selectable
+                    >
+                      {line.length === 0
+                        ? " "
+                        : line.map((token) => (
+                            <Text
+                              key={`ro-tok-${lineNumber}-${token.offset}`}
+                              style={{
+                                color: token.color ?? defaultTextColor,
+                                ...decodeFontStyle(token.fontStyle),
+                              }}
+                            >
+                              {token.content}
+                            </Text>
+                          ))}
+                    </Text>
+                  ))
               ) : displayCode.length > 0 ? (
                 <Text
                   style={[BASE_CODE_STYLE, { color: defaultTextColor }]}
@@ -249,23 +266,28 @@ export default function HighlightedCodeInput({
                     minHeight,
                   }}
                 >
-                  {tokens.map((line, lineIdx) => (
-                    <Text key={lineIdx} style={BASE_CODE_STYLE}>
-                      {line.length === 0
-                        ? " "
-                        : line.map((token, tokenIdx) => (
-                            <Text
-                              key={tokenIdx}
-                              style={{
-                                color: token.color ?? defaultTextColor,
-                                ...decodeFontStyle(token.fontStyle),
-                              }}
-                            >
-                              {token.content}
-                            </Text>
-                          ))}
-                    </Text>
-                  ))}
+                  {tokens
+                    .map((line, idx) => ({ lineNumber: idx + 1, line }))
+                    .map(({ lineNumber, line }) => (
+                      <Text
+                        key={`ed-line-${lineNumber}`}
+                        style={BASE_CODE_STYLE}
+                      >
+                        {line.length === 0
+                          ? " "
+                          : line.map((token) => (
+                              <Text
+                                key={`ed-tok-${lineNumber}-${token.offset}`}
+                                style={{
+                                  color: token.color ?? defaultTextColor,
+                                  ...decodeFontStyle(token.fontStyle),
+                                }}
+                              >
+                                {token.content}
+                              </Text>
+                            ))}
+                      </Text>
+                    ))}
                 </View>
               )}
 
@@ -277,7 +299,7 @@ export default function HighlightedCodeInput({
                 autoCapitalize="none"
                 autoCorrect={false}
                 spellCheck={false}
-                defaultValue={initialCode}
+                value={localCode}
                 placeholder={placeholder}
                 placeholderTextColor={placeholderColor}
                 underlineColorAndroid="transparent"
@@ -287,6 +309,7 @@ export default function HighlightedCodeInput({
                 }
                 onFocus={onFocus}
                 onChangeText={(nextCode) => {
+                  lastReportedCodeRef.current = nextCode;
                   setLocalCode(nextCode);
                   onChangeCode?.(nextCode);
                 }}

@@ -21,28 +21,33 @@ import FileComponent from "@/src/components/FileComponent";
 import SpoilerText from "@/src/components/SpoilerText";
 import VideoComponent from "@/src/components/VideoComponent";
 import WebSnippetComponent from "@/src/components/WebSnippetComponent";
-import type { EdCalloutType } from "@/src/lib/edDocument";
+import {
+  needsGfmFlavor,
+  splitDocumentIntoReaderChunks,
+  wrapContainerChildren,
+} from "@/src/lib/document/readerChunks";
+import {
+  type CalloutIconKey,
+  type EdCalloutType,
+  getCalloutSpec,
+} from "@/src/lib/document/registries";
+import type {
+  RenderXmlContext,
+  XmlElementNode,
+  XmlNode,
+} from "@/src/lib/document/xmlAst";
+import {
+  edXmlNodeToReaderMarkdown,
+  parseCodeFenceInfo,
+  parseImageTitleAspectRatio,
+  parseThreadRefUrl,
+} from "@/src/lib/document/xmlToMarkdown";
 import {
   getBlockquoteReaderMarkdownStyle,
   getCalloutReaderMarkdownStyle,
   getReaderMarkdownStyle,
   READER_MD4C_FLAGS,
 } from "@/src/lib/markdownTheme";
-import {
-  edXmlNodeToReaderMarkdown,
-  needsGfmFlavor,
-  parseCodeFenceInfo,
-  parseImageTitleAspectRatio,
-  parseThreadRefUrl,
-  parseVideoTitleDimensions,
-  splitDocumentAroundSpoilers,
-  wrapContainerChildren,
-} from "@/src/lib/readerMarkdown";
-import type {
-  RenderXmlContext,
-  XmlElementNode,
-  XmlNode,
-} from "@/src/lib/renderXML";
 import { useLinkTextContext } from "@/src/providers/modalProvider";
 
 // Stable module-level renderers so EnrichedMarkdownText never re-renders
@@ -63,82 +68,14 @@ export const READER_BLOCK_RENDERERS: MarkdownRenderers = {
     const aspectRatio = parseImageTitleAspectRatio(title);
     return <ContentImage uri={url} aspectRatio={aspectRatio} />;
   },
-  link: ({ url, label, title }) => {
-    if (title === "ed-file") {
-      return (
-        <FileComponent
-          node={{
-            type: "element",
-            tag: "file",
-            attrs: { url, filename: label },
-            children: [],
-            selfClosing: true,
-          }}
-        />
-      );
-    }
-    if (title.startsWith("ed-video")) {
-      const dims = parseVideoTitleDimensions(title);
-      return (
-        <VideoComponent
-          node={{
-            type: "element",
-            tag: "video",
-            attrs: { src: url, ...dims },
-            children: [],
-            selfClosing: true,
-          }}
-        />
-      );
-    }
-    if (title === "ed-web-snippet") {
-      return <WebSnippetComponent />;
-    }
-    return undefined;
-  },
 };
 
-function normalizeCalloutType(raw: string | undefined): EdCalloutType {
-  switch (raw?.toLowerCase()) {
-    case "success":
-      return "success";
-    case "warning":
-      return "warning";
-    case "error":
-      return "error";
-    default:
-      return "info";
-  }
-}
-
-function getCalloutPresentation(type: EdCalloutType) {
-  switch (type) {
-    case "success":
-      return {
-        containerClass: "bg-emerald-50 dark:bg-emerald-950",
-        edgeClass: "bg-emerald-600 dark:bg-emerald-500",
-        IconComponent: CheckCircleIcon,
-      };
-    case "warning":
-      return {
-        containerClass: "bg-amber-50 dark:bg-amber-950",
-        edgeClass: "bg-amber-600 dark:bg-amber-500",
-        IconComponent: WarningIcon,
-      };
-    case "error":
-      return {
-        containerClass: "bg-red-50 dark:bg-red-950",
-        edgeClass: "bg-red-600 dark:bg-red-500",
-        IconComponent: WarningOctagonIcon,
-      };
-    default:
-      return {
-        containerClass: "bg-blue-50 dark:bg-blue-950",
-        edgeClass: "bg-blue-600 dark:bg-blue-500",
-        IconComponent: InfoIcon,
-      };
-  }
-}
+const CALLOUT_ICONS: Record<CalloutIconKey, typeof InfoIcon> = {
+  info: InfoIcon,
+  warning: WarningIcon,
+  "check-circle": CheckCircleIcon,
+  "warning-octagon": WarningOctagonIcon,
+};
 
 export interface MarkdownContentProps {
   node: XmlNode;
@@ -166,7 +103,7 @@ function MarkdownSegment({
     [node, courseId, maxThreadNumber],
   );
 
-  const useGfm = useMemo(() => needsGfmFlavor(markdown), [markdown]);
+  const useGfm = useMemo(() => needsGfmFlavor(node), [node]);
   const markdownStyle = calloutType
     ? getCalloutReaderMarkdownStyle(isDark, calloutType)
     : inBlockquote
@@ -228,9 +165,8 @@ function CalloutBlock({
   node: XmlElementNode;
   context?: RenderXmlContext;
 }) {
-  const calloutType = normalizeCalloutType(node.attrs.type);
-  const { containerClass, edgeClass, IconComponent } =
-    getCalloutPresentation(calloutType);
+  const spec = getCalloutSpec(node.attrs.type);
+  const IconComponent = CALLOUT_ICONS[spec.icon];
   const innerNode = useMemo(
     () => wrapContainerChildren(node.children),
     [node.children],
@@ -238,16 +174,18 @@ function CalloutBlock({
 
   return (
     <View
-      className={`my-2 flex-row overflow-hidden rounded-lg ${containerClass}`}
+      className={`my-2 flex-row overflow-hidden rounded-lg ${spec.containerClass}`}
     >
-      <View className={`items-center justify-center px-2 py-3 ${edgeClass}`}>
+      <View
+        className={`items-center justify-center px-2 py-3 ${spec.edgeClass}`}
+      >
         <IconComponent size={18} color="#ffffff" weight="bold" />
       </View>
       <View className="flex-1 p-3">
         <MarkdownContent
           node={innerNode}
           context={context}
-          calloutType={calloutType}
+          calloutType={spec.type}
         />
       </View>
     </View>
@@ -286,7 +224,7 @@ function MarkdownContent({
   calloutType,
   inBlockquote,
 }: MarkdownContentProps) {
-  const chunks = useMemo(() => splitDocumentAroundSpoilers(node), [node]);
+  const chunks = useMemo(() => splitDocumentIntoReaderChunks(node), [node]);
 
   if (chunks.length === 1 && chunks[0].kind === "markdown") {
     return (
@@ -346,6 +284,12 @@ function MarkdownContent({
         }
         if (chunk.kind === "web-snippet") {
           return <WebSnippetComponent key={chunk.key} node={chunk.node} />;
+        }
+        if (chunk.kind === "file") {
+          return <FileComponent key={chunk.key} node={chunk.node} />;
+        }
+        if (chunk.kind === "video") {
+          return <VideoComponent key={chunk.key} node={chunk.node} />;
         }
         return (
           <MemoizedMarkdownSegment

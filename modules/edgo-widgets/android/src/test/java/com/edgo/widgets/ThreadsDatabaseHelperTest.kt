@@ -19,48 +19,64 @@ class ThreadsDatabaseHelperTest {
   val tempFolder = TemporaryFolder()
 
   private fun createMigratedEdGoDb(): File {
-    val dbFile = tempFolder.newFile("edgo.db")
-    val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+    // Built from the app's real drizzle/*.sql migrations (schema drift guard)
+    val dbFile = File(tempFolder.root, "edgo.db")
+    DrizzleMigrations.createMigratedDatabase(dbFile)
+    return dbFile
+  }
+
+  private fun threadsTableInfo(dbFile: File): List<Triple<String, Boolean, String?>> {
+    val db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
     try {
-      // Exact Drizzle migrations 0000..0007
-      db.execSQL(
-        """
-        CREATE TABLE `threads` (
-          `id` integer PRIMARY KEY NOT NULL,
-          `course_id` integer NOT NULL,
-          `title` text NOT NULL,
-          `number` integer NOT NULL,
-          `user_id` integer NOT NULL,
-          `type` text NOT NULL,
-          `content` text NOT NULL,
-          `document` text DEFAULT '' NOT NULL,
-          `category` text DEFAULT '' NOT NULL,
-          `subcategory` text DEFAULT '' NOT NULL,
-          `subsubcategory` text DEFAULT '' NOT NULL,
-          `star_count` integer DEFAULT 0 NOT NULL,
-          `view_count` integer DEFAULT 0 NOT NULL,
-          `vote_count` integer DEFAULT 0 NOT NULL,
-          `is_pinned` integer DEFAULT false NOT NULL,
-          `is_answered` integer DEFAULT false NOT NULL,
-          `is_student_answered` integer DEFAULT false NOT NULL,
-          `is_staff_answered` integer DEFAULT false NOT NULL,
-          `is_anonymous` integer DEFAULT false NOT NULL,
-          `user` text
-        );
-        """.trimIndent(),
-      )
-      db.execSQL("CREATE INDEX `threads_course_id_idx` ON `threads` (`course_id`);")
-      db.execSQL("ALTER TABLE `threads` ADD `reply_count` integer DEFAULT 0 NOT NULL;")
-      db.execSQL("ALTER TABLE `threads` ADD `created_at` text NOT NULL DEFAULT '';")
-      db.execSQL("ALTER TABLE `threads` ADD `updated_at` text;")
-      db.execSQL("ALTER TABLE `threads` ADD `is_starred` integer DEFAULT false NOT NULL;")
-      db.execSQL("ALTER TABLE `threads` ADD `is_voted` integer DEFAULT false NOT NULL;")
-      db.execSQL("ALTER TABLE `threads` ADD `is_seen` integer DEFAULT false NOT NULL;")
-      db.execSQL("ALTER TABLE `threads` ADD `is_hidden` integer DEFAULT false NOT NULL;")
+      db.rawQuery("PRAGMA table_info(`threads`)", null).use { cursor ->
+        val nameIdx = cursor.getColumnIndexOrThrow("name")
+        val notNullIdx = cursor.getColumnIndexOrThrow("notnull")
+        val defaultIdx = cursor.getColumnIndexOrThrow("dflt_value")
+        val out = mutableListOf<Triple<String, Boolean, String?>>()
+        while (cursor.moveToNext()) {
+          val default = if (cursor.isNull(defaultIdx)) null else cursor.getString(defaultIdx)
+          out.add(Triple(cursor.getString(nameIdx), cursor.getInt(notNullIdx) != 0, default))
+        }
+        return out
+      }
     } finally {
       db.close()
     }
-    return dbFile
+  }
+
+  @Test
+  fun drizzleSchemaContainsEveryColumnTheWidgetBinds() {
+    val dbFile = createMigratedEdGoDb()
+    val columns = threadsTableInfo(dbFile).map { it.first }.toSet()
+    val missing = ThreadsDatabaseHelper.REQUIRED_THREAD_COLUMNS - columns
+    assertTrue("drizzle/*.sql threads table is missing widget columns: $missing", missing.isEmpty())
+  }
+
+  @Test
+  fun drizzleSchemaAddsNoNotNullColumnsWithoutDefaultsBeyondTheWidgetContract() {
+    // The native upsert only binds REQUIRED_THREAD_COLUMNS; any extra NOT NULL column without a
+    // default would make every widget write fail at runtime.
+    val dbFile = createMigratedEdGoDb()
+    val unsafe = threadsTableInfo(dbFile)
+      .filter { (name, notNull, default) ->
+        name !in ThreadsDatabaseHelper.REQUIRED_THREAD_COLUMNS && notNull && default == null
+      }
+      .map { it.first }
+    assertTrue("Unsafe NOT NULL columns without defaults on threads: $unsafe", unsafe.isEmpty())
+  }
+
+  @Test
+  fun preThreadDetailsSchemaStillSyncs() {
+    // Users upgrading from builds before migration 0008 must keep working.
+    val dbFile = File(tempFolder.root, "edgo-0007.db")
+    DrizzleMigrations.createMigratedDatabase(dbFile, throughTag = "0007_ambitious_marten_broadcloak")
+    val result = ThreadsDatabaseHelper.syncCourseThreads(
+      dbFile = dbFile,
+      courseId = 101,
+      apiThreads = listOf(sampleThread(1, 101, 1, "Hi", "2026-05-10T10:00:00Z")),
+    )
+    assertEquals(CourseSyncDbStatus.OK, result.status)
+    assertEquals(1, result.upsertedCount)
   }
 
   private fun sampleThread(

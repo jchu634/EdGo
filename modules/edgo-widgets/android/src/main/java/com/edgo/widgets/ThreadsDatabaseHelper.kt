@@ -10,13 +10,10 @@ internal data class WidgetThreadRow(
   val courseId: Int,
   val number: Int,
   val title: String,
-  val category: String,
   val replyCount: Int,
   val viewCount: Int,
   val voteCount: Int,
   val isPinned: Boolean,
-  val isAnswered: Boolean,
-  val isStaffAnswered: Boolean,
   val isSeen: Boolean,
   val createdAt: String,
   val updatedAt: String?,
@@ -44,6 +41,15 @@ internal object ThreadsDatabaseHelper {
   private const val DB_FILE_NAME = "edgo.db"
   private const val BUSY_TIMEOUT_MS = 5_000
   private const val FRESH_THREAD_WINDOW_MS = 24L * 60L * 60L * 1000L
+
+  // The exact `threads` columns the native sync binds; must stay in sync with the drizzle/ migrations.
+  internal val REQUIRED_THREAD_COLUMNS: Set<String> = setOf(
+    "id", "course_id", "title", "number", "user_id", "type", "content", "document",
+    "category", "subcategory", "subsubcategory",
+    "star_count", "view_count", "vote_count", "reply_count",
+    "is_pinned", "is_answered", "is_student_answered", "is_staff_answered", "is_anonymous",
+    "user", "created_at", "updated_at", "is_starred", "is_voted", "is_seen", "is_hidden",
+  )
 
   fun getDatabaseFile(context: Context): File =
     File(File(context.applicationContext.filesDir, DB_DIR_NAME), DB_FILE_NAME)
@@ -116,9 +122,9 @@ internal object ThreadsDatabaseHelper {
 
       val sql = """
         SELECT
-          id, course_id, number, title, category,
+          id, course_id, number, title,
           $replyCol, view_count, vote_count,
-          is_pinned, is_answered, is_staff_answered, $seenCol,
+          is_pinned, $seenCol,
           created_at, $updatedCol
         FROM threads
         $whereClause
@@ -136,16 +142,13 @@ internal object ThreadsDatabaseHelper {
               courseId = cursor.getInt(1),
               number = cursor.getInt(2),
               title = cursor.getString(3) ?: "",
-              category = cursor.getString(4) ?: "",
-              replyCount = cursor.getInt(5),
-              viewCount = cursor.getInt(6),
-              voteCount = cursor.getInt(7),
-              isPinned = cursor.getInt(8) != 0,
-              isAnswered = cursor.getInt(9) != 0,
-              isStaffAnswered = cursor.getInt(10) != 0,
-              isSeen = cursor.getInt(11) != 0,
-              createdAt = cursor.getString(12) ?: "",
-              updatedAt = if (cursor.isNull(13)) null else cursor.getString(13),
+              replyCount = cursor.getInt(4),
+              viewCount = cursor.getInt(5),
+              voteCount = cursor.getInt(6),
+              isPinned = cursor.getInt(7) != 0,
+              isSeen = cursor.getInt(8) != 0,
+              createdAt = cursor.getString(9) ?: "",
+              updatedAt = if (cursor.isNull(10)) null else cursor.getString(10),
             ),
           )
         }
@@ -206,14 +209,7 @@ internal object ThreadsDatabaseHelper {
       configureBusyTimeout(db)
 
       val columns = getThreadsTableColumns(db)
-      val requiredColumns = setOf(
-        "id", "course_id", "title", "number", "user_id", "type", "content", "document",
-        "category", "subcategory", "subsubcategory",
-        "star_count", "view_count", "vote_count", "reply_count",
-        "is_pinned", "is_answered", "is_student_answered", "is_staff_answered", "is_anonymous",
-        "user", "created_at", "updated_at", "is_starred", "is_voted", "is_seen", "is_hidden",
-      )
-      if (!columns.containsAll(requiredColumns)) {
+      if (!columns.containsAll(REQUIRED_THREAD_COLUMNS)) {
         Log.w(TAG, "edgo.db threads table is not yet migrated to expected schema; skipping native write")
         return CourseSyncDbResult(
           upsertedCount = 0,
@@ -427,7 +423,6 @@ internal object ThreadsDatabaseHelper {
     val minNum = nonPinned.minOf { it.number }
     val maxNum = nonPinned.maxOf { it.number }
     val returnedIds = apiThreads.map { it.id }
-    if (returnedIds.isEmpty()) return
 
     val placeholders = returnedIds.joinToString(",") { "?" }
     val sql = """

@@ -1,5 +1,5 @@
-import { Ionicons } from "@expo/vector-icons";
-import type { Schema } from "effect";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Effect, Fiber, type Schema } from "effect";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   CaretRightIcon,
@@ -27,25 +27,24 @@ import { useUniwind } from "uniwind";
 import DraftsModal from "@/src/components/DraftsModal";
 import ThreadComposerModal from "@/src/components/ThreadComposerModal";
 import type { ThreadUser } from "@/src/db/schema";
+import { useSearchDbQuery } from "@/src/hooks/search/useSearchDbQuery";
+import { useSearchSync } from "@/src/hooks/search/useSearchSync";
+import { useThreadsDbQuery } from "@/src/hooks/threads/useThreadsDbQuery";
+import { useThreadsSync } from "@/src/hooks/threads/useThreadsSync";
 import { useCourseDrafts } from "@/src/hooks/useDrafts";
-import { useSearchDbQuery } from "@/src/hooks/useSearchDbQuery";
-import { useSearchSync } from "@/src/hooks/useSearchSync";
-import { useThreadsDbQuery } from "@/src/hooks/useThreadsDbQuery";
-import { useThreadsSync } from "@/src/hooks/useThreadsSync";
+import { useSearchQuery } from "@/src/lib/courseSearchStore";
+import { type CourseT, refreshUserAndCourses } from "@/src/lib/courses";
 import { type Draft, getDraft, type NewThreadDraft } from "@/src/lib/drafts";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
 import type { PostThreadResponseThreadT } from "@/src/lib/mutations";
-import type { CourseCategory } from "@/src/lib/schema";
+import type { CourseCategory, CourseRoleName } from "@/src/lib/schema";
 import {
   getCachedCourse,
-  getCachedCourseCategory,
   getCachedCourseRole,
   isStaffRole,
   settings,
 } from "@/src/lib/storage";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
-import { useSearchQuery } from "@/src/providers/modalProvider";
-
-import "@/global.css";
 
 const categoryColours = [
   "0d74da",
@@ -76,6 +75,7 @@ export default function CourseThreadList({
   courseId: number;
   sidebar?: boolean;
 }) {
+  const runtime = useAppRuntime();
   const { theme } = useUniwind();
   const [largerCards = false] = useMMKVBoolean(
     "ui.larger_cards",
@@ -106,12 +106,42 @@ export default function CourseThreadList({
     }
     previousSearchRequest.current = searchRequest;
   }, [sidebar, searchRequest]);
-  const courseCategories = getCachedCourseCategory(courseIdNum);
-  const course = useMemo(() => getCachedCourse(courseIdNum), [courseIdNum]);
-  const courseRole = useMemo(
-    () => getCachedCourseRole(courseIdNum),
-    [courseIdNum],
-  );
+  const cachedCourse = getCachedCourse(courseIdNum);
+  const cachedRole = getCachedCourseRole(courseIdNum);
+  const [hydratedCourse, setHydratedCourse] = useState<{
+    courseId: number;
+    course: CourseT | null;
+    role: CourseRoleName | null;
+  } | null>(null);
+
+  const course =
+    cachedCourse ??
+    (hydratedCourse?.courseId === courseIdNum ? hydratedCourse.course : null);
+  const courseRole =
+    cachedRole ??
+    (hydratedCourse?.courseId === courseIdNum ? hydratedCourse.role : null);
+  const courseCategories = course?.settings.discussion.categories ?? null;
+
+  useEffect(() => {
+    if (cachedCourse !== null) return;
+    const fiber = runtime.runFork(
+      refreshUserAndCourses().pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            setHydratedCourse({
+              courseId: courseIdNum,
+              course: getCachedCourse(courseIdNum),
+              role: getCachedCourseRole(courseIdNum),
+            });
+          }),
+        ),
+        Effect.catch(() => Effect.void),
+      ),
+    );
+    return () => {
+      Effect.runFork(Fiber.interrupt(fiber));
+    };
+  }, [cachedCourse, courseIdNum, runtime]);
   const isCourseReadonly =
     Boolean(course?.settings.discussion.readonly) && !isStaffRole(courseRole);
 
@@ -162,8 +192,9 @@ export default function CourseThreadList({
     searchCourseId === courseIdNum;
   const { searchResults } = useSearchDbQuery(
     courseIdNum,
-    searchQuery ?? "",
+    isSearchMode ? searchQuery : "",
     searchSort,
+    isSearchMode,
   );
   const { isSearching } = useSearchSync(
     courseIdNum,
@@ -216,11 +247,19 @@ export default function CourseThreadList({
   const renderPinnedThreadItem = useCallback(
     ({ item }: { item: ThreadUser }) => {
       const colour = categoryColourMap.get(item.category);
+      const isRead = item.isSeen;
       const cardClass = (
-        item.isSeen
-          ? "mx-2 w-56 flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-200 dark:bg-neutral-700"
-          : "mx-2 w-56 flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-300 dark:bg-neutral-800"
+        isRead
+          ? "mx-2 w-56 flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-300 dark:bg-neutral-800"
+          : "mx-2 w-56 flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-100 dark:bg-[#333333]"
       ).concat(item.isHidden ? " opacity-60" : "");
+      const iconColor = isRead
+        ? theme === "dark"
+          ? "#a3a3a3"
+          : "#4b5563"
+        : theme === "dark"
+          ? "#e2e8f0"
+          : "#111827";
       return (
         <Pressable
           className={cardClass}
@@ -243,7 +282,11 @@ export default function CourseThreadList({
           >
             <View className="flex w-full flex-row items-start justify-between">
               <Text
-                className="font-display-bold max-h-20 flex-1 pr-1 text-sm dark:text-slate-100"
+                className={
+                  isRead
+                    ? "font-display-medium max-h-20 flex-1 pr-1 text-sm text-gray-700 dark:text-neutral-300"
+                    : "font-display-bold max-h-20 flex-1 pr-1 text-sm text-black dark:text-slate-100"
+                }
                 numberOfLines={2}
               >
                 {item.title}
@@ -254,10 +297,7 @@ export default function CourseThreadList({
                     Deleted
                   </Text>
                 )}
-                <PushPinIcon
-                  size={14}
-                  color={theme === "dark" ? "white" : "black"}
-                />
+                <PushPinIcon size={14} color={iconColor} />
               </View>
             </View>
             <View
@@ -267,7 +307,13 @@ export default function CourseThreadList({
                   : "mt-0.5 flex flex-row items-center"
               }
             >
-              <Text className="font-display text-xs dark:text-slate-100">
+              <Text
+                className={
+                  isRead
+                    ? "font-display text-xs text-gray-600 dark:text-neutral-400"
+                    : "font-display text-xs text-gray-800 dark:text-slate-200"
+                }
+              >
                 {item.category}
               </Text>
             </View>
@@ -288,16 +334,34 @@ export default function CourseThreadList({
   const renderThreadItem = useCallback(
     ({ item }: { item: ThreadUser }) => {
       const colour = categoryColourMap.get(item.category);
+      const isRead = item.isSeen;
       const spacingClass = largerCards ? "mb-3" : "mb-2";
       const cardClass = (
-        item.isSeen
-          ? `w-80% mx-1.5 ${spacingClass} flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-200 dark:bg-neutral-700`
-          : `w-80% mx-1.5 ${spacingClass} flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-300 dark:bg-neutral-800`
+        isRead
+          ? `mx-1.5 ${spacingClass} flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-300 dark:bg-neutral-800`
+          : `mx-1.5 ${spacingClass} flex-row overflow-hidden rounded-l-sm rounded-r-2xl bg-gray-100 dark:bg-[#333333]`
       ).concat(item.isHidden ? " opacity-60" : "");
       const iconSize = largerCards ? 20 : 15;
+      const iconColor = isRead
+        ? theme === "dark"
+          ? "#a3a3a3"
+          : "#4b5563"
+        : theme === "dark"
+          ? "#e2e8f0"
+          : "#111827";
+      const titleToneClass = isRead
+        ? "font-display-medium text-gray-700 dark:text-neutral-300"
+        : "font-display-bold text-black dark:text-slate-100";
+      const categoryToneClass = isRead
+        ? "font-display text-gray-600 dark:text-neutral-400"
+        : "font-display text-gray-800 dark:text-slate-200";
       const metaTextClass = largerCards
-        ? "font-display pl-2 dark:text-slate-100"
-        : "font-display pl-1.5 text-xs dark:text-slate-100";
+        ? isRead
+          ? "font-display pl-2 text-gray-600 dark:text-neutral-400"
+          : "font-display pl-2 text-gray-800 dark:text-slate-100"
+        : isRead
+          ? "font-display pl-1.5 text-xs text-gray-600 dark:text-neutral-400"
+          : "font-display pl-1.5 text-xs text-gray-800 dark:text-slate-100";
       return (
         <Pressable
           className={cardClass}
@@ -330,8 +394,8 @@ export default function CourseThreadList({
               <Text
                 className={
                   sidebar
-                    ? "font-display-bold flex-1 dark:text-slate-100"
-                    : "font-display-bold max-h-30 w-100 truncate dark:text-slate-100"
+                    ? `${titleToneClass} flex-1`
+                    : `${titleToneClass} max-h-30 w-100 truncate`
                 }
                 numberOfLines={sidebar ? (largerCards ? 3 : 2) : undefined}
               >
@@ -355,10 +419,7 @@ export default function CourseThreadList({
                   />
                 )}
                 {item.isPinned && (
-                  <PushPinIcon
-                    size={iconSize}
-                    color={theme === "dark" ? "white" : "black"}
-                  />
+                  <PushPinIcon size={iconSize} color={iconColor} />
                 )}
               </View>
             </View>
@@ -377,8 +438,8 @@ export default function CourseThreadList({
                 <Text
                   className={
                     largerCards
-                      ? "font-display dark:text-slate-100"
-                      : "font-display text-xs dark:text-slate-100"
+                      ? categoryToneClass
+                      : `${categoryToneClass} text-xs`
                   }
                 >
                   {item.category}
@@ -392,19 +453,13 @@ export default function CourseThreadList({
                 {item.replyCount !== 0 && (
                   <View className="flex min-w-10 flex-row items-center">
                     <Text className={metaTextClass}>{item.replyCount}</Text>
-                    <ChatsIcon
-                      size={iconSize}
-                      color={theme === "dark" ? "white" : "black"}
-                    />
+                    <ChatsIcon size={iconSize} color={iconColor} />
                   </View>
                 )}
 
                 <View className="flex min-w-10 flex-row items-center">
                   <Text className={metaTextClass}>{item.viewCount}</Text>
-                  <EyeIcon
-                    size={iconSize}
-                    color={theme === "dark" ? "white" : "black"}
-                  />
+                  <EyeIcon size={iconSize} color={iconColor} />
                 </View>
                 <View className="flex min-w-10 flex-row items-center">
                   <Text className={metaTextClass}>{item.voteCount}</Text>

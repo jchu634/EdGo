@@ -1,0 +1,155 @@
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/renderer/SpanStyleCache.kt b/android/src/main/java/com/swmansion/enriched/markdown/renderer/SpanStyleCache.kt
+--- a/android/src/main/java/com/swmansion/enriched/markdown/renderer/SpanStyleCache.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/renderer/SpanStyleCache.kt
+@@ -100,6 +100,29 @@ class SpanStyleCache(
+     return compiledVariantPatterns.firstOrNull { (regex, _) -> regex.containsMatchIn(url) }?.second
+   }
+ 
++  val strongBaseTypeface: Typeface? by lazy {
++    strongFontFamily.takeIf { it.isNotEmpty() }?.let { getTypeface(it, Typeface.NORMAL) }
++  }
++
++  val emphasisBaseTypeface: Typeface? by lazy {
++    emphasisFontFamily.takeIf { it.isNotEmpty() }?.let { getTypeface(it, Typeface.NORMAL) }
++  }
++
++  val boldItalicTypeface: Typeface? by lazy {
++    if (strongFontFamily.isEmpty()) return@lazy null
++    val candidate =
++      if (emphasisFontFamily.endsWith("_Italic") && !strongFontFamily.endsWith("_Italic")) {
++        "${strongFontFamily}_Italic"
++      } else {
++        null
++      }
++    if (candidate != null) {
++      val loaded = getTypeface(candidate, Typeface.NORMAL)
++      if (loaded != Typeface.DEFAULT) return@lazy loaded
++    }
++    Typeface.create(getTypeface(strongFontFamily, Typeface.NORMAL), Typeface.ITALIC)
++  }
++
+   /**
+    * Cached typeface for font family + style (BOLD, ITALIC, BOLD_ITALIC).
+    *
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/spans/EmphasisSpan.kt b/android/src/main/java/com/swmansion/enriched/markdown/spans/EmphasisSpan.kt
+--- a/android/src/main/java/com/swmansion/enriched/markdown/spans/EmphasisSpan.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/spans/EmphasisSpan.kt
+@@ -22,12 +22,18 @@ class EmphasisSpan(
+ 
+   private fun applyEmphasisStyle(tp: TextPaint) {
+     val currentTypeface = tp.typeface ?: Typeface.DEFAULT
+-    val isBold = (currentTypeface.style) and Typeface.BOLD != 0
++    val isBold =
++      ((currentTypeface.style) and Typeface.BOLD != 0) ||
++        (styleCache.strongBaseTypeface != null && currentTypeface == styleCache.strongBaseTypeface)
+     val style = if (isBold) Typeface.BOLD_ITALIC else Typeface.ITALIC
+     tp.typeface =
+       if (styleCache.emphasisFontFamily.isNotEmpty()) {
+-        val resolvedStyle = if (styleCache.emphasisFontStyle == "normal") Typeface.NORMAL else style
+-        styleCache.getTypeface(styleCache.emphasisFontFamily, resolvedStyle)
++        if (isBold && styleCache.emphasisFontStyle == "normal") {
++          styleCache.boldItalicTypeface ?: Typeface.create(currentTypeface, Typeface.ITALIC)
++        } else {
++          val resolvedStyle = if (styleCache.emphasisFontStyle == "normal") Typeface.NORMAL else style
++          styleCache.getTypeface(styleCache.emphasisFontFamily, resolvedStyle)
++        }
+       } else if (styleCache.emphasisFontStyle == "normal") {
+         currentTypeface
+       } else {
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/spans/StrongSpan.kt b/android/src/main/java/com/swmansion/enriched/markdown/spans/StrongSpan.kt
+--- a/android/src/main/java/com/swmansion/enriched/markdown/spans/StrongSpan.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/spans/StrongSpan.kt
+@@ -26,12 +26,18 @@ class StrongSpan(
+     tp.textSize = blockStyle.fontSize
+ 
+     val currentTypeface = tp.typeface ?: Typeface.DEFAULT
+-    val isItalic = (currentTypeface.style) and Typeface.ITALIC != 0
++    val isItalic =
++      ((currentTypeface.style) and Typeface.ITALIC != 0) ||
++        (styleCache.emphasisBaseTypeface != null && currentTypeface == styleCache.emphasisBaseTypeface)
+     val style = if (isItalic) Typeface.BOLD_ITALIC else Typeface.BOLD
+     tp.typeface =
+       if (styleCache.strongFontFamily.isNotEmpty()) {
+-        val resolvedStyle = if (styleCache.strongFontWeight == "normal") Typeface.NORMAL else style
+-        styleCache.getTypeface(styleCache.strongFontFamily, resolvedStyle)
++        if (isItalic && styleCache.strongFontWeight == "normal") {
++          styleCache.boldItalicTypeface ?: styleCache.getTypeface(styleCache.strongFontFamily, Typeface.ITALIC)
++        } else {
++          val resolvedStyle = if (styleCache.strongFontWeight == "normal") Typeface.NORMAL else style
++          styleCache.getTypeface(styleCache.strongFontFamily, resolvedStyle)
++        }
+       } else {
+         Typeface.create(currentTypeface, style)
+       }
+diff --git a/ios/renderer/EmphasisRenderer.m b/ios/renderer/EmphasisRenderer.m
+--- a/ios/renderer/EmphasisRenderer.m
++++ b/ios/renderer/EmphasisRenderer.m
+@@ -24,6 +24,7 @@
+   BlockStyle *blockStyle = [context getBlockStyle];
+   RCTUIColor *configEmphasisColor = [_config emphasisColor];
+   NSString *emphasisFontFamily = [_config emphasisFontFamily];
++  NSString *strongFontFamily = [_config strongFontFamily];
+   NSString *emphasisFontStyle = [_config emphasisFontStyle];
+   BOOL useNormalStyle = [emphasisFontStyle isEqualToString:@"normal"];
+ 
+@@ -40,8 +41,21 @@
+                             UIFont *resolvedFont = nil;
+ 
+                             if (emphasisFontFamily.length > 0) {
++                              BOOL isBold = (([currentFont.fontDescriptor symbolicTraits] & UIFontDescriptorTraitBold) != 0) ||
++                                            (strongFontFamily.length > 0 &&
++                                             ([currentFont.fontName isEqualToString:strongFontFamily] ||
++                                              [currentFont.familyName isEqualToString:strongFontFamily]));
++                              NSString *targetFamily = emphasisFontFamily;
++                              if (isBold && useNormalStyle && strongFontFamily.length > 0 &&
++                                  [emphasisFontFamily hasSuffix:@"_Italic"] &&
++                                  ![strongFontFamily hasSuffix:@"_Italic"]) {
++                                NSString *boldItalicCandidate = [strongFontFamily stringByAppendingString:@"_Italic"];
++                                if ([UIFont fontWithName:boldItalicCandidate size:currentFont.pointSize] != nil) {
++                                  targetFamily = boldItalicCandidate;
++                                }
++                              }
+                               resolvedFont = [RCTFont updateFont:currentFont
+-                                                      withFamily:emphasisFontFamily
++                                                      withFamily:targetFamily
+                                                             size:nil
+                                                           weight:nil
+                                                            style:useNormalStyle ? nil : @"italic"
+diff --git a/ios/renderer/StrongRenderer.m b/ios/renderer/StrongRenderer.m
+--- a/ios/renderer/StrongRenderer.m
++++ b/ios/renderer/StrongRenderer.m
+@@ -26,6 +26,7 @@
+   RCTUIColor *calculatedColor =
+       configStrongColor ? [RenderContext calculateStrongColor:configStrongColor blockColor:blockStyle.color] : nil;
+   NSString *strongFontFamily = [_config strongFontFamily];
++  NSString *emphasisFontFamily = [_config emphasisFontFamily];
+   NSString *strongFontWeight = [_config strongFontWeight];
+   BOOL useNormalWeight = [strongFontWeight isEqualToString:@"normal"];
+ 
+@@ -39,12 +40,24 @@
+                             UIFont *resolvedFont = currentFont;
+ 
+                             if (strongFontFamily.length > 0) {
++                              BOOL isItalic = (([currentFont.fontDescriptor symbolicTraits] & UIFontDescriptorTraitItalic) != 0) ||
++                                              (emphasisFontFamily.length > 0 &&
++                                               ([currentFont.fontName isEqualToString:emphasisFontFamily] ||
++                                                [currentFont.familyName isEqualToString:emphasisFontFamily]));
++                              NSString *targetFamily = strongFontFamily;
++                              if (isItalic && useNormalWeight && [emphasisFontFamily hasSuffix:@"_Italic"] &&
++                                  ![strongFontFamily hasSuffix:@"_Italic"]) {
++                                NSString *boldItalicCandidate = [strongFontFamily stringByAppendingString:@"_Italic"];
++                                if ([UIFont fontWithName:boldItalicCandidate size:currentFont.pointSize] != nil) {
++                                  targetFamily = boldItalicCandidate;
++                                }
++                              }
+                               NSString *weight = useNormalWeight ? nil : @"bold";
+                               resolvedFont = [RCTFont updateFont:currentFont
+-                                                      withFamily:strongFontFamily
++                                                      withFamily:targetFamily
+                                                             size:nil
+                                                           weight:weight
+-                                                           style:nil
++                                                           style:(isItalic && [targetFamily isEqualToString:strongFontFamily]) ? @"italic" : nil
+                                                          variant:nil
+                                                  scaleMultiplier:1.0];
+                             } else if (!([currentFont.fontDescriptor symbolicTraits] & UIFontDescriptorTraitBold)) {

@@ -1,23 +1,21 @@
-import { inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/expo-sqlite/async";
-import { Effect } from "effect";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-} from "effect/http";
 import * as BackgroundTask from "expo-background-task";
 import { openDatabaseSync } from "expo-sqlite";
 import * as TaskManager from "expo-task-manager";
-import * as schema from "@/src/db/schema";
+import { EdApiClient } from "@/src/lib/effect/edApiClient";
+import { isAccessError } from "@/src/lib/effect/errors";
+import {
+  type AppRuntime,
+  createLiveAppRuntime,
+} from "@/src/lib/effect/runtime";
+import { getLiveSessionEpoch } from "@/src/lib/effect/session";
+import { ThreadStore } from "@/src/lib/effect/threadStore";
 import {
   isInSleepHours,
   requestNotificationPermissions,
   sendNewThreadNotification,
   shouldSendNotification,
 } from "@/src/lib/notifications";
-import { UserResponse } from "@/src/lib/schema";
 import {
   cacheCourses,
   getApiKey,
@@ -25,37 +23,29 @@ import {
   initStorage,
 } from "@/src/lib/storage";
 import {
-  fetchThreadsFromApi,
-  getThreadWriteSessionEpoch,
-  isThreadAccessError,
-  syncThreadsToDb,
-} from "@/src/lib/threads";
-import {
   completeAndroidNotificationSlot,
   releaseAndroidNotificationSlot,
   syncWidgetConfig,
   tryReserveAndroidNotificationSlot,
 } from "@/src/lib/widgets";
 
-export const TASK_NAME = "background-thread-sync";
+const TASK_NAME = "background-thread-sync";
+
+const SQLITE_PRAGMAS = "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;";
 
 let isTaskDefined = false;
+let cachedBackgroundDb: ReturnType<typeof drizzle> | null = null;
+let cachedBackgroundRuntime: AppRuntime | null = null;
 
-function getBackgroundDb() {
-  const expoDb = openDatabaseSync("edgo.db", { enableChangeListener: true });
-  return drizzle(expoDb);
-}
-
-function fetchCoursesFromApi(apiKey: string) {
-  return Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-    const request = HttpClientRequest.get("https://edstem.org/api/user").pipe(
-      HttpClientRequest.bearerToken(apiKey),
-      HttpClientRequest.acceptJson,
-    );
-    const response = yield* client.execute(request);
-    return yield* HttpClientResponse.schemaBodyJson(UserResponse)(response);
-  }).pipe(Effect.provide(FetchHttpClient.layer));
+function getBackgroundRuntime(): AppRuntime {
+  if (cachedBackgroundRuntime) return cachedBackgroundRuntime;
+  if (!cachedBackgroundDb) {
+    const expoDb = openDatabaseSync("edgo.db", { enableChangeListener: true });
+    expoDb.execSync(SQLITE_PRAGMAS);
+    cachedBackgroundDb = drizzle(expoDb);
+  }
+  cachedBackgroundRuntime = createLiveAppRuntime(cachedBackgroundDb);
+  return cachedBackgroundRuntime;
 }
 
 function defineBackgroundTask() {
@@ -65,19 +55,21 @@ function defineBackgroundTask() {
   TaskManager.defineTask(TASK_NAME, async () => {
     try {
       await initStorage();
-      const sessionEpoch = getThreadWriteSessionEpoch();
+      const sessionEpoch = getLiveSessionEpoch();
       const apiKey = await getApiKey();
       if (!apiKey) return BackgroundTask.BackgroundTaskResult.Failed;
 
       const isSessionValid = async () =>
-        getThreadWriteSessionEpoch() === sessionEpoch &&
+        getLiveSessionEpoch() === sessionEpoch &&
         (await getApiKey()) === apiKey;
 
-      const db = getBackgroundDb();
+      const runtime = getBackgroundRuntime();
 
       let courses = getCachedCourses();
       try {
-        const response = await Effect.runPromise(fetchCoursesFromApi(apiKey));
+        const response = await runtime.runPromise(
+          EdApiClient.use((api) => api.getUserAndCourses({ apiKey })),
+        );
         const mapped = response.courses.map((c) => c.course);
         if (!(await isSessionValid())) {
           return BackgroundTask.BackgroundTaskResult.Failed;
@@ -102,33 +94,35 @@ function defineBackgroundTask() {
       }
 
       let hasNotifiedInRun = false;
+      let syncedAnyCourse = false;
+      let hadNonAccessError = false;
 
       for (const course of courses) {
         try {
           if (!(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
-          const response = await Effect.runPromise(
-            fetchThreadsFromApi(course.id, { sort: "new" }),
+          const readStateVersion = await runtime.runPromise(
+            ThreadStore.use((store) => store.captureReadStateVersion()),
+          );
+          const response = await runtime.runPromise(
+            EdApiClient.use((api) =>
+              api.getThreads(course.id, { sort: "new", apiKey }),
+            ),
           );
           if (!(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
-          if (!response || response.threads.length === 0) continue;
+          if (!response || response.threads.length === 0) {
+            syncedAnyCourse = true;
+            continue;
+          }
 
           const apiIds = response.threads.map((t) => t.id);
 
-          const existing = await db
-            .select({ id: schema.threadsTable.id })
-            .from(schema.threadsTable)
-            .where(
-              apiIds.length > 0
-                ? inArray(schema.threadsTable.id, apiIds)
-                : sql`1 = 0`,
-            )
-            .execute();
-
-          const existingIds = new Set(existing.map((t) => t.id));
+          const existingIds = await runtime.runPromise(
+            ThreadStore.use((store) => store.getExistingThreadIds(apiIds)),
+          );
           const newThreads = response.threads.filter(
             (t) => !existingIds.has(t.id),
           );
@@ -136,15 +130,18 @@ function defineBackgroundTask() {
           if (!(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
-          const wrote = await syncThreadsToDb(
-            db,
-            course.id,
-            response.threads as any,
-            { sessionEpoch },
+          const wrote = await runtime.runPromise(
+            ThreadStore.use((store) =>
+              store.upsertThreads(course.id, response.threads, {
+                sessionEpoch,
+                readStateVersion,
+              }),
+            ),
           );
           if (!wrote || !(await isSessionValid())) {
             return BackgroundTask.BackgroundTaskResult.Failed;
           }
+          syncedAnyCourse = true;
 
           if (
             !hasNotifiedInRun &&
@@ -164,7 +161,7 @@ function defineBackgroundTask() {
                   course.id,
                   {
                     shouldRecordTimestamp: () =>
-                      getThreadWriteSessionEpoch() === sessionEpoch,
+                      getLiveSessionEpoch() === sessionEpoch,
                     skipNativeTimestampSync: true,
                   },
                 );
@@ -177,12 +174,13 @@ function defineBackgroundTask() {
             }
           }
         } catch (err) {
-          if (isThreadAccessError(err)) {
+          if (isAccessError(err)) {
             console.warn(
               `[backgroundSync] Skipping inaccessible course ${course.id}:`,
               err instanceof Error ? err.message : err,
             );
           } else {
+            hadNonAccessError = true;
             console.error(
               `[backgroundSync] Error syncing course ${course.id}:`,
               err,
@@ -192,6 +190,9 @@ function defineBackgroundTask() {
       }
 
       if (!(await isSessionValid())) {
+        return BackgroundTask.BackgroundTaskResult.Failed;
+      }
+      if (hadNonAccessError && !syncedAnyCourse) {
         return BackgroundTask.BackgroundTaskResult.Failed;
       }
       syncWidgetConfig(undefined, { refresh: true });
@@ -205,6 +206,7 @@ function defineBackgroundTask() {
 }
 
 defineBackgroundTask();
+
 export async function registerBackgroundSyncTask(): Promise<void> {
   const apiKey = await getApiKey();
   if (!apiKey) return;
@@ -232,13 +234,5 @@ export async function unregisterBackgroundSyncTask(): Promise<void> {
     }
   } catch (err) {
     console.error("[backgroundSync] Failed to unregister task:", err);
-  }
-}
-
-export async function isBackgroundSyncRegistered(): Promise<boolean> {
-  try {
-    return await TaskManager.isTaskRegisteredAsync(TASK_NAME);
-  } catch {
-    return false;
   }
 }

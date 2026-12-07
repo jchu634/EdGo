@@ -4,7 +4,6 @@ const _baseUser = Schema.Struct({
   id: Schema.Number,
   name: Schema.String,
   avatar: Schema.NullOr(Schema.String),
-  // course_role: Schema.Literal("admin", "student"),
 });
 
 const userSettings = Schema.Struct({
@@ -95,7 +94,7 @@ export function getNormalizedCourseCategories(
   return normalizeCategoryList(discussion.categories);
 }
 
-export const UserResponseUser = Schema.Struct({
+const UserResponseUser = Schema.Struct({
   ..._baseUser.fields,
   email: Schema.String,
   username: Schema.NullOr(Schema.String),
@@ -112,7 +111,6 @@ export const Course = Schema.Struct({
   settings: Schema.Struct({
     discussion: Schema.Struct({
       sortable_feed: Schema.Boolean,
-      // default_feed_sort_order: Schema.NullOr(Schema.String),
       thread_numbers: Schema.Boolean,
       readonly: Schema.Boolean,
       categories: Schema.NullOr(Schema.Array(CourseCategory)),
@@ -174,11 +172,10 @@ interface EdComment extends Schema.Struct.Type<typeof edCommentFields> {
   readonly comments: readonly EdComment[];
 }
 
-// eslint-disable-next-line @typescript-eslint/no-redeclare
 const EdComment = Schema.Struct({
   ...edCommentFields,
   comments: Schema.Array(
-    Schema.suspend((): Schema.Schema<EdComment> => EdComment),
+    Schema.suspend((): Schema.Codec<EdComment> => EdComment),
   ),
 });
 
@@ -234,7 +231,7 @@ export const ThreadDetail = Schema.Struct({
   answers: Schema.Array(EdComment),
 });
 
-export const RoleName = Schema.Literals([
+const RoleName = Schema.Literals([
   "student",
   "mentor",
   "tutor",

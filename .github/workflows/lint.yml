@@ -1,4 +1,4 @@
-name: Lint
+name: CI
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
 
 jobs:
   lint:
+    name: Lint, Typecheck & Test
     runs-on: ubuntu-latest
 
     steps:
@@ -23,3 +24,35 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm lint
+
+      - run: pnpm typecheck
+
+      - run: pnpm test
+
+  android-widget-tests:
+    name: Android Widget Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm exec expo prebuild --platform android --no-install
+
+      - name: Run edgo-widgets Robolectric unit tests
+        working-directory: android
+        run: ./gradlew :edgo-widgets:testDebugUnitTest --no-daemon

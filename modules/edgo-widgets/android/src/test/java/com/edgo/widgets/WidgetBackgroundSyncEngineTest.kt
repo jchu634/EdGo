@@ -3,7 +3,6 @@ package com.edgo.widgets
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
-import android.database.sqlite.SQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,47 +75,8 @@ class WidgetBackgroundSyncEngineTest {
   )
 
   private fun createMigratedAppDb() {
-    val dbFile = ThreadsDatabaseHelper.getDatabaseFile(context)
-    dbFile.parentFile?.mkdirs()
-    if (dbFile.exists()) dbFile.delete()
-    val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
-    try {
-      db.execSQL(
-        """
-        CREATE TABLE `threads` (
-          `id` integer PRIMARY KEY NOT NULL,
-          `course_id` integer NOT NULL,
-          `title` text NOT NULL,
-          `number` integer NOT NULL,
-          `user_id` integer NOT NULL,
-          `type` text NOT NULL,
-          `content` text NOT NULL,
-          `document` text DEFAULT '' NOT NULL,
-          `category` text DEFAULT '' NOT NULL,
-          `subcategory` text DEFAULT '' NOT NULL,
-          `subsubcategory` text DEFAULT '' NOT NULL,
-          `star_count` integer DEFAULT 0 NOT NULL,
-          `view_count` integer DEFAULT 0 NOT NULL,
-          `vote_count` integer DEFAULT 0 NOT NULL,
-          `reply_count` integer DEFAULT 0 NOT NULL,
-          `is_pinned` integer DEFAULT false NOT NULL,
-          `is_answered` integer DEFAULT false NOT NULL,
-          `is_student_answered` integer DEFAULT false NOT NULL,
-          `is_staff_answered` integer DEFAULT false NOT NULL,
-          `is_anonymous` integer DEFAULT false NOT NULL,
-          `user` text,
-          `created_at` text NOT NULL DEFAULT '',
-          `updated_at` text,
-          `is_starred` integer DEFAULT false NOT NULL,
-          `is_voted` integer DEFAULT false NOT NULL,
-          `is_seen` integer DEFAULT false NOT NULL,
-          `is_hidden` integer DEFAULT false NOT NULL
-        );
-        """.trimIndent(),
-      )
-    } finally {
-      db.close()
-    }
+    // Built from the app's real drizzle/*.sql migrations (schema drift guard)
+    DrizzleMigrations.createMigratedDatabase(ThreadsDatabaseHelper.getDatabaseFile(context))
   }
 
   private fun localTime(hour: Int, minute: Int = 0): Long {
@@ -177,7 +137,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(threads.size, emptyList(), CourseSyncDbStatus.OK)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
         fastPathTimeoutMs = 100L,
       ),
     )
@@ -202,7 +161,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(threads.size, emptyList(), CourseSyncDbStatus.OK)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
 
@@ -253,7 +211,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(threads.size, emptyList(), CourseSyncDbStatus.OK)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
         fastPathTimeoutMs = 200L,
       ),
     )
@@ -288,7 +245,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(threads.size, emptyList(), CourseSyncDbStatus.OK)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
 
@@ -315,7 +271,6 @@ class WidgetBackgroundSyncEngineTest {
         fetchCourses = { listOf(course) },
         fetchThreads = { _, _, _ -> throw EdApiException("Service Unavailable", 503) },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertEquals("error", transientOutcome.status)
@@ -333,7 +288,6 @@ class WidgetBackgroundSyncEngineTest {
         fetchCourses = { listOf(course) },
         fetchThreads = { _, _, _ -> throw EdApiException("Forbidden", 403) },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertEquals("error", accessOutcome.status)
@@ -357,7 +311,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(0, emptyList(), CourseSyncDbStatus.SCHEMA_NOT_READY)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertEquals("schema_not_ready", schemaOutcome.status)
@@ -376,7 +329,6 @@ class WidgetBackgroundSyncEngineTest {
           CourseSyncDbResult(0, emptyList(), CourseSyncDbStatus.FAILED)
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertEquals("db_error", dbFailOutcome.status)
@@ -408,7 +360,6 @@ class WidgetBackgroundSyncEngineTest {
           allowPost
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertFalse(sleepSync.notified)
@@ -430,7 +381,6 @@ class WidgetBackgroundSyncEngineTest {
           false
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertFalse(deniedSync.notified)
@@ -453,7 +403,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertTrue(deliveredSync.notified)
@@ -526,7 +475,6 @@ class WidgetBackgroundSyncEngineTest {
         fetchCourses = { listOf(course) },
         fetchThreads = { _, _, _ -> throw IOException("Connection reset") },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertEquals("error", outcome.status)
@@ -566,7 +514,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
 
@@ -610,7 +557,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
 
@@ -872,7 +818,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertFalse(blockedOutcome.notified)
@@ -894,7 +839,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertFalse(withinCooldown.notified)
@@ -915,7 +859,6 @@ class WidgetBackgroundSyncEngineTest {
           true
         },
         refreshWidgets = { _, _ -> },
-        notifyJs = { _, _, _, _ -> },
       ),
     )
     assertTrue(afterCooldown.notified)

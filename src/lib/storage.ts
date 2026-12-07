@@ -6,13 +6,19 @@ import {
   Course,
   type CourseCategory,
   type CourseRoleName,
-  ThreadDetailResponse,
 } from "@/src/lib/schema";
 
+type CourseT = Schema.Schema.Type<typeof Course>;
+
 let courseCache: MMKV | null = null;
-let threadCache: MMKV | null = null;
 let draftsStore: MMKV | null = null;
 export let settings: MMKV | null = null;
+
+// In-memory memoization for course metadata & roles so renders never re-parse
+// or re-decode MMKV JSON. `undefined` means cold (not yet loaded from MMKV).
+let memoizedCourses: CourseT[] | null | undefined;
+let memoizedCoursesById: Map<number, CourseT> | null = null;
+let memoizedCourseRoles: Record<string, CourseRoleName> | null | undefined;
 
 const API_KEY_KEY = "edstem_bearer_token";
 const ENCRYPTION_KEY_STORE_KEY = "mmkv_encryption_key";
@@ -39,19 +45,12 @@ async function getOrCreateEncryptionKey(): Promise<string> {
 }
 
 export async function initStorage(): Promise<void> {
-  if (courseCache && threadCache && settings && draftsStore) return;
+  if (courseCache && settings && draftsStore) return;
 
   const encryptionKey = await getOrCreateEncryptionKey();
   if (!courseCache) {
     courseCache = createMMKV({
       id: "courseCache",
-      encryptionKey: encryptionKey,
-      encryptionType: "AES-128",
-    });
-  }
-  if (!threadCache) {
-    threadCache = createMMKV({
-      id: "threadCache",
       encryptionKey: encryptionKey,
       encryptionType: "AES-128",
     });
@@ -80,10 +79,6 @@ export function getDraftsStore(): MMKV {
   return requireStore(draftsStore, "draftsStore");
 }
 
-export function clearDraftsStore(): void {
-  requireStore(draftsStore, "draftsStore").clearAll();
-}
-
 export async function getApiKey(): Promise<string | null> {
   return SecureStore.getItemAsync(API_KEY_KEY);
 }
@@ -98,45 +93,66 @@ export async function clearApiKey(): Promise<void> {
   await SecureStore.deleteItemAsync(API_KEY_KEY);
 }
 
+function rebuildCoursesIndex(courses: CourseT[] | null): void {
+  if (!courses) {
+    memoizedCoursesById = null;
+    return;
+  }
+  const map = new Map<number, CourseT>();
+  for (const course of courses) {
+    map.set(course.id, course);
+  }
+  memoizedCoursesById = map;
+}
+
 export function clearCourseCache(): void {
   requireStore(courseCache, "courseCache").clearAll();
+  memoizedCourses = null;
+  memoizedCoursesById = null;
+  memoizedCourseRoles = null;
 }
 
-export function clearThreadCache(): void {
-  requireStore(threadCache, "threadCache").clearAll();
-}
-
-export function cacheCourses(
-  courses: Schema.Schema.Type<typeof Course>[],
-): void {
+export function cacheCourses(courses: CourseT[]): void {
   requireStore(courseCache, "courseCache").set(
     "courses",
     JSON.stringify(courses),
   );
+  const copy = [...courses];
+  memoizedCourses = copy;
+  rebuildCoursesIndex(copy);
 }
 
-export function getCachedCourses(): Schema.Schema.Type<typeof Course>[] | null {
+export function getCachedCourses(): CourseT[] | null {
+  if (memoizedCourses !== undefined) {
+    return memoizedCourses;
+  }
   const cache = requireStore(courseCache, "courseCache");
   const raw = cache.getString("courses");
-  if (!raw) return null;
+  if (!raw) {
+    memoizedCourses = null;
+    memoizedCoursesById = null;
+    return null;
+  }
   try {
-    const parsed = JSON.parse(raw);
-    const validated = Schema.decodeUnknownSync(Schema.Array(Course) as any)(
-      parsed,
-    ) as readonly Schema.Schema.Type<typeof Course>[];
-    return [...validated];
+    const parsed: unknown = JSON.parse(raw);
+    const validated = Schema.decodeUnknownSync(Schema.Array(Course))(parsed);
+    const copy = [...validated];
+    memoizedCourses = copy;
+    rebuildCoursesIndex(copy);
+    return copy;
   } catch {
     cache.remove("courses");
+    memoizedCourses = null;
+    memoizedCoursesById = null;
     return null;
   }
 }
 
-export function getCachedCourse(
-  courseId: number,
-): Schema.Schema.Type<typeof Course> | null {
-  const courses = getCachedCourses();
-  if (!courses) return null;
-  return courses.find((c) => c.id === courseId) ?? null;
+export function getCachedCourse(courseId: number): CourseT | null {
+  if (memoizedCourses === undefined) {
+    getCachedCourses();
+  }
+  return memoizedCoursesById?.get(courseId) ?? null;
 }
 
 const VALID_ROLES = new Set<CourseRoleName>([
@@ -152,23 +168,41 @@ export function cacheCourseRoles(roles: Record<number, CourseRoleName>): void {
     "course_roles",
     JSON.stringify(roles),
   );
+  const normalized: Record<string, CourseRoleName> = {};
+  for (const [id, role] of Object.entries(roles)) {
+    if (VALID_ROLES.has(role)) {
+      normalized[id] = role;
+    }
+  }
+  memoizedCourseRoles = normalized;
 }
 
 export function getCachedCourseRole(courseId: number): CourseRoleName | null {
-  const raw = requireStore(courseCache, "courseCache").getString(
-    "course_roles",
-  );
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const value = parsed[String(courseId)];
-    if (typeof value === "string" && VALID_ROLES.has(value as CourseRoleName)) {
-      return value as CourseRoleName;
+  if (memoizedCourseRoles === undefined) {
+    const cache = requireStore(courseCache, "courseCache");
+    const raw = cache.getString("course_roles");
+    if (!raw) {
+      memoizedCourseRoles = null;
+    } else {
+      try {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        const normalized: Record<string, CourseRoleName> = {};
+        for (const [id, value] of Object.entries(parsed)) {
+          if (
+            typeof value === "string" &&
+            VALID_ROLES.has(value as CourseRoleName)
+          ) {
+            normalized[id] = value as CourseRoleName;
+          }
+        }
+        memoizedCourseRoles = normalized;
+      } catch {
+        cache.remove("course_roles");
+        memoizedCourseRoles = null;
+      }
     }
-    return null;
-  } catch {
-    return null;
   }
+  return memoizedCourseRoles?.[String(courseId)] ?? null;
 }
 
 export function isStaffRole(role: CourseRoleName | null | undefined): boolean {
@@ -194,6 +228,16 @@ export function setCurrentUser(user: {
   }
 }
 
+export function clearUserProfile(): void {
+  const s = requireStore(settings, "settings");
+  s.remove("user.id");
+  s.remove("user.name");
+  s.remove("user.email");
+  s.remove("user.avatar");
+  s.remove("user.default_region");
+  s.remove("user.country_code");
+}
+
 export function getCurrentUserId(): number | null {
   if (!settings) return null;
   const id = settings.getNumber("user.id");
@@ -217,75 +261,7 @@ export function getCurrentUserSummary(): {
 export function getCachedCourseCategory(
   course_id: number,
 ): readonly Schema.Schema.Type<typeof CourseCategory>[] | null {
-  const cache = requireStore(courseCache, "courseCache");
-  const raw = cache.getString("courses");
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    const validated = Schema.decodeUnknownSync(Schema.Array(Course) as any)(
-      parsed,
-    ) as readonly Schema.Schema.Type<typeof Course>[];
-    const course = validated.find((c) => c.id === course_id);
-    return course?.settings.discussion.categories ?? null;
-  } catch {
-    cache.remove("courses");
-    return null;
-  }
-}
-
-export function cacheThreadDetail(
-  courseId: number,
-  threadNumber: number,
-  data: Schema.Schema.Type<typeof ThreadDetailResponse>,
-): void {
-  const key = `thread-detail-${courseId}-${threadNumber}`;
-  requireStore(threadCache, "threadCache").set(key, JSON.stringify(data));
-}
-
-export function getCachedThreadDetail(
-  courseId: number,
-  threadNumber: number,
-): Schema.Schema.Type<typeof ThreadDetailResponse> | null {
-  const cache = requireStore(threadCache, "threadCache");
-  const key = `thread-detail-${courseId}-${threadNumber}`;
-  const raw = cache.getString(key);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    const validated = Schema.decodeUnknownSync(ThreadDetailResponse as any)(
-      parsed,
-    ) as Schema.Schema.Type<typeof ThreadDetailResponse>;
-    return validated;
-  } catch {
-    cache.remove(key);
-    return null;
-  }
-}
-
-export function cacheParsedXml(
-  courseId: number,
-  threadNumber: number,
-  xmlKey: string,
-  ast: unknown,
-): void {
-  const key = `parsed-xml-${courseId}-${threadNumber}-${xmlKey}`;
-  requireStore(threadCache, "threadCache").set(key, JSON.stringify(ast));
-}
-
-export function getCachedParsedXml(
-  courseId: number,
-  threadNumber: number,
-  xmlKey: string,
-): unknown | null {
-  const cache = requireStore(threadCache, "threadCache");
-  const key = `parsed-xml-${courseId}-${threadNumber}-${xmlKey}`;
-  const raw = cache.getString(key);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+  return getCachedCourse(course_id)?.settings.discussion.categories ?? null;
 }
 
 export type NotificationFrequency = "hourly" | "every_4_hours" | "daily_6pm";
@@ -397,13 +373,3 @@ export function setThemePreference(theme: ThemePreference): void {
 }
 
 export const DEVELOPER_SETTINGS_KEY = "user.developer_settings";
-export const EXPERIMENTAL_WYSIWYG_EDITOR_KEY =
-  "dev.experimental_wysiwyg_editor";
-
-export function getExperimentalWysiwygEditor(): boolean {
-  if (!settings) return false;
-  return (
-    Boolean(settings.getBoolean(DEVELOPER_SETTINGS_KEY)) &&
-    Boolean(settings.getBoolean(EXPERIMENTAL_WYSIWYG_EDITOR_KEY))
-  );
-}

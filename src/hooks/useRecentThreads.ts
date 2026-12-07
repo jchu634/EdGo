@@ -1,27 +1,85 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { useLiveQuery } from "drizzle-orm/expo-sqlite/async";
-import { Effect } from "effect";
-import { useEffect, useState } from "react";
+import { Effect, type Fiber } from "effect";
+import { useEffect, useRef, useState } from "react";
 import { threadsTable } from "@/src/db/schema";
-import {
-  fetchThreadsFromApi,
-  getThreadWriteSessionEpoch,
-  isThreadAccessError,
-  syncThreadsToDb,
-} from "@/src/lib/threads";
+import { EdApiClient } from "@/src/lib/effect/edApiClient";
+import { isAccessError } from "@/src/lib/effect/errors";
+import { useAppRuntime } from "@/src/lib/effect/runtime";
+import { SessionService } from "@/src/lib/effect/session";
+import { ThreadStore } from "@/src/lib/effect/threadStore";
+import { interruptFiber } from "@/src/lib/utils";
 import { refreshAndroidWidgets } from "@/src/lib/widgets";
 import { useDb } from "@/src/providers/dbProvider";
 
+const RECENT_SYNC_CONCURRENCY = 4;
+
+export interface RecentThreadsCourseInput {
+  readonly id: number;
+  readonly status?: string;
+}
+
+export function syncRecentThreadsProgram(
+  courseIds: readonly number[],
+  perCourseLimit: number,
+) {
+  return Effect.gen(function* () {
+    const session = yield* SessionService;
+    const api = yield* EdApiClient;
+    const store = yield* ThreadStore;
+
+    const sessionEpoch = yield* session.getSessionEpoch();
+
+    yield* Effect.forEach(
+      courseIds,
+      (courseId) =>
+        Effect.gen(function* () {
+          const readStateVersion = yield* store.captureReadStateVersion();
+          const response = yield* api.getThreads(courseId, {
+            sort: "new",
+            limit: perCourseLimit,
+          });
+          if (response.threads.length > 0) {
+            yield* store.upsertThreads(courseId, response.threads, {
+              sessionEpoch,
+              readStateVersion,
+            });
+          }
+        }).pipe(
+          Effect.catch((err) =>
+            Effect.sync(() => {
+              if (isAccessError(err)) {
+                console.warn(
+                  "[useRecentThreads] Skipping inaccessible course:",
+                  courseId,
+                  err instanceof Error ? err.message : err,
+                );
+                return;
+              }
+              console.error(
+                "[useRecentThreads] Failed to sync course:",
+                courseId,
+                err,
+              );
+            }),
+          ),
+        ),
+      { concurrency: RECENT_SYNC_CONCURRENCY },
+    );
+
+    const currentEpoch = yield* session.getSessionEpoch();
+    return currentEpoch === sessionEpoch;
+  });
+}
+
 export function useRecentThreads(
-  courses: { id: number }[] | undefined,
+  courses: readonly RecentThreadsCourseInput[] | undefined,
   limit = 5,
 ) {
-  console.debug("[useRecentThreads] called", {
-    courseCount: courses?.length,
-    limit,
-  });
   const db = useDb();
+  const runtime = useAppRuntime();
   const [loading, setLoading] = useState(false);
+  const fiberRef = useRef<Fiber.Fiber<unknown, unknown> | null>(null);
 
   const { data: threads } = useLiveQuery(
     db
@@ -37,80 +95,45 @@ export function useRecentThreads(
     [limit],
   );
 
-  const courseKey = (courses ?? []).map((c) => c.id).join(",");
+  // Only sync active (non-archived) courses for recent threads
+  const activeCourseKey = (courses ?? [])
+    .filter((c) => c.status !== "archived")
+    .map((c) => c.id)
+    .join(",");
   const perCourseLimit = Math.min(limit, 15);
 
   useEffect(() => {
-    if (!courses || courses.length === 0) {
-      console.debug("[useRecentThreads] no courses, skipping fetch");
+    const courseIds = activeCourseKey
+      ? activeCourseKey.split(",").map((id) => Number(id))
+      : [];
+    if (courseIds.length === 0) {
       return;
     }
     let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Loading State will not trigger cascading render
     setLoading(true);
-    console.debug("[useRecentThreads] fetching for courses", {
-      courseIds: courses.map((c) => c.id),
-      perCourseLimit,
-    });
 
-    const sessionEpoch = getThreadWriteSessionEpoch();
-    Promise.all(
-      courses.map((course) =>
-        Effect.runPromise(
-          fetchThreadsFromApi(course.id, {
-            sort: "new",
-            limit: perCourseLimit,
-          }),
-        )
-          .then((response) => {
-            if (response?.threads?.length) {
-              console.debug("[useRecentThreads] synced course", {
-                courseId: course.id,
-                threadCount: response.threads.length,
-              });
-              return syncThreadsToDb(db, course.id, response.threads as any[], {
-                sessionEpoch,
-              });
-            }
-            console.debug("[useRecentThreads] no threads for course", {
-              courseId: course.id,
-            });
-          })
-          .catch((err) => {
-            if (isThreadAccessError(err)) {
-              console.warn(
-                "[useRecentThreads] Skipping inaccessible course:",
-                course.id,
-                err instanceof Error ? err.message : err,
-              );
-              return;
-            }
-            console.error(
-              "[useRecentThreads] Failed to sync course:",
-              course.id,
-              err,
-            );
-          }),
+    const program = syncRecentThreadsProgram(courseIds, perCourseLimit).pipe(
+      Effect.tap((sessionStillValid) =>
+        Effect.sync(() => {
+          if (sessionStillValid) {
+            refreshAndroidWidgets();
+          }
+        }),
       ),
-    ).finally(() => {
-      if (getThreadWriteSessionEpoch() === sessionEpoch) {
-        refreshAndroidWidgets();
-      }
-      if (!cancelled) setLoading(false);
-      console.debug("[useRecentThreads] all fetches complete", { cancelled });
-    });
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (!cancelled) setLoading(false);
+        }),
+      ),
+    );
+
+    fiberRef.current = runtime.runFork(program);
 
     return () => {
       cancelled = true;
+      interruptFiber(fiberRef);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- dedupe by course IDs so equivalent sets don't refetch
-  }, [db, courseKey, perCourseLimit]);
-
-  console.debug("[useRecentThreads] render", {
-    courseCount: courses?.length,
-    threadCount: (threads ?? []).length,
-    loading,
-  });
+  }, [runtime, activeCourseKey, perCourseLimit]);
 
   return {
     threads: threads ?? [],

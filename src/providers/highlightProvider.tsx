@@ -5,11 +5,19 @@ import githubLight from "@shikijs/themes/github-light";
 import type { LanguageRegistration } from "@shikijs/types";
 import { Effect } from "effect";
 import type React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   createNativeEngine,
   isNativeEngineAvailable,
 } from "react-native-shiki-engine";
+import { getShikiLanguage } from "@/src/lib/document/registries";
 
 export type HighlightTheme = "github-light" | "github-dark";
 
@@ -92,66 +100,8 @@ const SHIKI_LANG_MODULES: Record<
   yaml: () => import("@shikijs/langs/yaml"),
 };
 
-const LANG_TO_SHIKI: Record<string, string> = {
-  // Assembly
-  x86: "asm",
-  aarch64: "asm",
-  mips: "mipsasm",
-  adb: "ada",
-  sh: "shellscript",
-  // C-family
-  c: "c",
-  cc: "cpp",
-  cs: "csharp",
-  css: "css",
-  html: "html",
-  dart: "dart",
-  f95: "fortran-free-form",
-  go: "go",
-  hs: "haskell",
-  java: "java",
-  kt: "kotlin",
-  scala: "scala",
-  js: "javascript",
-  jsweb: "javascript",
-  jsx: "jsx",
-  ts: "typescript",
-  json: "json",
-  jl: "julia",
-  tex: "latex",
-  lisp: "common-lisp",
-  lua: "lua",
-  // SQL (no per-dialect grammar available; fall back to generic sql)
-  mysql: "sql",
-  sql: "sql",
-  sqlite: "sql",
-  nim: "nim",
-  ml: "ocaml",
-  m: "matlab",
-  php: "php",
-  pro: "prolog",
-  // Python (sage is Python-based)
-  py: "python",
-  sage: "python",
-  r: "r",
-  rkt: "racket",
-  rb: "ruby",
-  rs: "rust",
-  svelte: "svelte",
-  swift: "swift",
-  v: "verilog",
-  vue: "vue",
-  vb: "vb",
-  yaml: "yaml",
-  // Plain text / no shiki grammar available
-  txt: "text",
-  karel: "text",
-  arr: "text",
-  dl: "text",
-};
-
 function resolveShikiLang(lang: string): string {
-  return LANG_TO_SHIKI[lang] ?? lang;
+  return getShikiLanguage(lang);
 }
 
 // Module-level singleton.
@@ -208,8 +158,9 @@ function ensureLangLoaded(shikiLang: string): Promise<void> {
   if (existing) return existing;
 
   const loader = SHIKI_LANG_MODULES[shikiLang];
+  const highlighter = highlighterInstance;
   // No loader means plain text or unsupported — nothing to register.
-  if (!loader || !highlighterInstance) return Promise.resolve();
+  if (!loader || !highlighter) return Promise.resolve();
 
   const promise = Effect.runPromise(
     Effect.gen(function* () {
@@ -219,7 +170,7 @@ function ensureLangLoaded(shikiLang: string): Promise<void> {
           error instanceof Error ? error : new Error(String(error)),
       });
       yield* Effect.tryPromise({
-        try: () => highlighterInstance!.loadLanguage(mod.default),
+        try: () => highlighter.loadLanguage(mod.default),
         catch: (error) =>
           error instanceof Error ? error : new Error(String(error)),
       });
@@ -273,10 +224,8 @@ export function HighlighterProvider({
     };
   }, []);
 
-  const value: HighlighterContextValue = {
-    ready,
-    error,
-    tokenize: async (code, lang, theme) => {
+  const tokenize = useCallback(
+    async (code: string, lang: string, theme: HighlightTheme) => {
       try {
         if (!highlighterInstance) return null;
         const shikiLang = resolveShikiLang(lang);
@@ -290,7 +239,11 @@ export function HighlighterProvider({
         return null;
       }
     },
-    tokenizeSync: (code, lang, theme) => {
+    [],
+  );
+
+  const tokenizeSync = useCallback(
+    (code: string, lang: string, theme: HighlightTheme) => {
       try {
         if (!highlighterInstance) return null;
         const shikiLang = resolveShikiLang(lang);
@@ -309,7 +262,18 @@ export function HighlighterProvider({
         return null;
       }
     },
-  };
+    [],
+  );
+
+  const value = useMemo<HighlighterContextValue>(
+    () => ({
+      ready,
+      error,
+      tokenize,
+      tokenizeSync,
+    }),
+    [ready, error, tokenize, tokenizeSync],
+  );
 
   return (
     <HighlighterContext.Provider value={value}>

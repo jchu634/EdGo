@@ -42,18 +42,15 @@ internal data class SyncDependencies(
   val refreshWidgets: (Context, Boolean) -> Unit = { ctx, isSyncing ->
     WidgetUpdater.refreshAllWidgets(ctx, isSyncing)
   },
-  val notifyJs: (String, Int, Int, Boolean) -> Unit = { status, synced, newCount, notified ->
-    EdGoWidgetsModule.notifyJsSyncCompleted(status, synced, newCount, notified)
-  },
   val fastPathTimeoutMs: Long = 8_000L,
   val workerTimeoutMs: Long = 25_000L,
 )
 
 private sealed class CourseFetchResult {
   data class Success(val course: WidgetCourse, val threads: List<ApiThread>) : CourseFetchResult()
-  data class AccessError(val course: WidgetCourse) : CourseFetchResult()
-  data class RetryableError(val course: WidgetCourse) : CourseFetchResult()
-  data class FatalError(val course: WidgetCourse) : CourseFetchResult()
+  data object AccessError : CourseFetchResult()
+  data object RetryableError : CourseFetchResult()
+  data object FatalError : CourseFetchResult()
 }
 
 internal object WidgetBackgroundSyncEngine {
@@ -63,8 +60,6 @@ internal object WidgetBackgroundSyncEngine {
   private const val MAX_FALLBACK_ARCHIVED_COURSES = 5
 
   private val syncInFlight = AtomicBoolean(false)
-
-  fun isSyncRunning(): Boolean = syncInFlight.get()
 
   fun shouldRunAutoSync(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
     if (syncInFlight.get()) return false
@@ -255,20 +250,20 @@ internal object WidgetBackgroundSyncEngine {
                 when {
                   err.isAccessError -> {
                     Log.w(TAG, "Skipping inaccessible course ${course.id}: ${err.message}")
-                    CourseFetchResult.AccessError(course)
+                    CourseFetchResult.AccessError
                   }
                   err.isRetryable -> {
                     Log.w(TAG, "Retryable API error syncing course ${course.id}: ${err.message}")
-                    CourseFetchResult.RetryableError(course)
+                    CourseFetchResult.RetryableError
                   }
                   else -> {
                     Log.e(TAG, "API error syncing course ${course.id}: ${err.message}")
-                    CourseFetchResult.FatalError(course)
+                    CourseFetchResult.FatalError
                   }
                 }
               } catch (err: Exception) {
                 Log.e(TAG, "Error fetching course ${course.id}", err)
-                CourseFetchResult.RetryableError(course)
+                CourseFetchResult.RetryableError
               }
             }
           }
@@ -416,7 +411,6 @@ internal object WidgetBackgroundSyncEngine {
       } ?: return sessionInvalidatedOutcome()
 
       deps.refreshWidgets(appContext, false)
-      deps.notifyJs(statusLabel, syncedCount, totalNewThreads, notified)
 
       return WidgetSyncOutcome(
         executed = true,

@@ -12,7 +12,6 @@ import android.widget.RemoteViews
 
 internal object WidgetUpdater {
   const val ACTION_REFRESH = "com.edgo.widgets.ACTION_REFRESH"
-  const val EXTRA_WIDGET_ID = "com.edgo.widgets.EXTRA_WIDGET_ID"
 
   private const val COMPACT_ROW_LIMIT = 3
 
@@ -95,7 +94,6 @@ internal object WidgetUpdater {
     // Refresh button tap
     val refreshIntent = Intent(appContext, RecentThreadsWidgetProvider::class.java).apply {
       action = ACTION_REFRESH
-      putExtra(EXTRA_WIDGET_ID, appWidgetId)
     }
     val refreshPendingIntent = PendingIntent.getBroadcast(
       appContext,
@@ -200,7 +198,6 @@ internal object WidgetUpdater {
     // Refresh button tap
     val refreshIntent = Intent(appContext, CompactThreadsWidgetProvider::class.java).apply {
       action = ACTION_REFRESH
-      putExtra(EXTRA_WIDGET_ID, appWidgetId)
     }
     val refreshPendingIntent = PendingIntent.getBroadcast(
       appContext,

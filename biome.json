@@ -34,7 +34,17 @@
     "rules": {
       "preset": "recommended",
       "correctness": {
-        "useExhaustiveDependencies": "warn"
+        "useExhaustiveDependencies": "error"
+      },
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "@/src/lib/effect/threadDetailDb": "SQLite thread_details writes must go through ThreadStore (src/lib/effect/threadStore.ts)."
+            }
+          }
+        }
       },
       "suspicious": {
         "noArrayIndexKey": "warn"
@@ -42,6 +52,16 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["src/lib/effect/threadStore.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["tests/**"],
       "linter": {

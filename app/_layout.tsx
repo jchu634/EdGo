@@ -1,8 +1,16 @@
 import "@/global.css";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Stack, useGlobalSearchParams, useRouter } from "expo-router";
 import { NotePencilIcon } from "phosphor-react-native";
-import { Suspense, useCallback, useMemo, useState } from "react";
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useMemo,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -17,38 +25,43 @@ import CourseFrame from "@/src/components/CourseFrame";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import ThreadComposerModal from "@/src/components/ThreadComposerModal";
 import UserAvatar from "@/src/components/UserAvatar";
+import { AppRuntimeProvider } from "@/src/lib/effect/runtime";
 import type { PostThreadResponseThreadT } from "@/src/lib/mutations";
 import {
   getCachedCourse,
   getCachedCourseRole,
-  getCachedCourses,
   isStaffRole,
 } from "@/src/lib/storage";
+import { AppBootstrap } from "@/src/providers/appBootstrap";
+import {
+  AuthSessionProvider,
+  useAuthSession,
+} from "@/src/providers/authSessionProvider";
 import {
   CourseLayoutProvider,
   useCourseLayout,
 } from "@/src/providers/courseLayoutProvider";
-import { DbProvider } from "@/src/providers/dbProvider";
 import { HighlighterProvider } from "@/src/providers/highlightProvider";
-import { KeyProvider, useApiKey } from "@/src/providers/keyProvider";
 import { ModalProvider, useSearchModal } from "@/src/providers/modalProvider";
 import { NetworkProvider } from "@/src/providers/networkProvider";
 import { NotificationProvider } from "@/src/providers/notificationProvider";
 
+function parseCourseIdParam(courseid: string | string[] | undefined): number {
+  if (!courseid || (Array.isArray(courseid) && courseid.length === 0)) {
+    return Number.NaN;
+  }
+  return Number(Array.isArray(courseid) ? courseid[0] : courseid);
+}
+
 function HeaderLeft() {
-  const cached = getCachedCourses();
-
   const { courseid } = useGlobalSearchParams();
-
-  const normalizedCourseId =
-    courseid && (!Array.isArray(courseid) || courseid.length > 0)
-      ? Number(Array.isArray(courseid) ? courseid[0] : courseid)
-      : NaN;
-
-  const course = cached?.find((c) => c.id === normalizedCourseId);
+  const normalizedCourseId = parseCourseIdParam(courseid);
+  const course = Number.isNaN(normalizedCourseId)
+    ? null
+    : getCachedCourse(normalizedCourseId);
   return (
     <>
-      {!isNaN(normalizedCourseId) && course && (
+      {course && (
         <Text className="font-display-medium line-clamp-1 h-6 w-3/4 truncate text-white">
           {course.name}
         </Text>
@@ -62,11 +75,8 @@ function HeaderRight() {
   const { openSearch } = useSearchModal();
   const { isWide, openSidebarSearch } = useCourseLayout();
 
-  const normalizedCourseId =
-    courseid && (!Array.isArray(courseid) || courseid.length > 0)
-      ? Number(Array.isArray(courseid) ? courseid[0] : courseid)
-      : NaN;
-  const isInCourse = !isNaN(normalizedCourseId);
+  const normalizedCourseId = parseCourseIdParam(courseid);
+  const isInCourse = !Number.isNaN(normalizedCourseId);
 
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -97,7 +107,7 @@ function WideCourseHeader() {
   const { courseId, hasThread } = useCourseLayout();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const course = getCachedCourses()?.find((item) => item.id === courseId);
+  const course = courseId !== null ? getCachedCourse(courseId) : null;
 
   return (
     <View
@@ -213,7 +223,7 @@ function AppNavigator() {
   const insets = useSafeAreaInsets();
   const { isWide } = useCourseLayout();
   const { theme } = useUniwind();
-  const { apiKey } = useApiKey();
+  const { apiKey } = useAuthSession();
 
   return (
     <CourseFrame
@@ -282,29 +292,105 @@ function AppNavigator() {
   );
 }
 
+class RootErrorBoundary extends Component<
+  { children: ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[RootErrorBoundary] Uncaught error:", error, info);
+  }
+
+  handleRetry = () => {
+    this.setState({ error: null });
+  };
+
+  render() {
+    if (this.state.error) {
+      return (
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+            backgroundColor: "#ffffff",
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 20,
+              fontWeight: "700",
+              marginBottom: 8,
+              color: "#111827",
+            }}
+          >
+            Something went wrong
+          </Text>
+          <Text
+            style={{
+              fontSize: 14,
+              color: "#4b5563",
+              textAlign: "center",
+              marginBottom: 20,
+            }}
+          >
+            {this.state.error.message || "An unexpected error occurred."}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={this.handleRetry}
+            style={{
+              backgroundColor: "#70069e",
+              paddingHorizontal: 20,
+              paddingVertical: 10,
+              borderRadius: 10,
+            }}
+          >
+            <Text style={{ color: "#ffffff", fontWeight: "600" }}>
+              Try again
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <Suspense fallback={<ActivityIndicator size="large" />}>
-        <KeyProvider>
-          <DbProvider>
-            <NotificationProvider>
-              <NetworkProvider>
-                <HighlighterProvider>
-                  <CourseLayoutProvider>
-                    <ModalProvider>
-                      <View style={{ flex: 1 }}>
-                        <OfflineBanner />
-                        <AppNavigator />
-                      </View>
-                    </ModalProvider>
-                  </CourseLayoutProvider>
-                </HighlighterProvider>
-              </NetworkProvider>
-            </NotificationProvider>
-          </DbProvider>
-        </KeyProvider>
-      </Suspense>
+      <RootErrorBoundary>
+        <Suspense fallback={<ActivityIndicator size="large" />}>
+          <AppBootstrap>
+            <AppRuntimeProvider>
+              <AuthSessionProvider>
+                <NotificationProvider>
+                  <NetworkProvider>
+                    <HighlighterProvider>
+                      <CourseLayoutProvider>
+                        <ModalProvider>
+                          <View style={{ flex: 1 }}>
+                            <OfflineBanner />
+                            <AppNavigator />
+                          </View>
+                        </ModalProvider>
+                      </CourseLayoutProvider>
+                    </HighlighterProvider>
+                  </NetworkProvider>
+                </NotificationProvider>
+              </AuthSessionProvider>
+            </AppRuntimeProvider>
+          </AppBootstrap>
+        </Suspense>
+      </RootErrorBoundary>
     </GestureHandlerRootView>
   );
 }

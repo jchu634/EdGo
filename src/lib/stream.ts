@@ -29,8 +29,6 @@ function connect(
   headers?: Record<string, string>,
 ): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
-    // console.log("[stream] new WebSocket(", url, "headers:", !!headers, ")");
-
     // React Native's WebSocket accepts a third `options` arg with `headers`,
     // but the type definitions only allow 1–2 args. Cast to bypass.
     const Ws = WebSocket as unknown as new (
@@ -41,7 +39,6 @@ function connect(
     const ws = new Ws(url, [], { headers });
 
     ws.onopen = () => {
-      // console.log("[stream] open — readyState:", ws.readyState);
       resolve(ws);
     };
 
@@ -57,17 +54,6 @@ function connect(
           `WebSocket connection failed: ${url.replace(/_token=[^&]+/, "_token=***")}`,
         ),
       );
-    };
-
-    ws.onclose = (event: CloseEvent) => {
-      // console.log(
-      //   "[stream] onclose — code:",
-      //   event.code,
-      //   "reason:",
-      //   event.reason,
-      //   "wasClean:",
-      //   event.wasClean,
-      // );
     };
   });
 }
@@ -92,7 +78,6 @@ function waitForMessage<T>(
     const prevOnError = ws.onerror;
 
     ws.onmessage = (event: MessageEvent) => {
-      console.log("[stream] onmessage — data:", event.data);
       let parsed: unknown;
       try {
         parsed = JSON.parse(event.data);
@@ -132,7 +117,7 @@ function waitForMessage<T>(
  * @param options.filter  Optional predicate to identify the response you care about.
  * @param options.timeoutMs  How long to wait before giving up (default 15 s).
  */
-export async function streamRequest<T = unknown>(
+async function streamRequest<T = unknown>(
   message: StreamMessage,
   options?: {
     filter?: (msg: MessageEvent) => boolean;
@@ -143,7 +128,6 @@ export async function streamRequest<T = unknown>(
   if (!token) throw new Error("Missing API Key");
 
   const url = "wss://edstem.org/api/stream";
-  console.log("[stream] Connecting to", url, "(Bearer token in header)");
 
   const ws = await connect(url, { Authorization: `Bearer ${token}` });
 

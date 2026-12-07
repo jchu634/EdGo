@@ -16,7 +16,7 @@ export default {
     adaptiveIcon: {
       backgroundColor: "#71059f",
       foregroundImage: "./assets/images/android-icon-foreground.png",
-      monochromeImage: "./assets/images/android-icon-monochrome.png",
+      monochromeImage: "./assets/images/android-icon-foreground.png",
     },
     predictiveBackGestureEnabled: false,
     package: IS_DEV ? "com.edgo.dev" : "com.edgo",
@@ -26,7 +26,7 @@ export default {
     [
       "expo-splash-screen",
       {
-        image: "./assets/images/splash-icon.png",
+        image: "./assets/images/icon.png",
         imageWidth: 200,
         resizeMode: "contain",
         backgroundColor: "#ffffff",
@@ -38,12 +38,8 @@ export default {
     [
       "expo-sqlite",
       {
-        enableFTS: true,
-        useSQLCipher: true,
-        android: {
-          enableFTS: false,
-          useSQLCipher: false,
-        },
+        enableFTS: false,
+        useSQLCipher: false,
       },
     ],
     "expo-secure-store",
@@ -100,6 +96,8 @@ export default {
       {
         android: {
           minSdkVersion: 30,
+          enableMinifyInReleaseBuilds: true,
+          enableShrinkResourcesInReleaseBuilds: true,
           extraProguardRules:
             "-keep class * extends androidx.room.RoomDatabase { <init>(); }",
         },

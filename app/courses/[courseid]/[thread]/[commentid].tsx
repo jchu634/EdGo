@@ -1,39 +1,21 @@
 import { useLocalSearchParams } from "expo-router";
-import { useMemo, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
-import CommentComposerModal, {
-  type CommentComposerTarget,
-} from "@/src/components/CommentComposerModal";
+import { useCallback, useMemo } from "react";
+import { ActivityIndicator, FlatList, Text, View } from "react-native";
+import CommentComposerModal from "@/src/components/CommentComposerModal";
 import {
-  type CommentActions,
-  type CommentType,
+  CommentItem,
+  ContinueThreadRow,
+  type FlattenedCommentRow,
   findCommentById,
-  renderComment,
+  flattenCommentTree,
 } from "@/src/components/ThreadComments";
 import ThreadFullscreenButton from "@/src/components/ThreadFullscreenButton";
-import { useThreadDrafts } from "@/src/hooks/useDrafts";
+import { useThreadCommentController } from "@/src/hooks/threads/useThreadCommentController";
+import { useThreadDetail } from "@/src/hooks/threads/useThreadDetail";
+import { useThreadVotes } from "@/src/hooks/threads/useThreadVotes";
 import { useMaxThreadNumber } from "@/src/hooks/useMaxThreadNumber";
-import { useThreadDetail } from "@/src/hooks/useThreadDetail";
-import { useThreadVotes } from "@/src/hooks/useThreadVotes";
-import { parseEdXmlToAst } from "@/src/lib/edDocument";
-import {
-  applyCommentEditToDetail,
-  type EdCommentT,
-  incrementThreadReplyCountInDb,
-  insertCommentIntoDetail,
-  persistUpdatedThreadDetailCache,
-} from "@/src/lib/mutations";
-import {
-  getCachedCourse,
-  getCachedCourseRole,
-  getCurrentUserId,
-  getCurrentUserSummary,
-  isStaffRole,
-} from "@/src/lib/storage";
+import type { RenderXmlContext } from "@/src/lib/document/xmlAst";
 import { useCourseLayout } from "@/src/providers/courseLayoutProvider";
-import { useDb } from "@/src/providers/dbProvider";
-
-import "@/global.css";
 
 export default function CommentThreadPage() {
   const { isWide } = useCourseLayout();
@@ -43,8 +25,14 @@ export default function CommentThreadPage() {
   const commentIdNum = Number(
     Array.isArray(commentid) ? commentid[0] : commentid,
   );
-  const db = useDb();
   const maxThreadNumber = useMaxThreadNumber(courseIdNum, threadNumber);
+  const renderContext = useMemo<RenderXmlContext>(
+    () => ({
+      courseId: courseIdNum,
+      maxThreadNumber,
+    }),
+    [courseIdNum, maxThreadNumber],
+  );
 
   const {
     thread: t,
@@ -57,34 +45,101 @@ export default function CommentThreadPage() {
   } = useThreadDetail(courseIdNum, threadNumber, { sendViewed: false });
   const { commentVotes, commentVoteCounts, toggleCommentVote } = useThreadVotes(
     t,
-    db,
     isHidden,
   );
 
-  const [commentTarget, setCommentTarget] =
-    useState<CommentComposerTarget | null>(null);
-  const threadDrafts = useThreadDrafts(courseIdNum, t?.id ?? null);
+  const {
+    commentTarget,
+    setCommentTarget,
+    draftIndicators,
+    canReply,
+    canEditComment,
+    handleReplyComment,
+    handleEditComment,
+    handleCommentSuccess,
+  } = useThreadCommentController({
+    courseId: courseIdNum,
+    threadNumber,
+    thread: t,
+    isHidden,
+    applyLocalMutation,
+    reload,
+    logPrefix: "[CommentThread]",
+  });
 
-  const course = useMemo(() => getCachedCourse(courseIdNum), [courseIdNum]);
-  const courseRole = useMemo(
-    () => getCachedCourseRole(courseIdNum),
-    [courseIdNum],
+  const targetComment = useMemo(() => {
+    if (!t) return null;
+    return findCommentById([...t.comments, ...t.answers], commentIdNum);
+  }, [t, commentIdNum]);
+
+  const rows = useMemo<FlattenedCommentRow[]>(
+    () => (targetComment ? flattenCommentTree([targetComment]) : []),
+    [targetComment],
   );
-  const staff = isStaffRole(courseRole);
-  const currentUserId = getCurrentUserId();
 
-  const draftIndicators = useMemo(() => {
-    const replyDraftParentIds = new Set<number>();
-    const editDraftCommentIds = new Set<number>();
-    for (const d of threadDrafts) {
-      if (d.kind === "new-comment" && d.parentCommentId !== null) {
-        replyDraftParentIds.add(d.parentCommentId);
-      } else if (d.kind === "edit-comment") {
-        editDraftCommentIds.add(d.commentId);
+  const renderRow = useCallback(
+    ({ item }: { item: FlattenedCommentRow }) => {
+      if (item.kind === "continue") {
+        return (
+          <ContinueThreadRow
+            courseId={courseIdNum}
+            threadNumber={threadNumber}
+            parentCommentId={item.parentCommentId}
+            depth={item.depth}
+            ancestorHasMore={item.ancestorHasMore}
+            isLastInRootSubtree={item.isLastInRootSubtree}
+          />
+        );
       }
-    }
-    return { replyDraftParentIds, editDraftCommentIds };
-  }, [threadDrafts]);
+
+      const { comment } = item;
+      const author = usersMap.get(comment.user_id);
+      const authorName = comment.is_anonymous
+        ? "Anonymous"
+        : (author?.name ?? "Unknown");
+      const authorAvatar = comment.is_anonymous
+        ? null
+        : (author?.avatar ?? null);
+
+      return (
+        <CommentItem
+          comment={comment}
+          authorName={authorName}
+          authorAvatar={authorAvatar}
+          parsedXml={parsedXmlMap.get(`comment-${comment.id}`)}
+          renderContext={renderContext}
+          depth={item.depth}
+          ancestorHasMore={item.ancestorHasMore}
+          isLastSibling={item.isLastSibling}
+          isLastInRootSubtree={item.isLastInRootSubtree}
+          isVoted={commentVotes.get(comment.id) ?? false}
+          voteCount={commentVoteCounts.get(comment.id) ?? comment.vote_count}
+          canReply={canReply}
+          canEdit={canEditComment(comment)}
+          hasReplyDraft={draftIndicators.replyDraftParentIds.has(comment.id)}
+          hasEditDraft={draftIndicators.editDraftCommentIds.has(comment.id)}
+          onVoteToggle={toggleCommentVote}
+          onReply={handleReplyComment}
+          onEdit={handleEditComment}
+        />
+      );
+    },
+    [
+      courseIdNum,
+      threadNumber,
+      usersMap,
+      parsedXmlMap,
+      renderContext,
+      commentVotes,
+      commentVoteCounts,
+      canReply,
+      canEditComment,
+      draftIndicators,
+      toggleCommentVote,
+      handleReplyComment,
+      handleEditComment,
+    ],
+  );
 
   if (loading && !t) {
     return (
@@ -104,9 +159,6 @@ export default function CommentThreadPage() {
     );
   }
 
-  const allComments = [...t.comments, ...t.answers];
-  const targetComment = findCommentById(allComments, commentIdNum);
-
   if (!targetComment) {
     return (
       <View className="flex h-full items-center justify-center bg-white dark:bg-black">
@@ -115,112 +167,33 @@ export default function CommentThreadPage() {
     );
   }
 
-  const isCourseReadonly =
-    Boolean(course?.settings.discussion.readonly) && !staff;
-  const isThreadLocked = Boolean(t.is_locked) && !staff;
-  const canReply = !isHidden && !isCourseReadonly && !isThreadLocked;
-
-  const commentActions: CommentActions = {
-    canReply,
-    canEdit: (comment: CommentType) =>
-      !isHidden &&
-      !isCourseReadonly &&
-      (staff || (currentUserId !== null && comment.user_id === currentUserId)),
-    onReply: (comment: CommentType, authorName: string) => {
-      setCommentTarget({
-        mode: "create",
-        defaultType: "comment",
-        parentComment: comment,
-        parentAuthorName: authorName,
-      });
-    },
-    onEdit: (comment: CommentType) => {
-      setCommentTarget({
-        mode: "edit",
-        existingComment: comment,
-      });
-    },
-    hasReplyDraft: (commentId: number) =>
-      draftIndicators.replyDraftParentIds.has(commentId),
-    hasEditDraft: (commentId: number) =>
-      draftIndicators.editDraftCommentIds.has(commentId),
-  };
-
-  const handleCommentSuccess = (
-    comment: EdCommentT,
-    mutationMode: "create" | "edit",
-  ) => {
-    const mergedDetail =
-      mutationMode === "create"
-        ? insertCommentIntoDetail(t, comment)
-        : applyCommentEditToDetail(t, comment);
-    const xmlKey = `comment-${comment.id}`;
-    const parsedComment = parseEdXmlToAst(comment.content);
-
-    persistUpdatedThreadDetailCache(courseIdNum, threadNumber, mergedDetail, [
-      { key: xmlKey, content: comment.content },
-    ]);
-
-    if (mutationMode === "create") {
-      incrementThreadReplyCountInDb(db, t.id, comment.type === "answer").catch(
-        (err) => {
-          console.warn("[CommentThread] Failed to increment replyCount:", err);
-        },
-      );
-    }
-
-    const currentUser = getCurrentUserSummary();
-    applyLocalMutation((prev) => {
-      const nextXmlMap = new Map(prev.parsedXmlMap);
-      if (parsedComment) nextXmlMap.set(xmlKey, parsedComment);
-      const nextUsersMap = new Map(prev.usersMap);
-      if (currentUser && !nextUsersMap.has(currentUser.id)) {
-        nextUsersMap.set(currentUser.id, {
-          name: currentUser.name,
-          avatar: currentUser.avatar,
-        });
-      }
-      return {
-        thread: mergedDetail,
-        usersMap: nextUsersMap,
-        parsedXmlMap: nextXmlMap,
-      };
-    });
-
-    setCommentTarget(null);
-    reload();
-  };
+  const listHeader = isWide ? (
+    <View className="mb-3 flex-row items-start justify-between">
+      <Text className="font-display-bold mr-2 flex-1 text-xl dark:text-slate-100">
+        {t.title}
+      </Text>
+      <ThreadFullscreenButton />
+    </View>
+  ) : undefined;
 
   return (
     <View className="flex-1 bg-white dark:bg-black">
-      <ScrollView
-        className="flex h-full bg-white dark:bg-black"
-        contentContainerStyle={isWide ? { paddingBottom: 88 } : undefined}
-      >
-        <View className="p-4">
-          {isWide && (
-            <View className="mb-3 flex-row items-start justify-between">
-              <Text className="font-display-bold mr-2 flex-1 text-xl dark:text-slate-100">
-                {t.title}
-              </Text>
-              <ThreadFullscreenButton />
-            </View>
-          )}
-          {renderComment(
-            targetComment,
-            usersMap,
-            parsedXmlMap,
-            courseIdNum,
-            threadNumber,
-            0,
-            commentVotes,
-            commentVoteCounts,
-            toggleCommentVote,
-            maxThreadNumber,
-            commentActions,
-          )}
-        </View>
-      </ScrollView>
+      <FlatList
+        data={rows}
+        keyExtractor={(item) => item.key}
+        renderItem={renderRow}
+        ListHeaderComponent={listHeader}
+        className="flex-1 bg-white dark:bg-black"
+        contentContainerStyle={{
+          paddingHorizontal: 16,
+          paddingTop: 16,
+          paddingBottom: isWide ? 88 : 16,
+        }}
+        initialNumToRender={8}
+        maxToRenderPerBatch={6}
+        windowSize={5}
+        updateCellsBatchingPeriod={50}
+      />
 
       {commentTarget !== null && (
         <CommentComposerModal
